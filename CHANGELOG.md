@@ -4,7 +4,9 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
-The agent changed (its version goes up at release). One database migration: an index on the ledger.
+## [0.16.0] - 2026-11-28 (preview)
+
+Agent 0.12.0. One database migration: an index on the ledger.
 
 ### Upgrade notes
 - **Turning on Require SSO now signs out members whose accounts use a password**, however they signed in. Admins stay signed in (break-glass).
@@ -912,7 +914,8 @@ The first early-access release. Everything listed is proven by tests and, for an
 
 Licensed under FSL-1.1-ALv2: this release becomes available under Apache 2.0 on 2028-10-27.
 
-[Unreleased]: https://github.com/Nimstead/assure/compare/v0.15.2...HEAD
+[Unreleased]: https://github.com/Nimstead/assure/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/Nimstead/assure/compare/v0.15.2...v0.16.0
 [0.15.2]: https://github.com/Nimstead/assure/compare/v0.15.1...v0.15.2
 [0.15.1]: https://github.com/Nimstead/assure/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/Nimstead/assure/compare/v0.14.1...v0.15.0

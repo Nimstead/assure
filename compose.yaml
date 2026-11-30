@@ -37,7 +37,7 @@ services:
       disable: true
 
   db:
-    image: postgres:17@sha256:31ba9c94a03ada9988f2bb493a22a75eef3a185884533e5cdbcd498ea835b08f  # pinned by digest
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e  # pinned by digest
     restart: unless-stopped
     environment:
       POSTGRES_USER: nimstead

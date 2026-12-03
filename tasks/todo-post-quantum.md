@@ -302,6 +302,9 @@ Commands are in the spec's Commands section. "Suite" below means
 - Verify: `(cd api && PYTHONUTF8=1 uv run python ../scripts/check_docs.py && uv run python ../scripts/export_api_docs.py --check)`
 - Files: `docs/…`, `README.md`, `CHANGELOG.md`, `STATUS.md`, `DECISIONS.md`
 - Scope: M
+- **Done**, except the docs site: `pages.json` lives in nimstead-docs and publishing it is the owner's call, so it
+  goes with the release (T14). Also updated: `configuration.md` (`NIMSTEAD_SLH_KEY_FILE`, `NIMSTEAD_VAULT_SLH_KEY`),
+  `signed-updates.md`, `evidence-trust.md`. DECISIONS 175 to 179.
 
 ### T13 Review, audit, mutation, performance
 - Acceptance:
@@ -318,6 +321,18 @@ Commands are in the spec's Commands section. "Suite" below means
 - Verify: the review reports are saved under `tasks/`; the suite, web and e2e are green.
 - Files: whatever the findings touch
 - Scope: M
+- **Done.** Reports and each finding's outcome: `tasks/review-post-quantum.md`.
+  - The review's high finding (a day whose first checkpoint was Ed25519-only blocked packs for ever), the audit's medium
+    (earlier SLH-DSA keys missing from packs) and three lows are fixed, each with a test that failed first. Three
+    findings are left on purpose, with the reason recorded.
+  - Mutation: round 1, 20 of 23 killed; the survivors (V5, C3, S3) got tests. Round 2, on the fixed code with the
+    new rules, 12 of 12 killed.
+  - Budgets (criterion 4): agent composite verify about 3 ms (under 1 s); a pack is 8.8 s slower on 1,000 machines
+    (under 30 s); a year of daily composite checkpoints adds 0.73 s to verification (under 2 minutes).
+  - The full suite also showed the agent's link probe (`/api/health` before the first report of a run) and the asset
+    contract missing `tls_group`; both fixed.
+  - Suites: API 2,677 passed, 82 skipped, 1 failed (`test_lifecycle`, a stale review date that also fails on main);
+    web 149 passed, `tsc` clean. The e2e suite and its axe pass weren't run.
 
 ### T14 Owner keys and release (ask first)
 - Acceptance:

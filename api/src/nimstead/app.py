@@ -1233,6 +1233,8 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         agent_version: str = Field("", max_length=50)
         auto_update: bool | None = None  # None: agent older than 0.2.0, can't update itself
         update_error: str | None = Field(None, max_length=500)
+        tls_group: str | None = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")  # None: unknown, or agent older than 0.13.0
+        tls_group_problem: str | None = Field(None, max_length=200)
         facts: dict | None = None  # checked by facts_ok: small, flat, plain values
         collection: dict | None = None  # checked by engine's valid_document: closed and bounded. None: agent older than this
         neighbours: Any = None  # checked row by row by neighbours.store, which drops what doesn't fit; None: agent older than 0.7.0, or off
@@ -1308,6 +1310,7 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         asset.last_inventory_at = now()
         asset.os_name, asset.ecosystem, asset.last_seen = body.os_name or asset.os_name, body.ecosystem or asset.ecosystem, now()
         asset.agent_version, asset.auto_update, asset.agent_update_error = body.agent_version, body.auto_update, body.update_error
+        asset.tls_group, asset.tls_group_problem = body.tls_group, body.tls_group_problem
         asset.silent_alerted_at = None
         # never the last report's: it describes the packages arriving now, or says nothing. What doesn't fit is dropped, like facts
         asset.collection = body.collection if valid_document(body.collection) else None
@@ -1658,6 +1661,7 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             **({"apps": apps} if apps else {}),
             **({"agent_version": a.agent_version, "agent_outdated": a.agent_version != latest_agent_version(),
                 "agent_update": agent_update_status(a, paused, release), "agent_update_error": a.agent_update_error,
+                "tls_group": a.tls_group, "tls_group_problem": a.tls_group_problem,
                 "not_reporting": a.last_seen < now() - notify.SILENT_AFTER, "facts": {k: v for k, v in (a.facts or {}).items() if k in LIST_FACTS},
                 "maintenance_window": a.maintenance_window}
                if a.kind == "host" else {}),

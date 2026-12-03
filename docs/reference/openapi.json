@@ -3567,6 +3567,31 @@
           "runtime": {
             "title": "Runtime"
           },
+          "tls_group": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tls Group"
+          },
+          "tls_group_problem": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tls Group Problem"
+          },
           "update_error": {
             "anyOf": [
               {

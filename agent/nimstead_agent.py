@@ -17,6 +17,7 @@ import email.utils
 import errno
 import glob
 import hashlib
+import http.client
 import io
 import ipaddress
 import itertools
@@ -6007,7 +6008,54 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_opener = urllib.request.build_opener(_NoRedirect)
+TLS_LINK = {}  # the last HTTPS connection to the server: the key-exchange group it negotiated, or why that isn't known
+SAFE_GROUP = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
+
+
+def link_group(sock, openssl=None):
+    """Return {tls_group, tls_group_problem} for connected TLS socket sock.
+
+    tls_group is the negotiated key-exchange group (X25519MLKEM768 is the hybrid, quantum-safe one), or "classical"
+    when this machine's OpenSSL predates ML-KEM (3.5), so no other group was possible, or None when it can't be known:
+    SSLSocket.group() is new in Python 3.15. openssl is a version tuple for tests (default ssl.OPENSSL_VERSION_INFO)."""
+    if hasattr(sock, "group"):
+        g = sock.group()
+        if isinstance(g, str) and SAFE_GROUP.match(g):
+            return {"tls_group": g, "tls_group_problem": None}
+        return {"tls_group": None, "tls_group_problem": "TLS reported no group name"}
+    if (ssl.OPENSSL_VERSION_INFO if openssl is None else openssl) < (3, 5):
+        return {"tls_group": "classical", "tls_group_problem": f"this machine's {ssl.OPENSSL_VERSION} has no ML-KEM"[:200]}
+    return {"tls_group": None, "tls_group_problem": f"Python {sys.version_info[0]}.{sys.version_info[1]} can't report it"}
+
+
+class _GroupConnection(http.client.HTTPSConnection):
+    def connect(self):
+        super().connect()  # through a proxy: the TLS inside the CONNECT tunnel, so the group is the server's
+        TLS_LINK.clear()
+        TLS_LINK.update(link_group(self.sock))
+
+
+class _GroupHTTPS(urllib.request.HTTPSHandler):
+    """urllib's HTTPS handler, recording each connection's key-exchange group in TLS_LINK."""
+
+    def https_open(self, req):
+        return self.do_open(_GroupConnection, req, context=self._context)
+
+
+def with_link(inv, server, insecure_http):
+    """Return inv with the link's key-exchange group (tls_group, tls_group_problem): the last HTTPS connection's, or a
+    health check's when this run hasn't reached the server yet. Plain HTTP has none."""
+    if not server.startswith("https://"):
+        return {**inv, "tls_group": None, "tls_group_problem": "plain HTTP: no TLS"}
+    if not TLS_LINK:
+        try:
+            post(server, "/api/health", None, insecure_http, limit=4096)
+        except AgentError:
+            pass  # the inventory post says what's wrong
+    return {**inv, "tls_group": TLS_LINK.get("tls_group"), "tls_group_problem": TLS_LINK.get("tls_group_problem", "couldn't reach the server")}
+
+
+_opener = urllib.request.build_opener(_NoRedirect, _GroupHTTPS())
 _proxy = None
 SAFE_PROXY = re.compile(r"^https?://[A-Za-z0-9.\-\[\]:]{1,255}\Z")
 
@@ -6046,7 +6094,7 @@ def use_proxy(url, run=None):
     if not SAFE_PROXY.match(url):
         raise AgentError(f"proxy must be http://host:port or https://host:port, not {url!r}")
     _proxy = url
-    _opener = urllib.request.build_opener(_NoRedirect, urllib.request.ProxyHandler({"https": url, "http": url}))
+    _opener = urllib.request.build_opener(_NoRedirect, _GroupHTTPS(), urllib.request.ProxyHandler({"https": url, "http": url}))
     return url
 
 
@@ -7825,7 +7873,8 @@ def _main(argv):
                     log_event(msg)
                     return 0
                 if ran or not a.if_jobs:  # server verifies the fix
-                    post(cfg["server"], "/api/agent/inventory", inventory(cfg), a.insecure_http, cfg["agent_key"])
+                    post(cfg["server"], "/api/agent/inventory", with_link(inventory(cfg), cfg["server"], a.insecure_http), a.insecure_http,
+                         cfg["agent_key"])
             if problems:
                 return 2
         else:
@@ -7836,7 +7885,7 @@ def _main(argv):
                 ctr = safe_containers(apps=cfg.get("container_apps", True)) if cfg.get("containers", True) else None
                 if isinstance((inv.get("collection") or {}).get("sources"), dict):
                     inv["collection"]["sources"]["containers"] = ctr.pop("line") if ctr else {"state": "off", "count": 0}
-            post(cfg["server"], "/api/agent/inventory", inv, a.insecure_http, cfg["agent_key"])
+            post(cfg["server"], "/api/agent/inventory", with_link(inv, cfg["server"], a.insecure_http), a.insecure_http, cfg["agent_key"])
             print(f"reported {len(inv['packages'])} packages")
             log_event(f"reported {len(inv['packages'])} packages")
             # after the inventory: a refusal here never costs the host's own report. Nothing read, nothing listed (not root, every

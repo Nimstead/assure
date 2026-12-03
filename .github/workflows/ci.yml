@@ -61,6 +61,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - run: docker compose config --quiet && docker build -t nimstead/assure:ci .
+      # the server's own links (advisory feeds, GitHub, the IdP) offer hybrid ML-KEM key exchange only with OpenSSL 3.5+
+      - name: The image's OpenSSL is 3.5 or later
+        run: >-
+          docker run --rm --entrypoint python nimstead/assure:ci -I -c
+          "import ssl, sys; print(ssl.OPENSSL_VERSION); sys.exit(ssl.OPENSSL_VERSION_INFO < (3, 5))"
 
   windows-runtime:
     # The agent on the exact embeddable Python it ships with (plan decision 9): PSF signature valid, every module the

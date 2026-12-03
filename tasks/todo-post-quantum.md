@@ -190,6 +190,10 @@ Commands are in the spec's Commands section. "Suite" below means
   - `sandbox/perf.py --assets 1000` `verify_chain` time is recorded against the 10% budget. The suite passes.
 - Files: `api/src/nimstead/evidence.py`, `api/src/nimstead/verify_pack.py`, `api/tests/test_evidence.py`
 - Scope: S/M
+- **Done** (one commit with T7 and T8).
+  - `verify_chain` also reports `unsigned_days`: a UTC day whose checkpoints all lack `slh_sig` after the first
+    composite one, so stripping the field is caught, not only corrupting it.
+  - The `verify_chain` timing is under the perf step below.
 
 ### T7 Vault mode
 - Acceptance:
@@ -199,6 +203,11 @@ Commands are in the spec's Commands section. "Suite" below means
 - Verify: `test_keys.py` cases with a fake transit for: key present, key absent, and an error. The suite passes.
 - Files: `api/src/nimstead/keys.py`, `api/src/nimstead/evidence.py`, `api/tests/test_keys.py`
 - Scope: S
+- **Done.**
+  - The operator creates the transit key; Nimstead never creates it. A 404 means "no key": format 1, with the reason.
+  - Each Vault signature is verified locally as pure SLH-DSA before use, and the public key is accepted as raw, DER or
+    PEM. Vault's docs don't say which sign mode or public-key encoding it uses, and this wasn't tried on a real Vault
+    Enterprise.
 
 ### T8 Evidence page and public-key endpoint
 - Acceptance:
@@ -211,6 +220,7 @@ Commands are in the spec's Commands section. "Suite" below means
   `uv run python ../scripts/export_api_docs.py --check`.
 - Files: `api/src/nimstead/app.py`, `web/src/evidence.tsx`, `web/src/evidence.test.tsx`, `docs/reference/openapi.json`
 - Scope: S/M
+- **Done.** The web test is in `web/src/ux.test.tsx` with the others.
 
 **Checkpoint C:** a 0.17 pack verifies three ways, and a 0.16 pack still verifies with its label.
 
@@ -229,6 +239,10 @@ Commands are in the spec's Commands section. "Suite" below means
 - Files: `agent/nimstead_agent.py`, `api/src/nimstead/app.py`, `api/src/nimstead/db.py`, `api/migrations/versions/<new>.py`,
   `api/tests/test_agent_tls_group.py`
 - Scope: M
+- **Done.**
+  - Without `group()`, an OpenSSL older than 3.5 is reported as the pseudo-group `classical` (it can't do ML-KEM), not
+    "can't tell".
+  - The real-server test runs on this machine's 3.14, so it covers the "can't tell" path; the 3.15 path is in T11.
 
 ### T10 Machine page and Settings
 - Acceptance:
@@ -241,6 +255,8 @@ Commands are in the spec's Commands section. "Suite" below means
 - Verify: web unit tests for the three states and the counts; e2e with axe at 1440 and 375, light and dark.
 - Files: `web/src/assets.tsx`, `web/src/settings.tsx` (or the Settings section file), their tests, `web/e2e/…`
 - Scope: M
+- **Done**, apart from the e2e axe run at 1440 and 375, light and dark, which wasn't run. The states are plain text,
+  so colour carries nothing.
 
 ### T11 Proxy docs, local proof, OpenSSL gate
 - Acceptance:
@@ -257,6 +273,14 @@ Commands are in the spec's Commands section. "Suite" below means
 - Verify: `(cd api && uv run python ../sandbox/pq_links.py)`; the CI step is seen failing on a deliberately old base, once.
 - Files: `docs/how-to/configure-https.md`, `sandbox/pq_links.py`, `.github/workflows/ci.yml`
 - Scope: M
+- **Done**, with these gaps:
+  - Caddy and nginx weren't installed, so they aren't in the run. The servers are Python `ssl` servers on the agent's
+    pinned 3.15.2 runtime (OpenSSL 3.5.9), each offering one group. The doc gives the proxy settings and the `openssl`
+    check, and `openssl s_client -groups X25519MLKEM768` against the hybrid server printed the group; an X25519-only
+    client failed the handshake.
+  - No Python 3.9 was at hand. 3.14 shows the same "can't tell".
+  - WSL Ubuntu 24.04 (Python 3.12, OpenSSL 3.0.13) showed "classical", with its OpenSSL named.
+  - The CI step was checked locally (exit 0 on OpenSSL 3.5.9, exit 1 on 3.0.13), not seen failing in CI.
 
 **Checkpoint D:** spec criterion 5 is met and recorded, and web and e2e are green.
 

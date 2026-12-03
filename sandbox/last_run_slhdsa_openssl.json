@@ -1,0 +1,19 @@
+{
+  "openssl": "OpenSSL 3.5.9 29 Sep 2026 (Library: OpenSSL 3.5.9 29 Sep 2026)",
+  "count": 100,
+  "ours_to_openssl": 100,
+  "openssl_to_ours": 100,
+  "failures": [],
+  "keygen_s": 0.3,
+  "sign_s": {
+    "min": 2.54,
+    "max": 11.1,
+    "mean": 3.14
+  },
+  "verify_ms": {
+    "min": 2.5,
+    "max": 101.3,
+    "mean": 5.7
+  },
+  "python": "3.14.10"
+}

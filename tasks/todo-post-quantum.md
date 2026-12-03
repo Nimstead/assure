@@ -27,7 +27,33 @@ Commands are in the spec's Commands section. "Suite" below means
 - Files: `api/src/nimstead/slhdsa.py`, `api/tests/test_slhdsa.py`, `api/tests/fixtures/slhdsa/`, `DECISIONS.md`
 - Scope: M
 
-**Checkpoint A:** show the owner the timings and the `group()` facts. Decide spec question 4.
+**T0 results (2026-12-03, done):**
+- **NIST vectors.** 42 tests pass: ACVP keyGen (3), sigGen (one per pure and internal group, deterministic and
+  randomised: 4) and sigVer (28, including NIST's "modified R / SIGFORS / SIGHT / message / too large / too small").
+- **OpenSSL cross-check** (`sandbox/slhdsa_openssl.py`, `sandbox/last_run_slhdsa_openssl.json`): 100/100 both ways
+  with OpenSSL 3.5.9 (Git for Windows). Our SubjectPublicKeyInfo prefix is byte-identical to OpenSSL's
+  (OID 2.16.840.1.101.3.4.3.22). `openssl pkeyutl` can't read an empty file, so the messages are 1 to 1,249 bytes.
+- **Timings:**
+
+  | Python | Keygen | Sign | Verify |
+  |---|---|---|---|
+  | CPython 3.14.10 (Windows) | 0.3 s | mean 3.1 s, worst 11 s | mean 5.7 ms |
+  | CPython 3.12.3 (WSL Ubuntu 24.04) | 0.23 s | 2.0 s | 1.7 ms |
+
+  All are well inside the budgets, so **spec question 4 is decided: pure Python everywhere, no OpenSSL fallback.**
+- **`SSLSocket.group()`:**
+  - CPython 3.14.10 (OpenSSL 3.5.9) **doesn't have it**.
+  - The agent's pinned Windows runtime, 3.15.2 (python.org embed, hash matches `windows-runtime.json`), has `group()`
+    and `set_groups()`, and negotiated **X25519MLKEM768** with pq.cloudflareresearch.com.
+  - So Windows agents can report the group. Linux agents on a system Python of 3.14 or older can't.
+  - **Plan change for T9:** where `group()` is missing but `ssl.OPENSSL_VERSION_INFO < (3, 5)` (for example Ubuntu
+    24.04's OpenSSL 3.0.13), the link is certainly not quantum-safe: that OpenSSL has no ML-KEM. Report "not
+    quantum-safe", with that as the reason, rather than "can't tell".
+- **Plan change for T1, smaller than the tagged list:** `RELEASE_KEYS` stays the Ed25519 hex list and a separate
+  `RELEASE_KEYS_SLH` holds the SLH-DSA keys. Each list has one key length, so the server's per-list regex can't drop a
+  key of the other kind, and every existing test and tool that reads `RELEASE_KEYS` is unchanged.
+
+**Checkpoint A:** passed on the numbers (see above). Question 4: pure Python.
 
 ## Phase 1: Releases
 

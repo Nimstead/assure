@@ -6049,7 +6049,7 @@ def with_link(inv, server, insecure_http):
         return {**inv, "tls_group": None, "tls_group_problem": "plain HTTP: no TLS"}
     if not TLS_LINK:
         try:
-            post(server, "/api/health", None, insecure_http, limit=4096)
+            post(server, "/api/health", None, insecure_http)
         except AgentError:
             pass  # the inventory post says what's wrong
     return {**inv, "tls_group": TLS_LINK.get("tls_group"), "tls_group_problem": TLS_LINK.get("tls_group_problem", "couldn't reach the server")}

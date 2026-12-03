@@ -99,10 +99,11 @@ def test_job_poll_reports_inventory_only_when_a_job_ran(cfgfile, monkeypatch):
     monkeypatch.setattr(agent, "run_jobs", fake_run_jobs)
     assert agent.main(["--no-self-update", "remediate", "--if-jobs"]) == 0 and posted == []  # idle poll: nothing sent
     jobs.append("j1")
-    assert agent.main(["--no-self-update", "remediate", "--if-jobs"]) == 0 and posted == ["/api/agent/inventory"]
+    # /api/health first: the run hasn't reached the server yet, and the report says what its link negotiated
+    assert agent.main(["--no-self-update", "remediate", "--if-jobs"]) == 0 and posted == ["/api/health", "/api/agent/inventory"]
     jobs.clear()
     posted.clear()
-    assert agent.main(["--no-self-update", "remediate"]) == 0 and posted == ["/api/agent/inventory"]  # the 6-hourly run always reports
+    assert agent.main(["--no-self-update", "remediate"]) == 0 and posted == ["/api/health", "/api/agent/inventory"]  # the 6-hourly run always reports
 
 
 def test_busy_lock_skips_the_update_instead_of_failing_the_run(cfgfile, monkeypatch):
@@ -202,7 +203,7 @@ def test_unwritable_lock_folder_skips_the_update_but_still_reports(cfgfile, monk
     monkeypatch.setattr(agent, "collect", lambda: {"packages": [{"name": "x"}]})
     posted = []
     monkeypatch.setattr(agent, "post", lambda server, path, *a, **k: posted.append(path) or {})
-    assert agent.main(["report"]) == 0 and posted == ["/api/agent/inventory"]
+    assert agent.main(["report"]) == 0 and posted == ["/api/health", "/api/agent/inventory"]
 
 
 def test_windows_tasks_are_jittered_and_below_normal_priority():

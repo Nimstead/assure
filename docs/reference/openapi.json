@@ -3099,6 +3099,20 @@
           },
           "sandbox": {
             "type": "boolean"
+          },
+          "tls_group": {
+            "maxLength": 64,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tls_group_problem": {
+            "maxLength": 200,
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3123,6 +3137,8 @@
           "not_reporting",
           "agent_update_error",
           "facts",
+          "tls_group",
+          "tls_group_problem",
           "maintenance_window"
         ],
         "type": "object"

@@ -132,7 +132,7 @@ def release_keys() -> list[str]:
     """Return public-key hex strings pinned in the served agent source, or [] if its assignment is absent.
 
     Reading AGENT_FILE can raise OSError."""
-    m = re.search(r"^RELEASE_KEYS = \[(.*)\]", AGENT_FILE.read_text(encoding="utf-8"), re.M)
+    m = re.search(r"^RELEASE_KEYS = \[(.*?)\]", AGENT_FILE.read_text(encoding="utf-8"), re.M | re.S)  # wrapped or not
     return re.findall(r'"([0-9a-f]{64})"', m.group(1)) if m else []
 
 
@@ -141,7 +141,7 @@ def release_keys_slh() -> list[str]:
 
     Each list holds one key length (Ed25519 64 hex digits, SLH-DSA 96), so neither pattern can drop the other's keys.
     Reading AGENT_FILE can raise OSError."""
-    m = re.search(r"^RELEASE_KEYS_SLH = \[(.*)\]", AGENT_FILE.read_text(encoding="utf-8"), re.M)
+    m = re.search(r"^RELEASE_KEYS_SLH = \[(.*?)\]", AGENT_FILE.read_text(encoding="utf-8"), re.M | re.S)
     return re.findall(r'"([0-9a-f]{96})"', m.group(1)) if m else []
 
 

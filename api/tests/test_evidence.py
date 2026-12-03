@@ -17,7 +17,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import sessionmaker
 from test_api import INV, enrol, user
 
-from nimstead import evidence, slhdsa
+from nimstead import evidence, keys, slhdsa
 from nimstead.db import Finding, LedgerEntry, make_engine, now
 from nimstead.verify_pack import fingerprint, verify
 
@@ -667,9 +667,81 @@ def test_the_first_checkpoint_of_each_utc_day_is_signed_with_slh_dsa_too(env, mo
     assert f"checkpoint at seq {made[2]['seq']}: bad signature" in evidence.verify_chain(s, org)
     del lines[2]["slh_sig"]
     f.write_text("".join(json.dumps(cp) + "\n" for cp in lines))
-    assert any("no SLH-DSA signature (removed)" in p for p in evidence.verify_chain(s, org))
+    assert any("SLH-DSA signature (removed)" in p for p in evidence.verify_chain(s, org))
     f.write_text(good)
     assert evidence.verify_chain(s, org) == []
+
+
+def ed_only(org, seq_hash, when):
+    """Append the Ed25519-only checkpoint an older server (0.16) writes, signed with this server's Ed25519 key."""
+    body = {"org_id": org, "seq": seq_hash[0], "hash": seq_hash[1], "ts": when}
+    cp = {**body, "sig": base64.b64encode(evidence.signing_key().sign(evidence.canonical(body))).decode()}
+    with open(evidence._cp_file(org), "a") as f:
+        f.write(json.dumps(cp) + "\n")
+
+
+def test_a_day_whose_first_checkpoint_missed_slh_dsa_is_co_signed_later_that_day(env, monkeypatch):
+    """A rollback to 0.16 across midnight, or an old replica, writes the day's first checkpoint Ed25519-only: the next
+    one that day is co-signed, so the day isn't reported as tampered with (and packs aren't refused for ever)."""
+    from datetime import UTC
+    c, _ = setup_flow(env)
+    s = sessionmaker(make_engine(env))()
+    org = s.scalar(select(LedgerEntry.org_id))
+    with monkeypatch.context() as m:
+        at(m, datetime(2026, 12, 1, 9, tzinfo=UTC))
+        assert "slh_sig" in evidence.checkpoint(s, org)
+        c.post("/api/enroll-tokens")
+        head = s.scalar(select(LedgerEntry).where(LedgerEntry.org_id == org).order_by(LedgerEntry.seq.desc()).limit(1))
+        ed_only(org, (head.seq, head.hash), "2026-12-02T00:30:00+00:00")
+        assert any("2026-12-02" in p for p in evidence.verify_chain(s, org))  # until the day has a composite one
+        c.post("/api/enroll-tokens")
+        at(m, datetime(2026, 12, 2, 1, tzinfo=UTC))
+        assert "slh_sig" in evidence.checkpoint(s, org)  # today had none: co-signed though not the day's first
+        c.post("/api/enroll-tokens")
+        at(m, datetime(2026, 12, 2, 2, tzinfo=UTC))
+        assert "slh_sig" not in evidence.checkpoint(s, org)  # and only once
+    assert evidence.verify_chain(s, org) == []
+
+
+def test_once_checkpoints_are_co_signed_a_missing_slh_dsa_signer_is_an_error(env, monkeypatch):
+    """A Vault SLH-DSA key deleted or renamed must not quietly turn checkpoints back into Ed25519-only ones."""
+    from datetime import UTC
+    c, _ = setup_flow(env)
+    s = sessionmaker(make_engine(env))()
+    org = s.scalar(select(LedgerEntry.org_id))
+    with monkeypatch.context() as m:
+        at(m, datetime(2026, 12, 1, 9, tzinfo=UTC))
+        assert "slh_sig" in evidence.checkpoint(s, org)
+        c.post("/api/enroll-tokens")
+        at(m, datetime(2026, 12, 2, 9, tzinfo=UTC))
+        m.setattr(evidence, "slh_signer", lambda: None)
+        with pytest.raises(keys.KeyError_, match="SLH-DSA"):
+            evidence.checkpoint(s, org)
+    assert evidence.verify_chain(s, org) == []  # nothing was written
+
+
+def test_the_offline_verifier_flags_a_day_whose_slh_dsa_signatures_were_removed(env, monkeypatch):
+    from datetime import UTC
+
+    from cryptography.hazmat.primitives import serialization
+    c, _ = setup_flow(env)
+    s = sessionmaker(make_engine(env))()
+    org = s.scalar(select(LedgerEntry.org_id))
+    with monkeypatch.context() as m:
+        for when in ("2026-12-01T09:00:00", "2026-12-02T09:00:00"):
+            c.post("/api/enroll-tokens")
+            at(m, datetime.fromisoformat(when).replace(tzinfo=UTC))
+            evidence.checkpoint(s, org)
+    z = zipfile.ZipFile(io.BytesIO(c.get("/api/evidence/pack").content))
+    pack, key, both = json.loads(z.read("pack.json")), z.read("public_key.pem"), slh(z)
+    fp = c.get("/api/evidence/public-key").json()["fingerprint_sha256"]
+    cps = [cp for cp in pack["ledger"]["checkpoints"] if cp["ts"].startswith("2026-12-02")]
+    assert len(cps) == 1 and "slh_sig" in cps[0]
+    del cps[0]["slh_sig"]  # re-signed by the pack's own keys, so only the day check can see it
+    edited = evidence.canonical(pack)
+    ed = serialization.load_pem_private_key(evidence.KEY_FILE.read_bytes(), None)
+    sigs = (base64.b64encode(ed.sign(edited)).decode(), base64.b64encode(slhdsa.slh_sign(evidence.slh_key(), edited)).decode())
+    assert any("2026-12-02" in p and "SLH-DSA signature (removed)" in p for p in verify(edited, sigs[0], key, fp, sigs[1], both["slh_pem"]))
 
 
 def test_the_offline_verifier_checks_each_composite_checkpoint(env, tmp_path):
@@ -682,6 +754,10 @@ def test_the_offline_verifier_checks_each_composite_checkpoint(env, tmp_path):
     cps = pack["ledger"]["checkpoints"]
     assert len(cps) == 1 and "slh_sig" in cps[0] and pack["ledger"]["quantum_safe_from"] == cps[0]["seq"]
     assert verify(body, sig, key, fp, **both) == []
+    from cryptography.hazmat.primitives.serialization import load_pem_public_key
+
+    from nimstead.verify_pack import checkpoint_signed
+    assert not checkpoint_signed(load_pem_public_key(key), cps[0], ())  # co-signed: no SLH-DSA key, no pass
     # an auditor's verifier must reach the same verdict on a checkpoint whose SLH-DSA half was altered, then re-signed
     ed = serialization.load_pem_private_key(evidence.KEY_FILE.read_bytes(), None)
     sk = evidence.slh_key()

@@ -19,6 +19,7 @@ class FakeTransit:
         self.calls = []
         # an Enterprise transit slh-dsa key, when set: (private key, public_key encoding, signing context)
         self.slh, self.slh_encoding, self.slh_ctx, self.slh_status = None, "raw", b"", 200
+        self.slh_old = []  # versions rotated out, oldest first; self.slh signs
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         path = req.url.path.removeprefix("/v1/transit/")
@@ -29,11 +30,13 @@ class FakeTransit:
                 return httpx.Response(self.slh_status, json={"errors": ["permission denied"]})
             if not self.slh:
                 return httpx.Response(404, json={"errors": []})
-            pk = self.slh[2 * slhdsa.SLH_N:]
-            shown = {"raw": base64.b64encode(pk).decode(), "pem": slhdsa.public_pem(pk).decode(),
-                     "der": base64.b64encode(slhdsa._SPKI_PREFIX + pk).decode()}[self.slh_encoding]
+            def shown(sk):
+                pk = sk[2 * slhdsa.SLH_N:]
+                return {"raw": base64.b64encode(pk).decode(), "pem": slhdsa.public_pem(pk).decode(),
+                        "der": base64.b64encode(slhdsa._SPKI_PREFIX + pk).decode()}[self.slh_encoding]
+            versions = {str(i): {"public_key": shown(sk)} for i, sk in enumerate([*self.slh_old, self.slh], 1)}
             return httpx.Response(200, json={"data": {"type": "slh-dsa", "parameter_set": "slh-dsa-sha2-192s",
-                                                      "keys": {"1": {"public_key": shown}}}})
+                                                      "keys": versions}})
         if path == "sign/nimstead-evidence-slh":
             sig = slhdsa.slh_sign(self.slh, base64.b64decode(body["input"]), self.slh_ctx)
             return httpx.Response(200, json={"data": {"signature": "vault:v1:" + base64.b64encode(sig).decode()}})
@@ -159,6 +162,24 @@ def test_vault_slh_dsa_key_co_signs_packs_and_checkpoints(env, transit, encoding
     assert c.get("/api/evidence/public-key").json()["quantum_safe"] is True
     assert verify(z.read("pack.json"), z.read("pack.sig").decode(), z.read("public_key.pem"), fp, **slh(z)) == []
     assert ("POST", "sign/nimstead-evidence-slh") in transit.calls and not evidence.SLH_KEY_FILE.exists()
+
+
+def test_checkpoints_co_signed_before_an_slh_dsa_key_rotation_still_verify_offline(env, transit):
+    from test_evidence import setup_flow, slh
+    transit.slh = slhdsa.slh_keygen()[0]
+    c, _ = setup_flow(env)
+    c.get("/api/evidence/pack")  # today's first checkpoint, co-signed by SLH-DSA version 1
+    transit.slh_old, transit.slh = [transit.slh], slhdsa.slh_keygen()[0]  # "vault write -f transit/keys/nimstead-evidence-slh/rotate"
+    z = zipfile.ZipFile(io.BytesIO(c.get("/api/evidence/pack").content))
+    pack = json.loads(z.read("pack.json"))
+    fp = c.get("/api/evidence/public-key").json()["fingerprint_sha256"]
+    assert any("slh_sig" in cp for cp in pack["ledger"]["checkpoints"]) and len(pack["earlier_slh_keys"]) == 1
+    assert verify(z.read("pack.json"), z.read("pack.sig").decode(), z.read("public_key.pem"), fp, **slh(z)) == []
+    # the earlier keys count only under a pack whose own SLH-DSA signature verifies: a format 1 relabel gets none
+    bare = {**pack, "format": "nimstead-evidence/1"}
+    unsigned = evidence.canonical(bare)
+    resigned = base64.b64encode(transit.eds[-1].sign(unsigned)).decode()
+    assert verify(unsigned, resigned, z.read("public_key.pem"), fingerprint(z.read("public_key.pem")))  # problems
 
 
 def test_vault_slh_dsa_failures_are_loud(env, transit):

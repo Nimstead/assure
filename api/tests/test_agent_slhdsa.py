@@ -119,6 +119,10 @@ def test_pinned_keys_are_the_documented_release_keys():
     assert sorted(agent.RELEASE_KEYS) == sorted(re.findall(r"`([0-9a-f]{64})`", doc))
     assert sorted(agent.RELEASE_KEYS_SLH) == sorted(re.findall(r"`([0-9a-f]{96})`", doc))
     assert all(len(bytes.fromhex(k)) == slhdsa.SLH_PK_BYTES for k in agent.RELEASE_KEYS_SLH)
+    import nimstead.app as appmod  # the server and the signer read the shipped lists as the agent does
+    assert appmod.release_keys() == agent.RELEASE_KEYS and appmod.release_keys_slh() == agent.RELEASE_KEYS_SLH
+    assert sign_release.pinned("RELEASE_KEYS") == agent.RELEASE_KEYS
+    assert sign_release.pinned("RELEASE_KEYS_SLH") == agent.RELEASE_KEYS_SLH
 
 
 # --- the release signer (scripts/sign_release.py) ------------------------------------------------------------------
@@ -167,6 +171,14 @@ def test_sign_refuses_a_missing_or_unpinned_slh_key(signer, monkeypatch):
     assert not (signer["out"] / "release.json.sig").exists()
 
 
+def test_the_slh_secret_set_before_any_key_is_pinned_doesnt_block_releases(signer):
+    """The owner may add NIMSTEAD_RELEASE_SLH_KEY before the release that pins its key: sign, as nothing checks it yet."""
+    src = sign_release.AGENT.read_text(encoding="utf-8")
+    sign_release.AGENT.write_text(src.replace(f'RELEASE_KEYS_SLH = ["{signer["pk"]}"]', "RELEASE_KEYS_SLH = []"), encoding="utf-8")
+    sign_release.main(signer["args"])
+    assert (signer["out"] / "release.json.sig").exists() and (signer["out"] / "release.json.slh-dsa.sig").exists()
+
+
 def test_sign_parses_the_pinned_list_not_any_mention(signer, monkeypatch):
     """An Ed25519 key that only appears in a comment is not pinned (the old check was a substring test)."""
     src = sign_release.AGENT.read_text(encoding="utf-8")
@@ -202,6 +214,20 @@ def served(rel, tmp_path, monkeypatch):
 def test_the_server_reads_both_pinned_key_lists(served, rel):
     appmod, _ = served
     assert appmod.release_keys() == [pub(rel["ed"])] and appmod.release_keys_slh() == [rel["pk1"]]
+
+
+def test_a_pinned_list_wrapped_over_lines_is_read_whole(served, rel, monkeypatch):
+    """A formatter may wrap two 96-digit keys: the server and the signer must not read that as "none pinned"."""
+    appmod, _ = served
+    ed, other_ed, other_slh = pub(rel["ed"]), "cd" * 32, "ab" * 48
+    src = appmod.AGENT_FILE.read_text(encoding="utf-8")
+    src = src.replace(f'RELEASE_KEYS = ["{ed}"]', f'RELEASE_KEYS = [\n    "{ed}",\n    "{other_ed}",\n]')
+    src = src.replace(f'RELEASE_KEYS_SLH = ["{rel["pk1"]}"]', f'RELEASE_KEYS_SLH = [\n    "{rel["pk1"]}",\n    "{other_slh}",\n]')
+    appmod.AGENT_FILE.write_text(src, encoding="utf-8")
+    assert appmod.release_keys() == [ed, other_ed] and appmod.release_keys_slh() == [rel["pk1"], other_slh]
+    monkeypatch.setattr(sign_release, "AGENT", appmod.AGENT_FILE)
+    assert sign_release.pinned("RELEASE_KEYS") == [ed, other_ed]
+    assert sign_release.pinned("RELEASE_KEYS_SLH") == [rel["pk1"], other_slh]
 
 
 def test_the_server_relays_the_slh_signature_and_withholds_a_release_without_a_good_one(served):

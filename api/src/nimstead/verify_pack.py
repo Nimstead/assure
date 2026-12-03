@@ -209,15 +209,16 @@ def checkpoint_signed(key, cp: dict, slh_pks=()) -> bool:
 
 
 def unsigned_days(checkpoints: list) -> list:
-    """Return problems for checkpoints that lost their SLH-DSA signature: once one checkpoint carries one, the first
-    checkpoint of every later UTC day must too (the server adds it to each day's first)."""
-    problems, on, day = [], False, None
+    """Return problems for UTC days that lost their SLH-DSA signatures: once one checkpoint carries one, every later
+    day with checkpoints must have one that does (the server co-signs the first it writes each day, and a later one
+    if an older server wrote that day's first)."""
+    days, on = {}, False
     for cp in checkpoints:
-        d = str(cp.get("ts", ""))[:10]
-        if on and d != day and "slh_sig" not in cp:
-            problems.append(f"checkpoint at seq {cp.get('seq')}: the day's first checkpoint has no SLH-DSA signature (removed)")
-        on, day = on or "slh_sig" in cp, d
-    return problems
+        on = on or "slh_sig" in cp
+        if on:
+            d = str(cp.get("ts", ""))[:10]
+            days[d] = days.get(d, False) or "slh_sig" in cp
+    return [f"checkpoints of {d}: none has an SLH-DSA signature (removed)" for d, signed in days.items() if not signed]
 
 
 def chain_problems(entries: list) -> list:
@@ -246,7 +247,7 @@ def verify(pack_bytes: bytes, sig_b64: str, pubkey_pem: bytes, expect_fingerprin
     raise decoding, KeyError, or cryptography exceptions instead of returning a problem list."""
     problems = []
     pack = json.loads(pack_bytes)
-    slh_pks = []
+    slh_pks, slh_ok = [], False
     if pack.get("format") == COMPOSITE or slh_sig_b64 or slh_pem:
         try:
             slh_pks = [public_from_pem(slh_pem)] if slh_pem else []
@@ -262,6 +263,7 @@ def verify(pack_bytes: bytes, sig_b64: str, pubkey_pem: bytes, expect_fingerprin
                 ok = False
             if not ok:
                 problems.append("SLH-DSA signature does not match pack contents or key")
+            slh_ok = ok
     if expect_fingerprint is None:
         problems.append("no trusted key fingerprint given (--expect-fingerprint); a signature proves nothing on its own")
     elif fingerprint(pubkey_pem, slh_pem) != expect_fingerprint.strip().lower():
@@ -278,10 +280,12 @@ def verify(pack_bytes: bytes, sig_b64: str, pubkey_pem: bytes, expect_fingerprin
     in_pack = {e["seq"]: e["hash"] for e in pack["ledger"]["entries"]}
     # older checkpoints may be signed by keys rotated out since; the pack lists them under its own signature
     cp_keys = [load_pem_public_key(pubkey_pem)] + [load_pem_public_key(p.encode()) for p in pack.get("earlier_keys", [])]
+    # SLH-DSA keys rotated out likewise, but only under a pack SLH-DSA signature that verified (else a forger lists them)
+    cp_slh = slh_pks + [public_from_pem(p.encode()) for p in pack.get("earlier_slh_keys", [])] if slh_ok else slh_pks
     head_seq = (pack["ledger"].get("chain_head") or {}).get("seq")
     problems += unsigned_days(pack["ledger"].get("checkpoints", []))
     for cp in pack["ledger"].get("checkpoints", []):
-        if not any(checkpoint_signed(k, cp, slh_pks) for k in cp_keys):
+        if not any(checkpoint_signed(k, cp, cp_slh) for k in cp_keys):
             problems.append(f"checkpoint at seq {cp.get('seq')}: bad signature")
             continue
         if head_seq is not None and cp["seq"] > head_seq:  # the server signed the checkpoint, so that entry existed

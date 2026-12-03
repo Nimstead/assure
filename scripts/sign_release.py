@@ -37,7 +37,7 @@ _spec.loader.exec_module(slhdsa)
 
 def pinned(name: str) -> list:
     """The list assigned to name (RELEASE_KEYS or RELEASE_KEYS_SLH) in the agent's source, or [] if it has none."""
-    m = re.search(rf"^{name} = (\[.*?\])", AGENT.read_text(encoding="utf-8"), re.M)
+    m = re.search(rf"^{name} = (\[.*?\])", AGENT.read_text(encoding="utf-8"), re.M | re.S)  # a wrapped list too
     return ast.literal_eval(m.group(1)) if m else []
 
 
@@ -149,7 +149,8 @@ def main(argv=None) -> int:
     slh_sk = base64.b64decode(slh_b64, validate=True) if slh_b64 else None
     if slh_pinned and not slh_sk:
         raise SystemExit("NIMSTEAD_RELEASE_SLH_KEY is not set, and the agent pins an SLH-DSA key: agents would reject the release")
-    if slh_sk and (len(slh_sk) != slhdsa.SLH_SK_BYTES or slh_sk[2 * slhdsa.SLH_N:].hex() not in slh_pinned):
+    # with nothing pinned yet no agent checks it, so a secret added before the pinning release still signs
+    if slh_sk and (len(slh_sk) != slhdsa.SLH_SK_BYTES or slh_pinned and slh_sk[2 * slhdsa.SLH_N:].hex() not in slh_pinned):
         raise SystemExit("NIMSTEAD_RELEASE_SLH_KEY isn't pinned in the agent's RELEASE_KEYS_SLH: agents would reject the release")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)

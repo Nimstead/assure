@@ -232,8 +232,15 @@ def checkpoint(s: Session, org_id: str) -> dict | None:
         return last
     body = {"org_id": org_id, "seq": head.seq, "hash": head.hash, "ts": datetime.now(UTC).isoformat()}
     cp = {**body, "sig": base64.b64encode(signing_key().sign(canonical(body))).decode()}
-    if (not last or str(last.get("ts", ""))[:10] != body["ts"][:10]) and (slh := slh_signer()):
-        cp["slh_sig"] = base64.b64encode(slh.sign(canonical(body))).decode()
+    today = body["ts"][:10]
+    if not last or str(last.get("ts", ""))[:10] != today or "slh_sig" not in last and not any(
+            "slh_sig" in c and str(c.get("ts", ""))[:10] == today for c in load_checkpoints(org_id)):
+        # today has no co-signed checkpoint yet (an older server may have written today's first)
+        if slh := slh_signer():
+            cp["slh_sig"] = base64.b64encode(slh.sign(canonical(body))).decode()
+        elif any("slh_sig" in c for c in load_checkpoints(org_id)):  # never quietly back to Ed25519 alone
+            raise keys.KeyError_("checkpoints are co-signed with SLH-DSA, but there is no SLH-DSA key now "
+                                 "(check NIMSTEAD_VAULT_SLH_KEY, or the local key file)")
     if keys.s3_enabled():  # write-once: COMPLIANCE object lock, nobody can delete or overwrite it
         keys.s3_put_checkpoint(org_id, cp)
         return cp
@@ -526,6 +533,8 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
                    "quantum_safe_from": next((cp["seq"] for cp in checkpoints if "slh_sig" in cp), None)},
         # keys rotated out of Vault that signed older checkpoints; this pack's signature vouches for them
         **({"earlier_keys": [_pem(k).decode() for k in verification_keys()[:-1]]} if with_entries else {}),
+        # likewise the SLH-DSA versions rotated out of Vault; they count only under this pack's own SLH-DSA signature
+        **({"earlier_slh_keys": [slhdsa.public_pem(k).decode() for k in slh_public_keys()[:-1]]} if with_entries else {}),
     }
 
 

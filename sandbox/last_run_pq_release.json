@@ -1,0 +1,114 @@
+{
+ "ok": true,
+ "refusals": {
+  "no SLH-DSA signature": {
+   "result": [
+    null,
+    "self-update failed: release isn't signed with the pinned quantum-safe (SLH-DSA) key"
+   ],
+   "verify_release_exit": 1,
+   "page": {
+    "agent_update": "failed",
+    "agent_update_error": "self-update failed: release isn't signed with the pinned quantum-safe (SLH-DSA) key"
+   }
+  },
+  "a wrong SLH-DSA signature": {
+   "result": [
+    null,
+    "self-update failed: release's quantum-safe (SLH-DSA) signature doesn't match any pinned quantum-safe key"
+   ],
+   "verify_release_exit": 1,
+   "page": {
+    "agent_update": "failed",
+    "agent_update_error": "self-update failed: release's quantum-safe (SLH-DSA) signature doesn't match any pinned quantum-safe key"
+   }
+  },
+  "an SLH-DSA signature by an unpinned key": {
+   "result": [
+    null,
+    "self-update failed: release's quantum-safe (SLH-DSA) signature doesn't match any pinned quantum-safe key"
+   ],
+   "verify_release_exit": 1,
+   "page": {
+    "agent_update": "failed",
+    "agent_update_error": "self-update failed: release's quantum-safe (SLH-DSA) signature doesn't match any pinned quantum-safe key"
+   }
+  }
+ },
+ "log": [
+  {
+   "step": "0.12.0 -> 0.13.0 over Ed25519 alone",
+   "result": [
+    "0.13.0",
+    null
+   ],
+   "installed": "0.13.0",
+   "pins_slh": 2
+  },
+  {
+   "step": "refused 0.13.1 with no SLH-DSA signature",
+   "result": [
+    null,
+    "self-update failed: release isn't signed with the pinned quantum-safe (SLH-DSA) key"
+   ],
+   "verify_release_exit": 1,
+   "page": {
+    "agent_update": "failed",
+    "agent_update_error": "self-update failed: release isn't signed with the pinned quantum-safe (SLH-DSA) key"
+   }
+  },
+  {
+   "step": "refused 0.13.1 with a wrong SLH-DSA signature",
+   "result": [
+    null,
+    "self-update failed: release's quantum-safe (SLH-DSA) signature doesn't match any pinned quantum-safe key"
+   ],
+   "verify_release_exit": 1,
+   "page": {
+    "agent_update": "failed",
+    "agent_update_error": "self-update failed: release's quantum-safe (SLH-DSA) signature doesn't match any pinned quantum-safe key"
+   }
+  },
+  {
+   "step": "refused 0.13.1 with an SLH-DSA signature by an unpinned key",
+   "result": [
+    null,
+    "self-update failed: release's quantum-safe (SLH-DSA) signature doesn't match any pinned quantum-safe key"
+   ],
+   "verify_release_exit": 1,
+   "page": {
+    "agent_update": "failed",
+    "agent_update_error": "self-update failed: release's quantum-safe (SLH-DSA) signature doesn't match any pinned quantum-safe key"
+   }
+  },
+  {
+   "step": "0.13.1 signed by the primary pair accepted",
+   "result": [
+    "0.13.1",
+    null
+   ],
+   "relayed_slh_sig": true,
+   "verify_release_exit": 0,
+   "installed": "0.13.1",
+   "page": {
+    "agent_update": "current",
+    "agent_update_error": null
+   }
+  },
+  {
+   "step": "0.13.2 signed by the backup pair accepted",
+   "result": [
+    "0.13.2",
+    null
+   ],
+   "relayed_slh_sig": true,
+   "verify_release_exit": 0,
+   "installed": "0.13.2",
+   "page": {
+    "agent_update": "current",
+    "agent_update_error": null
+   }
+  }
+ ],
+ "when": "2026-12-03 22:22:08"
+}

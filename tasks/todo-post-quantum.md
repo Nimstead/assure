@@ -82,6 +82,8 @@ Commands are in the spec's Commands section. "Suite" below means
   - The suite passes. In WSL: `python3 -m pytest api/tests/test_agent_slhdsa.py`.
 - Files: `agent/nimstead_agent.py`, `api/tests/test_agent_slhdsa.py`, `api/tests/test_agent_update.py`
 - Scope: M
+- **Done.** A separate `RELEASE_KEYS_SLH` list instead of tagged tuples (plan change above). T1 to T3 share one
+  commit: `test_agent_slhdsa.py` covers all three.
 
 ### T2 Signer and CI: a second signature on every release
 - Acceptance:
@@ -99,6 +101,7 @@ Commands are in the spec's Commands section. "Suite" below means
   round-trip with `verify_release`; `actionlint`, if the repo uses it; the suite.
 - Files: `scripts/sign_release.py`, `.github/workflows/release.yml`, signer tests
 - Scope: S/M
+- **Done.**
 
 ### T3 Server relay and `update.sh`
 - Acceptance:
@@ -112,6 +115,7 @@ Commands are in the spec's Commands section. "Suite" below means
   through `update.sh` on recorded files; `shellcheck deploy/update.sh`; the suite.
 - Files: `api/src/nimstead/app.py`, `api/src/nimstead/updates.py`, `deploy/update.sh`, `api/tests/test_updates.py`
 - Scope: M
+- **Done.** `update.sh` is checked with and without the SLH-DSA file in `test_agent_slhdsa.py` (fake curl).
 
 ### T4 Proof: a real agent's update path
 - Acceptance: `sandbox/testrelease.py` (with test keys, in its disposable setup) shows the following.
@@ -129,6 +133,11 @@ Commands are in the spec's Commands section. "Suite" below means
 - Verify: `(cd api && uv run python ../sandbox/testrelease.py --pq)`
 - Files: `sandbox/testrelease.py`, `sandbox/last_run_testrelease_pq.json`
 - Scope: M
+- **Done** as its own harness, `sandbox/pq_release.py` → `sandbox/last_run_pq_release.json` (a real uvicorn server,
+  the real 0.12.0 agent from origin/main). Every case passed. Two corrections to the acceptance above:
+  - The 0.13.0 bootstrap release carries both signatures, because the signer and the server both require the SLH-DSA
+    half once the served agent pins a key. 0.12.0 checks only the Ed25519 half and updates.
+  - `update.sh` agreement is proven by its own tests, not in this run. `verify-release` agreed on every case here.
 
 **Checkpoint B:** the suite is green and the T4 run is recorded.
 

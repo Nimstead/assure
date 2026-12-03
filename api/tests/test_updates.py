@@ -33,7 +33,7 @@ def gh(env, tmp_path, monkeypatch):
     (sig "ok") release manifests per tag, and captured alerts. Real signature checking is tested in test_agent_update."""
     import nimstead.app as appmod
     monkeypatch.setattr(appmod, "RELEASE_DIR", tmp_path / "release")
-    monkeypatch.setattr(appmod, "verify_manifest", lambda m, sig: json.loads(m) if sig.strip() == "ok" else None)
+    monkeypatch.setattr(appmod, "verify_manifest", lambda m, sig, slh=None: json.loads(m) if sig.strip() == "ok" else None)
     monkeypatch.setenv("NIMSTEAD_UPDATE_CHECK", "1")
     monkeypatch.setenv("NIMSTEAD_UPDATE_CHANNEL", "preview")
     monkeypatch.setattr(updates, "current_version", lambda: "0.3.0")

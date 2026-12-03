@@ -86,6 +86,7 @@ from nimstead.engine import fleet as engine_fleet
 from nimstead.engine.collection import valid_document
 from nimstead.netguard import check_public_url
 from nimstead.scan import app_coverage, rescan
+from nimstead.slhdsa import slh_verify
 from nimstead.versions import comparator_for
 from nimstead.winapps_evidence import EVIDENCE as WINAPP_EVIDENCE
 
@@ -135,6 +136,15 @@ def release_keys() -> list[str]:
     return re.findall(r'"([0-9a-f]{64})"', m.group(1)) if m else []
 
 
+def release_keys_slh() -> list[str]:
+    """Return the SLH-DSA-SHA2-192s public-key hex strings pinned in the served agent (RELEASE_KEYS_SLH), or [].
+
+    Each list holds one key length (Ed25519 64 hex digits, SLH-DSA 96), so neither pattern can drop the other's keys.
+    Reading AGENT_FILE can raise OSError."""
+    m = re.search(r"^RELEASE_KEYS_SLH = \[(.*)\]", AGENT_FILE.read_text(encoding="utf-8"), re.M)
+    return re.findall(r'"([0-9a-f]{96})"', m.group(1)) if m else []
+
+
 @functools.cache
 def migration_head() -> str:
     """Return the current Alembic migration-head revision from the packaged configuration.
@@ -178,10 +188,12 @@ def agent_update_status(a: Asset, paused: bool, release: bool) -> str:
     return "failed" if a.agent_update_error else "updating"
 
 
-def verify_manifest(manifest: bytes, sig: str) -> dict | None:
+def verify_manifest(manifest: bytes, sig: str, slh_sig: str | None = None) -> dict | None:
     """Return a JSON dictionary signed over exact manifest bytes by a served-agent key.
 
-    sig is strict base64 text. Invalid base64/JSON, nonobject JSON or unmatched
+    sig is strict base64 text. Once the served agent pins an SLH-DSA key, slh_sig (the
+    release.json.slh-dsa.sig text) must verify too, as the agent itself requires (DECISIONS 174).
+    Invalid base64/JSON, nonobject JSON or unmatched
     signatures return None. Does not validate required fields, versions, hashes,
     channels or runtimes. AGENT_FILE read/decoding and incompatible argument errors propagate."""
     try:
@@ -193,14 +205,24 @@ def verify_manifest(manifest: bytes, sig: str) -> dict | None:
     for k in release_keys():
         try:
             Ed25519PublicKey.from_public_bytes(bytes.fromhex(k)).verify(raw_sig, manifest)
-            return rel
+            break
         except InvalidSignature:
             continue
-    return None
+    else:
+        return None
+    if slh := release_keys_slh():
+        try:
+            raw_slh = base64.b64decode((slh_sig or "").strip(), validate=True)
+        except ValueError:
+            return None
+        if not any(slh_verify(bytes.fromhex(k), manifest, raw_slh) for k in slh):
+            return None
+    return rel
 
 
 def signed_release() -> dict | None:
-    """{release, sig} when RELEASE_DIR holds a manifest signed by a pinned key for exactly the agent served here, else None.
+    """{release, sig[, slh_sig]} when RELEASE_DIR holds a manifest signed by the pinned keys for exactly the agent served
+    here, else None. slh_sig is the release.json.slh-dsa.sig text, when that file is there.
     Agents verify it themselves. This helper only checks relay eligibility.
     release is the exact manifest decoded as text and sig is stripped base64 text.
     Missing/unreadable files return None. This does not compare the platform version,
@@ -210,8 +232,14 @@ def signed_release() -> dict | None:
         agent_sha = hashlib.sha256(AGENT_FILE.read_bytes()).hexdigest()
     except OSError:
         return None
-    rel = verify_manifest(manifest, sig)
-    return {"release": manifest.decode(), "sig": sig} if rel and rel.get("agent_sha256") == agent_sha else None
+    try:
+        slh = (RELEASE_DIR / "release.json.slh-dsa.sig").read_text().strip()
+    except OSError:
+        slh = None
+    rel = verify_manifest(manifest, sig, slh)
+    if not (rel and rel.get("agent_sha256") == agent_sha):
+        return None
+    return {"release": manifest.decode(), "sig": sig, **({"slh_sig": slh} if slh else {})}
 
 
 SECURE_COOKIES = os.environ.get("NIMSTEAD_SECURE_COOKIES", "1") != "0"

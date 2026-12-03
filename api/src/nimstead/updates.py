@@ -94,13 +94,32 @@ def _write(name: str, data: dict | bytes) -> None:
 
 
 def _verified_cache() -> dict:
-    """The cached release.json when release.json.sig beside it is a pinned key's signature over it, else {}."""
+    """The cached release.json when the signatures beside it are the pinned keys' over it, else {}."""
     from nimstead.app import verify_manifest
     try:
         manifest, sig = (release_dir() / "release.json").read_bytes(), (release_dir() / "release.json.sig").read_text()
     except (OSError, ValueError):
         return {}
-    return verify_manifest(manifest, sig) or {}
+    return verify_manifest(manifest, sig, _read_slh(release_dir() / SLH_SIG)) or {}
+
+
+SLH_SIG = "release.json.slh-dsa.sig"  # the SLH-DSA half of a composite release signature (DECISIONS 174)
+
+
+def _read_slh(f: Path) -> str | None:
+    """A cached SLH-DSA signature file's text, or None when there is none."""
+    try:
+        return f.read_text()
+    except (OSError, ValueError):
+        return None
+
+
+def _fetch_slh(client: httpx.Client, base: str) -> bytes | None:
+    """A release's SLH-DSA signature from GitHub, or None when it has none (releases before 0.17.0) or can't be fetched."""
+    try:
+        return _get(client, base + SLH_SIG).content
+    except (httpx.HTTPError, ValueError):
+        return None
 
 
 def status() -> dict:
@@ -152,7 +171,8 @@ def newest_for_channel(client: httpx.Client, running: str, ch: str) -> dict:
             manifest, sig = _get(client, base + "release.json").content, _get(client, base + "release.json.sig").text
         except (httpx.HTTPError, ValueError):
             continue
-        rel = verify_manifest(manifest, sig)
+        slh = _fetch_slh(client, base)
+        rel = verify_manifest(manifest, sig, slh.decode(errors="replace") if slh else None)
         if rel and rel.get("version") == tag[1:] and takes(ch, release_channel(rel)):
             return {"version": tag[1:], "url": f"https://github.com/{REPO}/releases/tag/{tag}", "channel": release_channel(rel)}
     return {}
@@ -178,13 +198,18 @@ def fetch_release_files(client: httpx.Client) -> bool:
     except (httpx.HTTPError, ValueError) as e:
         log.info("no signed release files for v%s yet: %s", running, e)
         return False
-    rel = verify_manifest(manifest, sig.decode(errors="replace"))
+    slh = _fetch_slh(client, base)
+    rel = verify_manifest(manifest, sig.decode(errors="replace"), slh.decode(errors="replace") if slh else None)
     if not rel or rel.get("version") != running:
         log.warning("release files for v%s not stored: signature doesn't verify or names another version", running)
         return False
     if cached and (release_dir() / "release.json").read_bytes() == manifest:
         return False  # not promoted since the last look
     _write("release.json.sig", sig)
+    if slh:
+        _write(SLH_SIG, slh)
+    else:  # an older release: a signature left from another version must not sit beside its manifest
+        (release_dir() / SLH_SIG).unlink(missing_ok=True)
     _write("release.json", manifest)  # app.signed_release checks the signature again before relaying
     return True
 

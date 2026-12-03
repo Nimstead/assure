@@ -1,16 +1,21 @@
 """Release signing (DECISIONS 31). Runs in the GitHub Actions `release` environment; the private key never reaches a server.
 
-  sign_release.py keygen OUT_DIR             # once: writes OUT_DIR/release-<id>.key (keep offline), prints the public key to pin
-  sign_release.py sign --tag vX.Y.Z --commit SHA --channel preview|beta|stable --out DIR   # key from $NIMSTEAD_RELEASE_KEY
+  sign_release.py keygen [--alg ed25519|slh-dsa] OUT_DIR   # once per key: writes a private key file (keep offline), prints
+                                                          # the public key to pin in RELEASE_KEYS or RELEASE_KEYS_SLH
+  sign_release.py sign --tag vX.Y.Z --commit SHA --channel preview|beta|stable --out DIR
+      # keys from $NIMSTEAD_RELEASE_KEY (Ed25519) and $NIMSTEAD_RELEASE_SLH_KEY (SLH-DSA-SHA2-192s)
 
-`sign` writes DIR/release.json {version, agent_version, agent_sha256, commit, channel, runtimes} and DIR/release.json.sig (base64
-Ed25519 over the exact bytes of release.json). Agents and deploy/update.sh verify it with the keys pinned in the agent.
+`sign` writes DIR/release.json {version, agent_version, agent_sha256, commit, channel, runtimes}, DIR/release.json.sig (base64
+Ed25519 over the exact bytes of release.json) and, once the agent pins an SLH-DSA key, DIR/release.json.slh-dsa.sig (base64
+SLH-DSA-SHA2-192s over the same bytes; DECISIONS 174). Agents and deploy/update.sh verify them with the keys pinned in the agent.
 The channel is signed so nobody can relabel a preview build as stable; promoting a release re-signs it (DECISIONS 33).
 """
 
 import argparse
+import ast
 import base64
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -25,6 +30,15 @@ ROOT = Path(__file__).resolve().parents[1]
 AGENT = ROOT / "agent" / "nimstead_agent.py"
 RUNTIME = ROOT / "agent" / "windows-runtime.json"  # the Windows agent's bundled Python (plan decision 9)
 ARCHES = ("amd64", "arm64", "win32")
+_spec = importlib.util.spec_from_file_location("slhdsa", ROOT / "api" / "src" / "nimstead" / "slhdsa.py")
+slhdsa = importlib.util.module_from_spec(_spec)  # by path: the signing venv holds cryptography only, not the nimstead package
+_spec.loader.exec_module(slhdsa)
+
+
+def pinned(name: str) -> list:
+    """The list assigned to name (RELEASE_KEYS or RELEASE_KEYS_SLH) in the agent's source, or [] if it has none."""
+    m = re.search(rf"^{name} = (\[.*?\])", AGENT.read_text(encoding="utf-8"), re.M)
+    return ast.literal_eval(m.group(1)) if m else []
 
 
 def load_runtimes(text: str) -> dict:
@@ -87,13 +101,14 @@ def main(argv=None) -> int:
     """Run keygen or sign with optional argument list argv; return 0 on success.
 
     argv is a list of argument strings, or None to use sys.argv[1:].
-    keygen writes a private key outside the repository. sign reads NIMSTEAD_RELEASE_KEY and
-    requires its public hex to occur in agent source text. It does not parse the key list.
+    keygen writes a private key outside the repository. sign reads NIMSTEAD_RELEASE_KEY and, once
+    the agent pins an SLH-DSA key, NIMSTEAD_RELEASE_SLH_KEY; each public key must be in the parsed list.
     Invalid arguments or refused metadata
     raise SystemExit; file, key-decoding, and cryptography errors propagate."""
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     kg = sub.add_parser("keygen")
+    kg.add_argument("--alg", choices=("ed25519", "slh-dsa"), default="ed25519")
     kg.add_argument("out_dir")
     sg = sub.add_parser("sign")
     sg.add_argument("--tag", required=True)
@@ -106,14 +121,20 @@ def main(argv=None) -> int:
         out = Path(a.out_dir).resolve()
         if out == ROOT or ROOT in out.parents:
             raise SystemExit("refusing to write a private key inside the repository")
-        k = Ed25519PrivateKey.generate()
+        if a.alg == "slh-dsa":
+            sk, pk = slhdsa.slh_keygen()
+            raw, public, name, env, listed = sk, pk.hex(), "slh-release", "NIMSTEAD_RELEASE_SLH_KEY", "RELEASE_KEYS_SLH"
+        else:
+            k = Ed25519PrivateKey.generate()
+            raw, public = k.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption()), public_hex(k)
+            name, env, listed = "release", "NIMSTEAD_RELEASE_KEY", "RELEASE_KEYS"
         out.mkdir(parents=True, exist_ok=True)
-        path = out / f"release-{public_hex(k)[:8]}.key"
+        path = out / f"{name}-{public[:8]}.key"
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w") as f:
-            f.write(base64.b64encode(k.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())).decode() + "\n")
-        print(f"private key: {path}  (store it as the NIMSTEAD_RELEASE_KEY secret or offline, then delete this file)")
-        print(f"public key to pin in RELEASE_KEYS: {public_hex(k)}")
+            f.write(base64.b64encode(raw).decode() + "\n")
+        print(f"private key: {path}  (store it as the {env} secret or offline, then delete this file)")
+        print(f"public key to pin in {listed}: {public}")
         return 0
 
     key_b64 = os.environ.get("NIMSTEAD_RELEASE_KEY", "").strip()
@@ -122,12 +143,20 @@ def main(argv=None) -> int:
     k = Ed25519PrivateKey.from_private_bytes(base64.b64decode(key_b64, validate=True))
     version = tomllib.loads((ROOT / "api" / "pyproject.toml").read_text())["project"]["version"]
     manifest = release_manifest(a.tag, a.commit, AGENT.read_bytes(), version, a.channel, load_runtimes(RUNTIME.read_text()))
-    if public_hex(k) not in AGENT.read_text(encoding="utf-8"):
+    if public_hex(k) not in pinned("RELEASE_KEYS"):
         raise SystemExit("this key isn't pinned in the agent's RELEASE_KEYS: agents would reject the release")
+    slh_b64, slh_pinned = os.environ.get("NIMSTEAD_RELEASE_SLH_KEY", "").strip(), pinned("RELEASE_KEYS_SLH")
+    slh_sk = base64.b64decode(slh_b64, validate=True) if slh_b64 else None
+    if slh_pinned and not slh_sk:
+        raise SystemExit("NIMSTEAD_RELEASE_SLH_KEY is not set, and the agent pins an SLH-DSA key: agents would reject the release")
+    if slh_sk and (len(slh_sk) != slhdsa.SLH_SK_BYTES or slh_sk[2 * slhdsa.SLH_N:].hex() not in slh_pinned):
+        raise SystemExit("NIMSTEAD_RELEASE_SLH_KEY isn't pinned in the agent's RELEASE_KEYS_SLH: agents would reject the release")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "release.json").write_bytes(manifest)
     (out / "release.json.sig").write_text(base64.b64encode(k.sign(manifest)).decode() + "\n")
+    if slh_sk:
+        (out / "release.json.slh-dsa.sig").write_text(base64.b64encode(slhdsa.slh_sign(slh_sk, manifest)).decode() + "\n")
     print(manifest.decode())
     return 0
 

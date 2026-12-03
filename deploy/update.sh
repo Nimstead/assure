@@ -115,7 +115,15 @@ verified() {
   curl -fsSL "$REPO_URL/releases/download/$1/release.json" -o "$WORK/release.json" 2>/dev/null \
     && curl -fsSL "$REPO_URL/releases/download/$1/release.json.sig" -o "$WORK/release.json.sig" 2>/dev/null \
     || { WHY="couldn't download the signed release manifest for $1 (not signed yet?)"; return 1; }
-  python3 -I agent/nimstead_agent.py verify-release "$WORK/release.json" "$WORK/release.json.sig" > "$WORK/verified.json" 2> "$WORK/verify.err" \
+  # An agent that can check SLH-DSA (0.13.0 on) gets the release's SLH-DSA signature too; once it pins an SLH-DSA key it
+  # refuses a release without one (DECISIONS 174). An older running agent checks Ed25519 alone, so it can still update.
+  slh=""
+  grep -q -- '--slh-sig' agent/nimstead_agent.py \
+    && curl -fsSL "$REPO_URL/releases/download/$1/release.json.slh-dsa.sig" -o "$WORK/release.json.slh-dsa.sig" 2>/dev/null \
+    && slh=1 || true
+  if [ -n "$slh" ]; then set -- "$1" --slh-sig "$WORK/release.json.slh-dsa.sig"; else set -- "$1"; fi
+  python3 -I agent/nimstead_agent.py verify-release "$WORK/release.json" "$WORK/release.json.sig" ${2+"$2"} ${3+"$3"} \
+    > "$WORK/verified.json" 2> "$WORK/verify.err" \
     || { WHY="release signature check failed: $(tail -c 300 "$WORK/verify.err")"; return 1; }
   [ "$(field version)" = "${1#v}" ] || { WHY="signed manifest is for version $(field version), not ${1#v}"; return 1; }
   commit=$(git rev-parse "$1^{commit}")

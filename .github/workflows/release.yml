@@ -47,14 +47,18 @@ jobs:
       - name: Sign release.json
         env:
           NIMSTEAD_RELEASE_KEY: ${{ secrets.NIMSTEAD_RELEASE_KEY }}
+          # SLH-DSA-SHA2-192s (DECISIONS 174): required by the signer once the agent pins an SLH-DSA key
+          NIMSTEAD_RELEASE_SLH_KEY: ${{ secrets.NIMSTEAD_RELEASE_SLH_KEY }}
         run: >-
           "$RUNNER_TEMP/sign/bin/python" -I scripts/sign_release.py sign
           --tag "$TAG" --commit "$GITHUB_SHA" --channel "$CHANNEL" --out signed
       - name: Verify with the agent's own verifier and pinned keys
-        run: python3 -I agent/nimstead_agent.py verify-release signed/release.json signed/release.json.sig
+        run: |
+          slh=(); [ -f signed/release.json.slh-dsa.sig ] && slh=(--slh-sig signed/release.json.slh-dsa.sig)
+          python3 -I agent/nimstead_agent.py verify-release signed/release.json signed/release.json.sig "${slh[@]}"
       - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be  # v2
         with:
-          subject-path: "signed/release.json, agent/nimstead_agent.py"
+          subject-path: "signed/release.json, signed/release.json.*sig, agent/nimstead_agent.py"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -71,7 +75,7 @@ jobs:
           [ -s notes.md ] || echo "See CHANGELOG.md." > notes.md
           printf '\nFull list: [CHANGELOG](https://github.com/%s/blob/%s/CHANGELOG.md).\n' "$GITHUB_REPOSITORY" "$TAG" >> notes.md
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "Nimstead Assure $v" --notes-file notes.md --prerelease --latest=false
-          gh release upload "$TAG" signed/release.json signed/release.json.sig signed/nimstead_agent.py --clobber
+          gh release upload "$TAG" signed/release.json signed/release.json*.sig signed/nimstead_agent.py --clobber
           gh release edit "$TAG" $labels
           echo "$TAG signed for the $CHANNEL channel"
 

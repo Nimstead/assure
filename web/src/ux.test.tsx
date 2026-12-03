@@ -19,7 +19,8 @@ import { ApiTokensSection, MfaEnrol, QrCode, UsersSection } from "./people";
 import { JobCard, KbFleet, machineContext, plainRefusal, stepState } from "./remediation";
 import { AcceptRisk, Due, FindingDetail, FindingsPage } from "./findings";
 import { EvidencePage } from "./evidence";
-import { SettingsPage } from "./settings";
+import { LinkCounts, SettingsPage } from "./settings";
+import { linkState } from "./lib";
 
 // Link keeps its search and hash in the href, so tests can check where a link really goes.
 vi.mock("@tanstack/react-router", () => ({
@@ -686,6 +687,23 @@ it("Evidence: the signing key says whether packs are quantum-safe, and why not",
   wrap(<EvidencePage />);
   expect(await screen.findByText("Ed25519 only: this Vault has no SLH-DSA key")).toBeInTheDocument();
   expect(screen.getByText("Signing key fingerprint (SHA-256)")).toBeInTheDocument();
+});
+
+it("a machine's link says whether it is quantum-safe, in words, and Settings counts each state", () => {
+  expect(linkState({ tls_group: "X25519MLKEM768", tls_group_problem: null })).toEqual({ state: "safe", label: "Quantum-safe link (X25519MLKEM768)" });
+  expect(linkState({ tls_group: "x25519" }).label).toBe("Not quantum-safe (x25519): update the reverse proxy or this machine's OpenSSL");
+  expect(linkState({ tls_group: "classical", tls_group_problem: "this machine's OpenSSL 3.0.13 30 Jan 2024 has no ML-KEM" }))
+    .toEqual({ state: "classical", label: "Not quantum-safe: this machine's OpenSSL 3.0.13 30 Jan 2024 has no ML-KEM. Update its OpenSSL" });
+  expect(linkState({ tls_group: null, tls_group_problem: "Python 3.12 can't report it" }).label).toBe("Can't tell: Python 3.12 can't report it");
+  expect(linkState({}).label).toBe("Can't tell: this agent doesn't report it (0.13.0 or later does)");
+  render(<LinkCounts hosts={[{ tls_group: "X25519MLKEM768" }, { tls_group: "x25519" }, { tls_group: "classical" }, {}]} />);
+  expect(screen.getByText(/Agents' links to this server: 1 quantum-safe, 2 not quantum-safe, 1 can't tell\./)).toBeInTheDocument();
+});
+
+it("the machine drawer shows its link's state", () => {
+  serve({});
+  wrap(<ul><AssetRow a={{ ...HOST, tls_group: "x25519" }} onPatch={() => {}} onDelete={() => {}} inDrawer /></ul>);
+  expect(screen.getByText("Not quantum-safe (x25519): update the reverse proxy or this machine's OpenSSL")).toBeInTheDocument();
 });
 
 it("a step that fell back is shown as recovered, not as a plain pass", () => {

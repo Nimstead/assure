@@ -6,7 +6,7 @@ Evidence APIs return either JSON lookup/report data or a signed ZIP. These field
 
 | Endpoint | Result |
 | --- | --- |
-| `GET /api/evidence/public-key` | Public JSON with `pem`, `slh_pem` (when packs are co-signed with SLH-DSA), `fingerprint_sha256` (of both keys then), and `verifier_sha256` strings. No session required |
+| `GET /api/evidence/public-key` | Public JSON with `pem`, `slh_pem` (when packs are co-signed with SLH-DSA), `fingerprint_sha256` (of both keys then), and `verifier_sha256` strings, `quantum_safe` (true when packs are co-signed), and `quantum_safe_reason` (why not, or null). No session required |
 | `GET /api/evidence/verify.py` | Python verifier source, media type `text/x-python` |
 | `GET /api/evidence/ledger` | JSON with `problems` (string array), `entries` (ledger-record array), and `total` (matching count before the limit) |
 | `GET /api/evidence/report` | Report JSON; `ledger.entries` is an integer count in both summary modes |
@@ -115,8 +115,10 @@ Ledger entry records contain `seq` (integer), `ts`, `kind`, `subject`, `prev_has
 
 | Context | `ledger` fields |
 | --- | --- |
-| Signed pack | `entries` array, `head_hash`, `chain_head`, `checkpoints` |
+| Signed pack | `entries` array, `head_hash`, `chain_head`, `checkpoints`, `quantum_safe_from` |
 | Report, either summary mode | `entries` integer count and `head_hash` only |
+
+`quantum_safe_from` is the `seq` of the earliest checkpoint that also carries an SLH-DSA-SHA2-192s signature (`slh_sig`, added to each UTC day's first checkpoint), or `null`: from there back to the start, the chain is pinned by a signature a quantum computer can't forge.
 
 `head_hash` identifies the last entry in the selected period, or 64 zeroes for an empty period. `chain_head` identifies the latest whole-chain `seq` and `hash` at generation, which can be outside the period.
 

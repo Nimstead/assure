@@ -9,7 +9,7 @@ import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from nimstead import evidence, keys, sso
+from nimstead import evidence, keys, slhdsa, sso
 from nimstead.verify_pack import fingerprint, verify
 
 
@@ -17,11 +17,26 @@ class FakeTransit:
     def __init__(self):
         self.keys, self.eds, self.floor = {}, [Ed25519PrivateKey.generate()], 1
         self.calls = []
+        # an Enterprise transit slh-dsa key, when set: (private key, public_key encoding, signing context)
+        self.slh, self.slh_encoding, self.slh_ctx, self.slh_status = None, "raw", b"", 200
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         path = req.url.path.removeprefix("/v1/transit/")
         self.calls.append((req.method, path))
         body = json.loads(req.content) if req.content else {}
+        if path == "keys/nimstead-evidence-slh":
+            if self.slh_status != 200:
+                return httpx.Response(self.slh_status, json={"errors": ["permission denied"]})
+            if not self.slh:
+                return httpx.Response(404, json={"errors": []})
+            pk = self.slh[2 * slhdsa.SLH_N:]
+            shown = {"raw": base64.b64encode(pk).decode(), "pem": slhdsa.public_pem(pk).decode(),
+                     "der": base64.b64encode(slhdsa._SPKI_PREFIX + pk).decode()}[self.slh_encoding]
+            return httpx.Response(200, json={"data": {"type": "slh-dsa", "parameter_set": "slh-dsa-sha2-192s",
+                                                      "keys": {"1": {"public_key": shown}}}})
+        if path == "sign/nimstead-evidence-slh":
+            sig = slhdsa.slh_sign(self.slh, base64.b64decode(body["input"]), self.slh_ctx)
+            return httpx.Response(200, json={"data": {"signature": "vault:v1:" + base64.b64encode(sig).decode()}})
         if path.startswith("keys/"):
             name = path.split("/", 1)[1]
             if req.method == "POST":
@@ -119,3 +134,40 @@ def test_checkpoints_signed_before_a_vault_key_rotation_still_verify(env, transi
     transit.floor = 2  # the old key leaked: "vault write transit/keys/nimstead-evidence/config min_decryption_version=2"
     assert not evidence.checkpoint_valid(old)
     assert any("bad signature" in p for p in evidence.verify_chain(s, org_id))
+
+
+def test_without_an_slh_dsa_key_vault_packs_stay_ed25519_only(env, transit):
+    from test_evidence import setup_flow
+    c, _ = setup_flow(env)
+    z = zipfile.ZipFile(io.BytesIO(c.get("/api/evidence/pack").content))
+    assert json.loads(z.read("pack.json"))["format"] == "nimstead-evidence/1" and "pack.slh-dsa.sig" not in z.namelist()
+    assert "nimstead-evidence-slh" not in transit.keys  # never created: Enterprise-only and experimental
+    pk = c.get("/api/evidence/public-key").json()
+    assert pk["quantum_safe"] is False and "no SLH-DSA key" in pk["quantum_safe_reason"] and "slh_pem" not in pk
+    assert not evidence.SLH_KEY_FILE.exists()  # and no local key stands in (DECISIONS 23)
+
+
+@pytest.mark.parametrize("encoding", ["raw", "pem", "der"])
+def test_vault_slh_dsa_key_co_signs_packs_and_checkpoints(env, transit, encoding):
+    from test_evidence import setup_flow, slh
+    transit.slh, transit.slh_encoding = slhdsa.slh_keygen()[0], encoding
+    c, _ = setup_flow(env)
+    z = zipfile.ZipFile(io.BytesIO(c.get("/api/evidence/pack").content))
+    pack = json.loads(z.read("pack.json"))
+    fp = c.get("/api/evidence/public-key").json()["fingerprint_sha256"]
+    assert pack["format"] == "nimstead-evidence/2" and "slh_sig" in pack["ledger"]["checkpoints"][-1]
+    assert c.get("/api/evidence/public-key").json()["quantum_safe"] is True
+    assert verify(z.read("pack.json"), z.read("pack.sig").decode(), z.read("public_key.pem"), fp, **slh(z)) == []
+    assert ("POST", "sign/nimstead-evidence-slh") in transit.calls and not evidence.SLH_KEY_FILE.exists()
+
+
+def test_vault_slh_dsa_failures_are_loud(env, transit):
+    from test_evidence import setup_flow
+    transit.slh = slhdsa.slh_keygen()[0]
+    c, _ = setup_flow(env)
+    transit.slh_ctx = b"nimstead"  # signed with a context: verify.py and openssl would reject every pack
+    with pytest.raises(keys.KeyError_, match="offline verifiers reject"):
+        evidence.slh_signer().sign(b"pack")
+    transit.slh_ctx, transit.slh_status = b"", 403  # anything but "no such key" is an error, not Ed25519-only
+    with pytest.raises(keys.KeyError_, match="HTTP 403"):
+        evidence.slh_signer()

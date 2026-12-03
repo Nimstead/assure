@@ -672,6 +672,22 @@ it("Evidence: the ledger note counts the whole ledger, and says how much of it t
   expect(await screen.findByText(/holds all 40 entries of that period/)).toBeInTheDocument();
 });
 
+it("Evidence: the signing key says whether packs are quantum-safe, and why not", async () => {
+  const page = { "GET /api/evidence/ledger": { problems: [], entries: [], total: 0 },
+    "GET /api/evidence/report": { controls: [], period: { from: "2026-08-10T00:00:00+00:00", to: "2026-11-08T00:00:00+00:00" },
+      metrics: { resolved: 0, resolved_within_sla: 0, overdue_open: 0, mttr_days: null }, ledger: { head_hash: "x", entries: 0 } } };
+  const key = { pem: "", fingerprint_sha256: "ab", verifier_sha256: "cd" };
+  serve({ ...page, "GET /api/evidence/public-key": { ...key, slh_pem: "", quantum_safe: true, quantum_safe_reason: null } });
+  const r = wrap(<EvidencePage />);
+  expect(await screen.findByText("Quantum-safe signing (Ed25519 + SLH-DSA)")).toBeInTheDocument();
+  expect(screen.getByText("Signing keys fingerprint (SHA-256 of both keys)")).toBeInTheDocument();
+  r.unmount();
+  serve({ ...page, "GET /api/evidence/public-key": { ...key, quantum_safe: false, quantum_safe_reason: "this Vault has no SLH-DSA key" } });
+  wrap(<EvidencePage />);
+  expect(await screen.findByText("Ed25519 only: this Vault has no SLH-DSA key")).toBeInTheDocument();
+  expect(screen.getByText("Signing key fingerprint (SHA-256)")).toBeInTheDocument();
+});
+
 it("a step that fell back is shown as recovered, not as a plain pass", () => {
   expect(stepState({ step: "archive copy of openssl=3.5 not available (superseded); rebuilding", ok: true })).toBe("recovered");
   expect(stepState({ step: "upgrade", ok: true })).toBe("passed");

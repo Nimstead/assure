@@ -5,10 +5,13 @@ Both are optional. Without configuration Nimstead uses its on-disk key files (fi
   NIMSTEAD_VAULT_ADDR, NIMSTEAD_VAULT_TOKEN      Vault (transit engine mounted at NIMSTEAD_VAULT_MOUNT, default "transit")
   NIMSTEAD_VAULT_SIGNING_KEY (nimstead-evidence) ed25519 key: evidence packs and ledger checkpoints
   NIMSTEAD_VAULT_SECRET_KEY  (nimstead-secrets)  aes256-gcm96 key: SSO client secrets, domain-verification HMAC
+  NIMSTEAD_VAULT_SLH_KEY (nimstead-evidence-slh) slh-dsa key (parameter_set slh-dsa-sha2-192s; Vault Enterprise,
+                                                 created by the operator): co-signs packs and daily checkpoints
   NIMSTEAD_CHECKPOINT_S3     s3://bucket/prefix  bucket created with object lock; NIMSTEAD_S3_ENDPOINT for MinIO etc.
   NIMSTEAD_CHECKPOINT_RETAIN_DAYS (3650)         COMPLIANCE-mode retention: nobody, not even the bucket owner, can delete
 
-Signatures from Vault are plain Ed25519, so evidence packs verify offline exactly as before.
+Signatures from Vault are plain Ed25519 (and pure SLH-DSA-SHA2-192s, checked here before use), so evidence packs
+verify offline exactly as before.
 """
 
 import base64
@@ -19,6 +22,10 @@ from functools import lru_cache
 
 import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+from nimstead import slhdsa
+
+SLH_PARAMETER_SET = "slh-dsa-sha2-192s"  # Vault's name for FIPS 205 SLH-DSA-SHA2-192s (DECISIONS 174)
 
 
 class KeyError_(Exception):
@@ -43,6 +50,7 @@ class Vault:
         self.http = http or httpx.Client(timeout=10, headers={"X-Vault-Token": os.environ["NIMSTEAD_VAULT_TOKEN"]})
         self.signing = os.environ.get("NIMSTEAD_VAULT_SIGNING_KEY", "nimstead-evidence")
         self.secret = os.environ.get("NIMSTEAD_VAULT_SECRET_KEY", "nimstead-secrets")
+        self.slh_name = os.environ.get("NIMSTEAD_VAULT_SLH_KEY", "nimstead-evidence-slh")
 
     def _call(self, method: str, path: str, body: dict | None = None) -> dict:
         r = self.http.request(method, f"{self.addr}/v1/{self.mount}/{path}", json=body)
@@ -78,6 +86,22 @@ class Vault:
         """Return the latest version of the configured signing key as an Ed25519PublicKey."""
         return self.public_keys()[-1]
 
+    def slh(self) -> VaultSlh | None:
+        """Return the transit SLH-DSA key that co-signs evidence, or None when this Vault has none (404).
+
+        Never created here: transit slh-dsa is Enterprise-only and experimental, so the operator creates it
+        (vault write transit/keys/nimstead-evidence-slh type=slh-dsa parameter_set=slh-dsa-sha2-192s). Other HTTP
+        errors, and a key of another type or parameter set, raise KeyError_: no local key stands in (DECISIONS 23)."""
+        r = self.http.get(f"{self.addr}/v1/{self.mount}/keys/{self.slh_name}")
+        if r.status_code == 404:
+            return None
+        if r.status_code >= 400:
+            raise KeyError_(f"Vault key {self.slh_name}: HTTP {r.status_code}")
+        d = r.json().get("data", {})
+        if d.get("type") != "slh-dsa" or d.get("parameter_set") != SLH_PARAMETER_SET:
+            raise KeyError_(f"Vault key {self.slh_name} is {d.get('type')} {d.get('parameter_set')}, not slh-dsa {SLH_PARAMETER_SET}")
+        return VaultSlh(self, d)
+
     # -- encryption / HMAC for secrets
     def encrypt(self, plaintext: str) -> str:
         """Return Vault-tagged ciphertext for the plaintext string using the configured secret key."""
@@ -90,6 +114,45 @@ class Vault:
     def hmac(self, data: bytes) -> str:
         """Return Vault's version-tagged SHA-256 HMAC string for data bytes."""
         return self._call("POST", f"hmac/{self.secret}/sha2-256", {"input": base64.b64encode(data).decode()})["hmac"]
+
+
+def _slh_public(text: str) -> bytes:
+    """The raw 48-byte SLH-DSA-SHA2-192s key in a Vault public_key: PEM, or base64 of raw bytes or of DER."""
+    if text.lstrip().startswith("-----BEGIN"):
+        return slhdsa.public_from_pem(text.encode())
+    raw = base64.b64decode(text, validate=True)
+    if len(raw) == slhdsa.SLH_PK_BYTES:
+        return raw
+    return slhdsa.public_from_pem(b"-----BEGIN PUBLIC KEY-----\n" + base64.b64encode(raw) + b"\n-----END PUBLIC KEY-----\n")
+
+
+class VaultSlh:
+    """A Vault transit slh-dsa key: .sign(data) and .public_keys(), as evidence's local SLH-DSA key has.
+
+    Vault's documentation doesn't say whether it signs pure or pre-hashed, or with a context, so every signature is
+    checked here as pure FIPS 205 with an empty context, the form verify.py and `openssl pkeyutl -rawin` check."""
+
+    def __init__(self, vault: Vault, key: dict):
+        try:
+            floor = int(key.get("min_decryption_version") or 1)
+            self.pks = [_slh_public(key["keys"][v]["public_key"]) for v in sorted(key["keys"], key=int) if int(v) >= floor]
+        except (KeyError, TypeError, ValueError) as e:
+            raise KeyError_(f"Vault key {vault.slh_name}: no SLH-DSA-SHA2-192s public key ({e})") from None
+        if not self.pks:
+            raise KeyError_(f"Vault key {vault.slh_name} has no live version")
+        self.vault = vault
+
+    def public_keys(self) -> list[bytes]:
+        """Return the key's live versions as raw 48-byte public keys, oldest first."""
+        return self.pks
+
+    def sign(self, data: bytes) -> bytes:
+        """Return Vault's SLH-DSA signature over data, after checking it verifies under the newest public key."""
+        sig = self.vault._call("POST", f"sign/{self.vault.slh_name}", {"input": base64.b64encode(data).decode()})["signature"]
+        sig = base64.b64decode(sig.split(":", 2)[2])
+        if not slhdsa.slh_verify(self.pks[-1], data, sig):
+            raise KeyError_(f"Vault key {self.vault.slh_name} signed in a form offline verifiers reject (not pure SLH-DSA)")
+        return sig
 
 
 @lru_cache(maxsize=1)

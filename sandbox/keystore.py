@@ -132,9 +132,10 @@ def main(keep=False) -> int:
         # 1) evidence pack signed by Vault, verifies offline against the Vault key's fingerprint
         z = zipfile.ZipFile(io.BytesIO(c.get("/api/evidence/pack").content))
         fp = c.get("/api/evidence/public-key").json()["fingerprint_sha256"]
-        problems = verify(z.read("pack.json"), z.read("pack.sig").decode(), z.read("public_key.pem"), fp,
-                          z.read("pack.slh-dsa.sig").decode(), z.read("public_key_slh-dsa.pem"))
+        problems = verify(z.read("pack.json"), z.read("pack.sig").decode(), z.read("public_key.pem"), fp)
         assert problems == [], problems
+        # Vault OSS has no slh-dsa transit key (Enterprise only): the pack stays Ed25519-only and says so
+        assert json.loads(z.read("pack.json"))["format"] == "nimstead-evidence/1" and "pack.slh-dsa.sig" not in z.namelist()
         assert not (TMP / "must-not-exist.pem").exists()
         note("evidence pack signed in Vault verifies offline", fingerprint=fp[:16], local_key_file=False)
 

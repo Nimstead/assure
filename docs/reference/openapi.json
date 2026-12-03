@@ -9635,7 +9635,7 @@
     },
     "/api/evidence/public-key": {
       "get": {
-        "description": "Return pem, fingerprint_sha256 and verifier_sha256 without authentication.\n\nsigning_key can create a local key or call the configured backend. Hashes\nidentify returned public key/verifier bytes. This response is not its own\nindependent trust channel. File/key/backend/encoding errors propagate.",
+        "description": "Return pem, slh_pem (when packs are co-signed with SLH-DSA), fingerprint_sha256 (of both keys then),\nverifier_sha256, and quantum_safe with quantum_safe_reason (why not, or None), without authentication.\n\nsigning_key can create a local key or call the configured backend. Hashes\nidentify returned public key/verifier bytes. This response is not its own\nindependent trust channel. File/key/backend/encoding errors propagate.",
         "operationId": "evidence_public_key_api_evidence_public_key_get",
         "responses": {
           "200": {

@@ -170,12 +170,16 @@ function Exceptions({ resolved, overdue, ce }: { resolved: number; overdue: numb
 }
 
 function SigningKey() {
-  const q = useQuery({ queryKey: ["public-key"], queryFn: () => api<{ pem: string; fingerprint_sha256: string; verifier_sha256: string }>("/api/evidence/public-key"), staleTime: Infinity });
+  const q = useQuery({ queryKey: ["public-key"], queryFn: () => api<{ pem: string; fingerprint_sha256: string; verifier_sha256: string; quantum_safe?: boolean; quantum_safe_reason?: string | null }>("/api/evidence/public-key"), staleTime: Infinity });
   if (q.isPending) return <div className="mt-2 w-full max-w-2xl"><Loading className="h-12" rows={2} label="Loading the signing key fingerprint…" /></div>;
   if (q.error) return <div className="mt-2 w-full max-w-2xl"><ErrorState error={q.error} retry={() => q.refetch()} /></div>;
   return (
     <div className="mt-2 w-full max-w-2xl">
-      <CopyBlock label="Signing key fingerprint (SHA-256)" text={q.data.fingerprint_sha256} />
+      {/* the hash-based second signature stands even if a quantum computer breaks Ed25519 (DECISIONS 174) */}
+      <p className="text-sm font-medium">
+        {q.data.quantum_safe ? "Quantum-safe signing (Ed25519 + SLH-DSA)" : `Ed25519 only${q.data.quantum_safe_reason ? `: ${q.data.quantum_safe_reason}` : ""}`}
+      </p>
+      <CopyBlock label={q.data.quantum_safe ? "Signing keys fingerprint (SHA-256 of both keys)" : "Signing key fingerprint (SHA-256)"} text={q.data.fingerprint_sha256} />
       <CopyBlock label="Verifier script SHA-256" text={q.data.verifier_sha256} />
       <p className="mt-2 text-sm text-muted">
         Give auditors these separately from the pack, with the <a className="underline" href="/api/evidence/verify.py" download>verifier script</a>.

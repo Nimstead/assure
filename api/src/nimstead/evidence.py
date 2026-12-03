@@ -129,8 +129,10 @@ def verify_chain(s: Session, org_id: str, full: bool = True) -> list[str]:
             _VERIFIED[org_id] = (last[0], last[1], done[2])
         return problems
     pubs = verification_keys()  # once: with Vault each load is an HTTP call, and checkpoints grow by one an hour
+    slh_pks = slh_public_keys()
+    problems += verify_pack.unsigned_days(cps)
     for cp in cps:
-        if not checkpoint_valid(cp, pubs):
+        if not checkpoint_valid(cp, pubs, slh_pks):
             problems.append(f"checkpoint at seq {cp.get('seq')}: bad signature")
         elif cp["seq"] not in by_seq and cp["seq"] > 0:
             problems.append(f"checkpoint at seq {cp['seq']}: entry missing (ledger truncated)")
@@ -198,15 +200,17 @@ def verification_keys() -> list:
     return key.public_keys() if hasattr(key, "public_keys") else [key.public_key()]
 
 
-def checkpoint_valid(cp: dict, pubs=None) -> bool:
-    """Return whether checkpoint cp verifies under any key in pubs, by default verification_keys().
+def checkpoint_valid(cp: dict, pubs=None, slh_pks=None) -> bool:
+    """Return whether checkpoint cp verifies under any key in pubs, by default verification_keys(), and its slh_sig,
+    where it has one, under any key in slh_pks, by default slh_public_keys().
 
     A malformed cp, a bad signature and key-access failures return False."""
     try:
         pubs = pubs or verification_keys()
+        slh_pks = slh_public_keys() if slh_pks is None else slh_pks
     except Exception:
         return False
-    return any(verify_pack.checkpoint_signed(pub, cp) for pub in pubs)
+    return any(verify_pack.checkpoint_signed(pub, cp, slh_pks) for pub in pubs)
 
 
 def checkpoint(s: Session, org_id: str) -> dict | None:
@@ -214,7 +218,9 @@ def checkpoint(s: Session, org_id: str) -> dict | None:
 
     Return None for an empty ledger. If the latest stored checkpoint has the same sequence,
     return it unchanged. Otherwise sign org_id, seq, hash and ts, then append to local JSONL
-    or configured S3 storage. The returned dictionary also contains a base64 sig.
+    or configured S3 storage. The returned dictionary also contains a base64 sig, and the first
+    one of each UTC day an slh_sig too, when there is an SLH-DSA key (DECISIONS 174): pure-Python
+    SLH-DSA takes seconds, and the chain hash it signs covers every entry before it.
     Database, signing, malformed stored checkpoint and storage errors propagate. The caller
     owns the database transaction; checkpoint storage is an external side effect.
     """
@@ -226,6 +232,8 @@ def checkpoint(s: Session, org_id: str) -> dict | None:
         return last
     body = {"org_id": org_id, "seq": head.seq, "hash": head.hash, "ts": datetime.now(UTC).isoformat()}
     cp = {**body, "sig": base64.b64encode(signing_key().sign(canonical(body))).decode()}
+    if (not last or str(last.get("ts", ""))[:10] != body["ts"][:10]) and (slh := slh_signer()):
+        cp["slh_sig"] = base64.b64encode(slh.sign(canonical(body))).decode()
     if keys.s3_enabled():  # write-once: COMPLIANCE object lock, nobody can delete or overwrite it
         keys.s3_put_checkpoint(org_id, cp)
         return cp
@@ -266,8 +274,8 @@ SLH_KEY_FILE = Path(os.environ.get("NIMSTEAD_SLH_KEY_FILE", "./nimstead-signing-
 
 
 def slh_key() -> bytes | None:
-    """Return the SLH-DSA-SHA2-192s private key (96 raw bytes) that co-signs packs (DECISIONS 174), or None when packs
-    are signed with Ed25519 alone: with Vault, which holds no SLH-DSA key here.
+    """Return the local SLH-DSA-SHA2-192s private key (96 raw bytes) that co-signs packs (DECISIONS 174), or None with
+    Vault, whose own transit key does that instead (slh_signer).
 
     Without Vault, read SLH_KEY_FILE (base64) or create it, 0600 from the first byte: the key is written whole to a
     private temporary file, then hard-linked into place, which never replaces a file, so concurrent first uses all end
@@ -292,10 +300,38 @@ def slh_key() -> bytes | None:
     return sk
 
 
-def slh_public_pem(sk: bytes | None = None) -> bytes | None:
-    """Return the PEM public key of sk (by default slh_key()), or None when there is no SLH-DSA key."""
-    sk = slh_key() if sk is None else sk
-    return slhdsa.public_pem(sk[2 * slhdsa.SLH_N:]) if sk else None
+class _FileSlh:
+    """The local SLH-DSA key, shaped as keys.VaultSlh: .sign(data) and .public_keys()."""
+
+    def __init__(self, sk: bytes):
+        self.sk = sk
+
+    def sign(self, data: bytes) -> bytes:
+        return slhdsa.slh_sign(self.sk, data)
+
+    def public_keys(self) -> list[bytes]:
+        return [self.sk[2 * slhdsa.SLH_N:]]
+
+
+def slh_signer() -> _FileSlh | keys.VaultSlh | None:
+    """Return what co-signs packs and daily checkpoints with SLH-DSA: Vault's transit key in Vault mode, else the local
+    key file. None when Vault has no SLH-DSA key: packs and checkpoints are then Ed25519 only. Vault errors raise."""
+    if keys.vault_enabled():
+        return keys.vault().slh()
+    sk = slh_key()
+    return _FileSlh(sk) if sk else None
+
+
+def slh_public_keys() -> list[bytes]:
+    """Return the raw SLH-DSA public keys checkpoints may be co-signed with, oldest first, or none."""
+    slh = slh_signer()
+    return slh.public_keys() if slh else []
+
+
+def slh_public_pem() -> bytes | None:
+    """Return the PEM of the SLH-DSA public key that signs new packs, or None when there is none."""
+    pks = slh_public_keys()
+    return slhdsa.public_pem(pks[-1]) if pks else None
 
 
 def public_pem(key: Ed25519PrivateKey | keys.Vault) -> bytes:
@@ -460,7 +496,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
     # One server key signs every tenant's packs and anyone can name an org anything, so the signed body also says who
     # the tenant provably is: its id, when it was created, and the domains it proved by DNS (which no other org can hold).
     domains = {*org.sso_verified_domains, *(a.hostname for a in assets if a.kind == "external" and a.verified_at is not None)}
-    composite = slh_key() is not None
+    composite = slh_signer() is not None
     return {
         "format": verify_pack.COMPOSITE if composite else "nimstead-evidence/1",
         "organisation": org.name,
@@ -485,7 +521,9 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
         # chain_head pins the whole chain at signing time; compare across successive packs to detect rewritten history
         "ledger": {"entries": entries, "head_hash": period_head,
                    "chain_head": {"seq": head.seq, "hash": head.hash} if head else {"seq": 0, "hash": GENESIS},
-                   "checkpoints": checkpoints},
+                   "checkpoints": checkpoints,
+                   # every entry up to here is pinned by a hash-based signature too: forging it needs SHA-2 broken
+                   "quantum_safe_from": next((cp["seq"] for cp in checkpoints if "slh_sig" in cp), None)},
         # keys rotated out of Vault that signed older checkpoints; this pack's signature vouches for them
         **({"earlier_keys": [_pem(k).decode() for k in verification_keys()[:-1]]} if with_entries else {}),
     }
@@ -539,10 +577,10 @@ def pack_zip(pack: dict) -> bytes:
     files = {"pack.json": body, "pack.sig": base64.b64encode(key.sign(body)).decode(), "public_key.pem": public_pem(key)}
     slh_pem, words = None, README_ED
     if pack["format"] == verify_pack.COMPOSITE:
-        if not (sk := slh_key()):
+        if not (slh := slh_signer()):
             raise ValueError("a format 2 pack needs the SLH-DSA key")
-        files["pack.slh-dsa.sig"] = base64.b64encode(slhdsa.slh_sign(sk, body)).decode()
-        files["public_key_slh-dsa.pem"] = slh_pem = slh_public_pem(sk)
+        files["pack.slh-dsa.sig"] = base64.b64encode(slh.sign(body)).decode()
+        files["public_key_slh-dsa.pem"] = slh_pem = slhdsa.public_pem(slh.public_keys()[-1])
         words = README_SLH
     # verify.py is not shipped here: the checker can't come with what it checks
     files["README.txt"] = README.format(fp=verify_pack.fingerprint(files["public_key.pem"], slh_pem), **words)

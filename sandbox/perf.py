@@ -107,6 +107,29 @@ def timed(label, fn, n=1):
     return out
 
 
+def chain_perf():
+    """Full verify_chain with and without its SLH-DSA checks (the pack above took the day's composite checkpoint), and
+    one composite checkpoint check: a year of daily ones costs 365 of those on every full check (budget: under 10%)."""
+    from nimstead import evidence
+    from nimstead.db import Org
+    with make_sessionmaker(DB)() as s:
+        org_id = s.query(Org.id).scalar()
+        cps = evidence.load_checkpoints(org_id)
+        composite = [cp for cp in cps if "slh_sig" in cp]
+        assert composite and timed("verify_chain full", lambda: evidence.verify_chain(s, org_id), 3) == []
+        real = evidence.slh_public_keys
+        evidence.slh_public_keys = list  # no SLH-DSA key: its checks are skipped (and reported), the rest is the same work
+        timed("verify_chain full, SLH-DSA checks skipped", lambda: evidence.verify_chain(s, org_id), 3)
+        evidence.slh_public_keys = real
+        pubs, slh_pks = evidence.verification_keys(), real()
+        timed("one composite checkpoint check", lambda: evidence.checkpoint_valid(composite[0], pubs, slh_pks), 5)
+    with_slh, without = result["verify_chain full"]["median_s"], result["verify_chain full, SLH-DSA checks skipped"]["median_s"]
+    result["verify_chain_slh"] = {"checkpoints": len(cps), "composite": len(composite),
+                                  "slowdown_pct": round(100 * (with_slh - without) / without, 1),
+                                  "a_year_of_daily_composites_s": round(365 * result["one composite checkpoint check"]["median_s"], 2)}
+    print("verify_chain SLH-DSA", result["verify_chain_slh"], flush=True)
+
+
 def advisories():
     rows = []
     for p in range(UNIVERSE):
@@ -270,6 +293,7 @@ def main():
     timed("GET /api/assets", lambda: c.get("/api/assets").json(), 3)
     timed("GET /api/progress?days=365 (ledger replay)", lambda: c.get("/api/progress", params={"days": 365}).json(), 3)
     timed("GET /api/evidence/pack", lambda: c.get("/api/evidence/pack").content, 1)
+    chain_perf()
 
     result["rematch_all_s"] = rematch()
     if TICKETS:

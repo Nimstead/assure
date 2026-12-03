@@ -1,5 +1,6 @@
 """FIPS 205 SLH-DSA-SHA2-192s (nimstead.slhdsa) against NIST's ACVP vectors, hostile input and its embedded copies."""
 
+import base64
 import json
 import re
 from pathlib import Path
@@ -113,6 +114,11 @@ def test_pem_round_trip_and_refusals(keypair):
     ed25519 = b"-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE=\n-----END PUBLIC KEY-----\n"
     with pytest.raises(ValueError):
         slhdsa.public_from_pem(ed25519)
+    # the same length but another algorithm's identifier (id-slh-dsa-sha2-192f, ...3.4.3.23): never read as 192s
+    der = base64.b64decode(b"".join(pem.splitlines()[1:-1]))
+    fast = b"-----BEGIN PUBLIC KEY-----\n" + base64.b64encode(der[:14] + b"\x17" + der[15:]) + b"\n-----END PUBLIC KEY-----\n"
+    with pytest.raises(ValueError):
+        slhdsa.public_from_pem(fast)
     with pytest.raises(ValueError):
         slhdsa.public_pem(keypair[1][:-1])
 

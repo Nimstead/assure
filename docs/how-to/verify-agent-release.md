@@ -6,14 +6,15 @@ The first agent copy comes from the server. Later signature checks do not prove 
 
 ## Verify the signature and files
 
-1. Download `release.json`, `release.json.sig`, and `nimstead_agent.py` from the [release](https://github.com/Nimstead/assure/releases) matching your server.
-2. Check the signature with an agent copy you already trust:
+1. Download `release.json`, `release.json.sig`, `release.json.slh-dsa.sig` (from 0.17.0), and `nimstead_agent.py` from the [release](https://github.com/Nimstead/assure/releases) matching your server.
+2. Check the signatures with an agent copy you already trust:
 
 ```bash
-python3 /path/to/trusted/nimstead_agent.py verify-release release.json release.json.sig
+python3 /path/to/trusted/nimstead_agent.py verify-release release.json release.json.sig \
+  --slh-sig release.json.slh-dsa.sig
 ```
 
-The verifier prints the manifest only if a pinned release key signed it. Compare the trusted verifier's key list with the [release key reference](../release-keys.md).
+The verifier prints the manifest only if pinned release keys signed it. A verifier that pins an SLH-DSA key (agent 0.13.0 or later, once the key is pinned) requires both signatures and refuses without `--slh-sig`. Compare the trusted verifier's key lists with the [release key reference](../release-keys.md).
 
 3. Compute the downloaded agent's hash:
 

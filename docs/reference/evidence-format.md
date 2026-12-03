@@ -25,7 +25,11 @@ The ledger accepts `limit` from 1 through 1,000, default 100. Its optional `grou
 | `pack.json` | Exact UTF-8 JSON bytes covered by the signature |
 | `pack.sig` | Base64 Ed25519 signature over `pack.json` |
 | `public_key.pem` | Signing public key in PEM SubjectPublicKeyInfo form |
+| `pack.slh-dsa.sig` | Format 2 only. Base64 SLH-DSA-SHA2-192s signature over `pack.json` (pure mode, empty context) |
+| `public_key_slh-dsa.pem` | Format 2 only. SLH-DSA-SHA2-192s public key in PEM SubjectPublicKeyInfo form |
 | `README.txt` | Verification instructions and the signing-key fingerprint |
+
+The fingerprint is the SHA-256 of the raw 32-byte Ed25519 public key followed, for format 2, by the raw 48-byte SLH-DSA public key. One value pins both keys.
 
 The ZIP does not contain a trusted verifier. Obtain the verifier and expected fingerprint through a separate trusted source. A key inside the ZIP is not its own trust anchor.
 
@@ -126,7 +130,7 @@ When `ledger.chain_head.seq` is present, the offline verifier rejects a valid si
 
 S3 checkpoint loading lists every page on each call. Each checkpoint object is fetched once per process and then cached by bucket/key. The full chain check retains entry hashes only at checkpoint positions.
 
-Each checkpoint contains `org_id`, `seq`, `hash`, `ts`, and `sig`. Its base64 signature covers canonical JSON of the first four fields. Checkpoints can cover history outside the pack's selected period. A checkpoint signed before a Vault key rotation verifies under one of `earlier_keys`; the pack's own signature, checked against the pinned fingerprint, vouches for that list.
+Each checkpoint contains `org_id`, `seq`, `hash`, `ts`, and `sig`. Its base64 signature covers canonical JSON of the first four fields. Each UTC day's first checkpoint, when the server has an SLH-DSA key, also has `slh_sig`, an SLH-DSA-SHA2-192s signature over the same bytes. Where `slh_sig` is present it must verify. The full chain check also reports `unsigned_days`: days after the first composite checkpoint with no checkpoint carrying `slh_sig`, which shows one stripped out. Checkpoints can cover history outside the pack's selected period. A checkpoint signed before a Vault key rotation verifies under one of `earlier_keys`; the pack's own signature, checked against the pinned fingerprint, vouches for that list.
 
 See [verify an evidence pack](../how-to/verify-evidence.md) for the procedure and [evidence trust](../explanation/evidence-trust.md) for the limits.
 

@@ -107,6 +107,7 @@ Read the reasons, trust boundaries, and tradeoffs.
 - [How runtime changes a finding's rank](explanation/runtime-ranking.md)
 - [Why agent updates are signed](explanation/signed-updates.md)
 - [What an evidence signature proves](explanation/evidence-trust.md)
+- [Quantum-safe signatures and links](explanation/post-quantum.md)
 - [Coverage and known limits](explanation/coverage-limits.md)
 
 ## Repository records

@@ -4,6 +4,23 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+Agent 0.13.0. One database migration: the agent link's key exchange, on each machine.
+
+### Highlights
+- **Quantum-safe signatures.** Releases, evidence packs and each day's first ledger checkpoint are signed with SLH-DSA-SHA2-192s as well as Ed25519, and both must verify, so forging one needs both a quantum computer and a break of SHA-2. Packs say `nimstead-evidence/2`; older packs still verify, labelled "not quantum-safe". See [quantum-safe signatures and links](docs/explanation/post-quantum.md).
+- **See which links are quantum-safe.** Each machine's page says whether its agent's link to the server used hybrid ML-KEM key exchange, didn't, or can't tell, and Settings counts each. [Configure HTTPS](docs/how-to/configure-https.md#quantum-safe-key-exchange) shows how to turn it on in Caddy or nginx.
+
+### Upgrade notes
+- **Once a release pins an SLH-DSA release key, agents from 0.13.0 refuse a release without a valid SLH-DSA signature.** `deploy/update.sh` and `verify-release` need `release.json.slh-dsa.sig` too (`--slh-sig`). Agents older than 0.13.0 check Ed25519 only, as before.
+- **Evidence packs have two more files**, `pack.slh-dsa.sig` and `public_key_slh-dsa.pem`, and the fingerprint now covers both keys: give auditors the new fingerprint from the Evidence page. `verify.py` takes `--slh-sig` and `--slh-key`.
+- **A new local key file**, `NIMSTEAD_SLH_KEY_FILE` (default `/data/nimstead-signing-slh.key` in the image), is created on first use beside the Ed25519 key. Back it up with it.
+- **With Vault, packs stay Ed25519-only until you create an SLH-DSA transit key** (Vault Enterprise): `vault write transit/keys/nimstead-evidence-slh type=slh-dsa parameter_set=slh-dsa-sha2-192s`. The Evidence page says which you have.
+
+### Added
+- `GET /api/evidence/public-key` returns `slh_pem`, the pair's `fingerprint_sha256`, `quantum_safe` and `quantum_safe_reason`.
+- Agent inventory reports carry `tls_group` and `tls_group_problem`; the asset API returns them.
+- CI fails if the server image's OpenSSL is older than 3.5.
+
 ## [0.16.0] - 2026-11-28 (preview)
 
 Agent 0.12.0. One database migration: an index on the ledger.

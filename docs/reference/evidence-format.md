@@ -6,7 +6,7 @@ Evidence APIs return either JSON lookup/report data or a signed ZIP. These field
 
 | Endpoint | Result |
 | --- | --- |
-| `GET /api/evidence/public-key` | Public JSON with `pem`, `fingerprint_sha256`, and `verifier_sha256` strings. No session required |
+| `GET /api/evidence/public-key` | Public JSON with `pem`, `slh_pem` (when packs are co-signed with SLH-DSA), `fingerprint_sha256` (of both keys then), and `verifier_sha256` strings. No session required |
 | `GET /api/evidence/verify.py` | Python verifier source, media type `text/x-python` |
 | `GET /api/evidence/ledger` | JSON with `problems` (string array), `entries` (ledger-record array), and `total` (matching count before the limit) |
 | `GET /api/evidence/report` | Report JSON; `ledger.entries` is an integer count in both summary modes |
@@ -33,7 +33,7 @@ The ZIP does not contain a trusted verifier. Obtain the verifier and expected fi
 
 | Field | Type and meaning |
 | --- | --- |
-| `format` | Literal `nimstead-evidence/1` |
+| `format` | `nimstead-evidence/2` (signed with Ed25519 and SLH-DSA-SHA2-192s) or `nimstead-evidence/1` (Ed25519 only) |
 | `organisation`, `organisation_id` | Organisation name and stable identifier strings |
 | `organisation_created` | UTC timestamp string identifying organisation creation |
 | `verified_domains` | Sorted strings from verified SSO domains and verified external-target hostnames |

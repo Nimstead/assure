@@ -163,6 +163,17 @@ Commands are in the spec's Commands section. "Suite" below means
   - One real pack is checked with both `openssl` commands in WSL Debian 13. The suite passes.
 - Files: `api/src/nimstead/evidence.py`, `api/src/nimstead/verify_pack.py`, `api/tests/test_evidence.py`
 - Scope: M
+- **Done.**
+  - The public-key endpoint moved here from T8: it now returns `slh_pem` and the pair fingerprint, because the
+    README and the endpoint must name the same fingerprint. T8 adds the label and the UI.
+  - `public_from_pem` moved into the shared verify block, so `verify_pack.py` reuses it. Once SLH-DSA files are given,
+    `verify()` checks them whatever the format says. A forged pack relabelled as format 1 can't borrow the pair
+    fingerprint.
+  - The key file is written whole to a private temp file, then hard-linked into place. Concurrent first uses get one
+    complete key, never a half-written one.
+  - The `openssl` check ran with OpenSSL 3.5.9 on this Windows machine (the T0 setup), not WSL. Both commands
+    verified a real pack, and an edited pack failed.
+  - The sandbox harnesses that verify packs now pass the SLH-DSA files too.
 
 ### T6 Daily composite checkpoints
 - Acceptance:

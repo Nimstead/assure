@@ -290,7 +290,8 @@ def main(keep=False):
         # the evidence pack over all of it verifies offline, as an auditor would check it
         z = zipfile.ZipFile(io.BytesIO(c.get("/api/evidence/pack", params={"days": 1}).content))
         fp = c.get("/api/evidence/public-key").json()["fingerprint_sha256"]
-        problems = verify(z.read("pack.json"), z.read("pack.sig").decode(), z.read("public_key.pem"), fp)
+        problems = verify(z.read("pack.json"), z.read("pack.sig").decode(), z.read("public_key.pem"), fp,
+                          z.read("pack.slh-dsa.sig").decode(), z.read("public_key_slh-dsa.pem"))
         pack = json.loads(z.read("pack.json"))
         check("evidence pack verifies, its findings including the images'", not problems and any(f["host"] == "debian:11" for f in pack.get("findings", [])),
               problems=problems, resolved=pack["metrics"]["resolved"],

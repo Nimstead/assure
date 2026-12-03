@@ -37,6 +37,7 @@ def env(tmp_path, monkeypatch):
     from nimstead import evidence
     monkeypatch.setattr(evidence, "CHECKPOINT_DIR", tmp_path / "checkpoints")
     monkeypatch.setattr(evidence, "KEY_FILE", tmp_path / "signing.pem")
+    monkeypatch.setattr(evidence, "SLH_KEY_FILE", tmp_path / "signing-slh.key")
     from nimstead import sso
     monkeypatch.setattr(sso, "SECRET_KEY_FILE", tmp_path / "secret.key")
     url = fresh_db_url(tmp_path)

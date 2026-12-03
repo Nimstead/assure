@@ -143,6 +143,22 @@ def slh_verify(pk, msg, sig, ctx=b""):
     if not (isinstance(msg, bytes) and isinstance(ctx, bytes) and len(ctx) <= 255):
         return False
     return slh_verify_internal(pk, bytes((0, len(ctx))) + ctx + msg, sig)
+
+
+# SubjectPublicKeyInfo for id-slh-dsa-sha2-192s (2.16.840.1.101.3.4.3.22, no parameters), so `openssl` reads the key
+_SPKI_PREFIX = bytes.fromhex("3040300b0609608648016503040316033100")
+
+
+def public_from_pem(pem):
+    """The 48-byte key inside an SLH-DSA-SHA2-192s PEM SubjectPublicKeyInfo; ValueError for anything else."""
+    import base64
+    body = b"".join(ln.strip() for ln in pem.strip().splitlines()[1:-1])
+    der = base64.b64decode(body, validate=True)
+    if len(der) != len(_SPKI_PREFIX) + SLH_PK_BYTES or not der.startswith(_SPKI_PREFIX):
+        raise ValueError("not an SLH-DSA-SHA2-192s public key")
+    return der[len(_SPKI_PREFIX):]
+
+
 # --- end slh-dsa verify ---
 
 
@@ -239,10 +255,6 @@ def slh_sign(sk, msg, ctx=b"", addrnd=None):
     return slh_sign_internal(sk, bytes((0, len(ctx))) + ctx + msg, addrnd)
 
 
-# SubjectPublicKeyInfo for id-slh-dsa-sha2-192s (2.16.840.1.101.3.4.3.22, no parameters), so `openssl` reads the key
-_SPKI_PREFIX = bytes.fromhex("3040300b0609608648016503040316033100")
-
-
 def public_pem(pk: bytes) -> bytes:
     """PEM SubjectPublicKeyInfo for a 48-byte SLH-DSA-SHA2-192s public key."""
     import base64
@@ -251,13 +263,3 @@ def public_pem(pk: bytes) -> bytes:
     b64 = base64.b64encode(_SPKI_PREFIX + pk).decode()
     return ("-----BEGIN PUBLIC KEY-----\n" + "\n".join(b64[i:i + 64] for i in range(0, len(b64), 64))
             + "\n-----END PUBLIC KEY-----\n").encode()
-
-
-def public_from_pem(pem: bytes) -> bytes:
-    """The 48-byte key inside a PEM from public_pem (or OpenSSL's); ValueError for anything else."""
-    import base64
-    body = b"".join(ln.strip() for ln in pem.strip().splitlines()[1:-1])
-    der = base64.b64decode(body, validate=True)
-    if len(der) != len(_SPKI_PREFIX) + SLH_PK_BYTES or not der.startswith(_SPKI_PREFIX):
-        raise ValueError("not an SLH-DSA-SHA2-192s public key")
-    return der[len(_SPKI_PREFIX):]

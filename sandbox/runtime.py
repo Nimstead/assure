@@ -474,7 +474,8 @@ def main(keep=False):
 
         z = zipfile.ZipFile(io.BytesIO(c.get("/api/evidence/pack", params={"days": 1}).content))
         fp = c.get("/api/evidence/public-key").json()["fingerprint_sha256"]
-        problems = verify(z.read("pack.json"), z.read("pack.sig").decode(), z.read("public_key.pem"), fp)
+        problems = verify(z.read("pack.json"), z.read("pack.sig").decode(), z.read("public_key.pem"), fp,
+                          z.read("pack.slh-dsa.sig").decode(), z.read("public_key_slh-dsa.pem"))
         check("evidence pack verifies", not problems, problems=problems)
         failed = [k for k, v in checks.items() if v == "FAIL"]
         note("RESULT: " + ("PASS" if not failed else "FAIL"), checks=checks)

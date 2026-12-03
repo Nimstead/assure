@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ACVP = json.loads((Path(__file__).parent / "fixtures" / "slhdsa" / "acvp-sha2-192s.json").read_text())
 H = bytes.fromhex
 BLOCK = re.compile(r"# --- slh-dsa verify \(copied from api/src/nimstead/slhdsa\.py.*?# --- end slh-dsa verify ---", re.S)
-COPIES = ["agent/nimstead_agent.py"]  # files that embed the verify block; each must match slhdsa.py byte for byte
+COPIES = ["agent/nimstead_agent.py", "api/src/nimstead/verify_pack.py"]  # files that embed the verify block; each must match slhdsa.py byte for byte
 
 
 @pytest.fixture(scope="module")

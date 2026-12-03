@@ -6260,6 +6260,22 @@ def slh_verify(pk, msg, sig, ctx=b""):
     if not (isinstance(msg, bytes) and isinstance(ctx, bytes) and len(ctx) <= 255):
         return False
     return slh_verify_internal(pk, bytes((0, len(ctx))) + ctx + msg, sig)
+
+
+# SubjectPublicKeyInfo for id-slh-dsa-sha2-192s (2.16.840.1.101.3.4.3.22, no parameters), so `openssl` reads the key
+_SPKI_PREFIX = bytes.fromhex("3040300b0609608648016503040316033100")
+
+
+def public_from_pem(pem):
+    """The 48-byte key inside an SLH-DSA-SHA2-192s PEM SubjectPublicKeyInfo; ValueError for anything else."""
+    import base64
+    body = b"".join(ln.strip() for ln in pem.strip().splitlines()[1:-1])
+    der = base64.b64decode(body, validate=True)
+    if len(der) != len(_SPKI_PREFIX) + SLH_PK_BYTES or not der.startswith(_SPKI_PREFIX):
+        raise ValueError("not an SLH-DSA-SHA2-192s public key")
+    return der[len(_SPKI_PREFIX):]
+
+
 # --- end slh-dsa verify ---
 
 

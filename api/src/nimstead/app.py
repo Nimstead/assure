@@ -3374,13 +3374,15 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
 
     @app.get("/api/evidence/public-key")
     def evidence_public_key():
-        """Return pem, fingerprint_sha256 and verifier_sha256 without authentication.
+        """Return pem, slh_pem (when packs are co-signed with SLH-DSA), fingerprint_sha256 (of both keys then) and
+        verifier_sha256 without authentication.
 
         signing_key can create a local key or call the configured backend. Hashes
         identify returned public key/verifier bytes. This response is not its own
         independent trust channel. File/key/backend/encoding errors propagate."""
-        pem = evidence.public_pem(evidence.signing_key())
-        return {"pem": pem.decode(), "fingerprint_sha256": verify_pack.fingerprint(pem), "verifier_sha256": evidence.verifier_sha256()}
+        pem, slh = evidence.public_pem(evidence.signing_key()), evidence.slh_public_pem()
+        return {"pem": pem.decode(), **({"slh_pem": slh.decode()} if slh else {}),
+                "fingerprint_sha256": verify_pack.fingerprint(pem, slh), "verifier_sha256": evidence.verifier_sha256()}
 
     @app.get("/api/evidence/verify.py")
     def evidence_verifier():

@@ -271,7 +271,8 @@ def main(keep=False):
         # 3) evidence pack verifies offline against the pinned key
         z = zipfile.ZipFile(io.BytesIO(c.get("/api/evidence/pack", params={"days": 1}).content))
         fp = c.get("/api/evidence/public-key").json()["fingerprint_sha256"]
-        problems = verify(z.read("pack.json"), z.read("pack.sig").decode(), z.read("public_key.pem"), fp)
+        problems = verify(z.read("pack.json"), z.read("pack.sig").decode(), z.read("public_key.pem"), fp,
+                          z.read("pack.slh-dsa.sig").decode(), z.read("public_key_slh-dsa.pem"))
         pack = json.loads(z.read("pack.json"))
         note("evidence pack", problems=problems, resolved=pack["metrics"]["resolved"],
              controls={f"{x['framework']} {x['control']}": x["status"] for x in pack["controls"]})

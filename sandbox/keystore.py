@@ -132,7 +132,8 @@ def main(keep=False) -> int:
         # 1) evidence pack signed by Vault, verifies offline against the Vault key's fingerprint
         z = zipfile.ZipFile(io.BytesIO(c.get("/api/evidence/pack").content))
         fp = c.get("/api/evidence/public-key").json()["fingerprint_sha256"]
-        problems = verify(z.read("pack.json"), z.read("pack.sig").decode(), z.read("public_key.pem"), fp)
+        problems = verify(z.read("pack.json"), z.read("pack.sig").decode(), z.read("public_key.pem"), fp,
+                          z.read("pack.slh-dsa.sig").decode(), z.read("public_key_slh-dsa.pem"))
         assert problems == [], problems
         assert not (TMP / "must-not-exist.pem").exists()
         note("evidence pack signed in Vault verifies offline", fingerprint=fp[:16], local_key_file=False)

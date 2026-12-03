@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from nimstead import keys, verify_pack
+from nimstead import keys, slhdsa, verify_pack
 from nimstead.db import Asset, Finding, LedgerEntry, Org, RemediationJob
 from nimstead.verify_pack import canonical, entry_hash
 
@@ -262,6 +262,42 @@ def signing_key() -> Ed25519PrivateKey | keys.Vault:
     return key
 
 
+SLH_KEY_FILE = Path(os.environ.get("NIMSTEAD_SLH_KEY_FILE", "./nimstead-signing-slh.key"))
+
+
+def slh_key() -> bytes | None:
+    """Return the SLH-DSA-SHA2-192s private key (96 raw bytes) that co-signs packs (DECISIONS 174), or None when packs
+    are signed with Ed25519 alone: with Vault, which holds no SLH-DSA key here.
+
+    Without Vault, read SLH_KEY_FILE (base64) or create it, 0600 from the first byte: the key is written whole to a
+    private temporary file, then hard-linked into place, which never replaces a file, so concurrent first uses all end
+    up with one complete key. File errors, and a file that holds no such key, raise."""
+    if keys.vault_enabled():
+        return None
+    if not SLH_KEY_FILE.exists():
+        sk, _ = slhdsa.slh_keygen()
+        tmp = SLH_KEY_FILE.with_name(f".{SLH_KEY_FILE.name}.{os.getpid()}.{os.urandom(4).hex()}")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write(base64.b64encode(sk).decode() + "\n")
+            os.link(tmp, SLH_KEY_FILE)
+        except FileExistsError:
+            pass  # another process's key won
+        finally:
+            tmp.unlink()
+    sk = base64.b64decode(SLH_KEY_FILE.read_text().strip(), validate=True)
+    if len(sk) != slhdsa.SLH_SK_BYTES:
+        raise ValueError(f"{SLH_KEY_FILE} does not hold an SLH-DSA-SHA2-192s private key")
+    return sk
+
+
+def slh_public_pem(sk: bytes | None = None) -> bytes | None:
+    """Return the PEM public key of sk (by default slh_key()), or None when there is no SLH-DSA key."""
+    sk = slh_key() if sk is None else sk
+    return slhdsa.public_pem(sk[2 * slhdsa.SLH_N:]) if sk else None
+
+
 def public_pem(key: Ed25519PrivateKey | keys.Vault) -> bytes:
     """Return PEM SubjectPublicKeyInfo bytes from an Ed25519 private key or compatible Vault adapter."""
     return _pem(key.public_key())
@@ -424,8 +460,9 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
     # One server key signs every tenant's packs and anyone can name an org anything, so the signed body also says who
     # the tenant provably is: its id, when it was created, and the domains it proved by DNS (which no other org can hold).
     domains = {*org.sso_verified_domains, *(a.hostname for a in assets if a.kind == "external" and a.verified_at is not None)}
+    composite = slh_key() is not None
     return {
-        "format": "nimstead-evidence/1",
+        "format": verify_pack.COMPOSITE if composite else "nimstead-evidence/1",
         "organisation": org.name,
         "organisation_id": org.id,
         "organisation_created": org.created.replace(tzinfo=UTC).isoformat(),
@@ -436,7 +473,8 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
                   "Time to remediate measures first recorded detection to recorded resolution, not the vendor's release date. "
                   "Resolution can reflect changes in observations or advisory data. "
                   "The ledger records detections, resolutions and received inventory events under its logging policy. "
-                  "This pack is signed with Ed25519."),
+                  + ("This pack is signed with Ed25519 and SLH-DSA-SHA2-192s (quantum-safe): both signatures must verify."
+                     if composite else "This pack is signed with Ed25519.")),
         "sla_days": sla_by_priority,
         "sla_changes": sla_changes,
         "metrics": m,
@@ -460,15 +498,24 @@ zip could have changed anything else in it.
    the public key fingerprint and the SHA-256 of verify.py. The server publishes both at /api/evidence/public-key.
 2. Get verify.py the same way (the server serves it at /api/evidence/verify.py), check its SHA-256, then run:
      pip install cryptography
-     python verify.py pack.json pack.sig public_key.pem --expect-fingerprint <FINGERPRINT>
-   Or check the signature alone with standard tools and a public key you obtained out of band:
+     python verify.py pack.json pack.sig public_key.pem{slh_args} --expect-fingerprint <FINGERPRINT>
+   Or check the {signature} alone with standard tools and {keys} you obtained out of band:
      base64 -d pack.sig > pack.sig.bin
      openssl pkeyutl -verify -pubin -inkey trusted_key.pem -rawin -in pack.json -sigfile pack.sig.bin
-3. Check the pack is from the organisation you are auditing: verified_domains must include a domain it owns
+{openssl_slh}3. Check the pack is from the organisation you are auditing: verified_domains must include a domain it owns
    (each is proven by DNS and can't be held by another organisation), and organisation_id should match its earlier packs.
 
-Fingerprint of the key that signed this pack (compare, don't trust): {fp}
+Fingerprint of the {signed_by} (compare, don't trust): {fp}
 """
+README_SLH = {
+    "slh_args": " \\\n       --slh-sig pack.slh-dsa.sig --slh-key public_key_slh-dsa.pem",
+    "signature": "two signatures (both must verify)", "keys": "public keys",
+    "openssl_slh": ("     base64 -d pack.slh-dsa.sig > pack.slh-dsa.sig.bin   # SLH-DSA needs OpenSSL 3.5 or later\n"
+                    "     openssl pkeyutl -verify -pubin -inkey trusted_key_slh-dsa.pem -rawin -in pack.json \\\n"
+                    "       -sigfile pack.slh-dsa.sig.bin\n"),
+    "signed_by": "two keys that signed this pack, Ed25519 and SLH-DSA-SHA2-192s together",
+}
+README_ED = {"slh_args": "", "signature": "signature", "keys": "a public key", "openssl_slh": "", "signed_by": "key that signed this pack"}
 
 
 def verifier_source() -> str:
@@ -482,19 +529,27 @@ def verifier_sha256() -> str:
 
 
 def pack_zip(pack: dict) -> bytes:
-    """Sign pack and return ZIP bytes containing JSON, signature, public key, and instructions.
+    """Sign pack and return ZIP bytes containing JSON, signatures, public keys, and instructions.
 
-    pack is the dictionary from build_pack(). This function does not independently validate the
+    pack is the dictionary from build_pack(). A format 2 pack also gets pack.slh-dsa.sig and public_key_slh-dsa.pem,
+    and its README's fingerprint pins both keys. This function does not independently validate the
     ledger. JSON encoding and signing/storage backend errors propagate."""
     key = signing_key()
     body = canonical(pack)
-    sig = base64.b64encode(key.sign(body)).decode()
+    files = {"pack.json": body, "pack.sig": base64.b64encode(key.sign(body)).decode(), "public_key.pem": public_pem(key)}
+    slh_pem, words = None, README_ED
+    if pack["format"] == verify_pack.COMPOSITE:
+        if not (sk := slh_key()):
+            raise ValueError("a format 2 pack needs the SLH-DSA key")
+        files["pack.slh-dsa.sig"] = base64.b64encode(slhdsa.slh_sign(sk, body)).decode()
+        files["public_key_slh-dsa.pem"] = slh_pem = slh_public_pem(sk)
+        words = README_SLH
+    # verify.py is not shipped here: the checker can't come with what it checks
+    files["README.txt"] = README.format(fp=verify_pack.fingerprint(files["public_key.pem"], slh_pem), **words)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("pack.json", body)
-        z.writestr("pack.sig", sig)
-        z.writestr("public_key.pem", public_pem(key))  # verify.py is not shipped here: the checker can't come with what it checks
-        z.writestr("README.txt", README.format(fp=verify_pack.fingerprint(public_pem(key))))
+        for name, data in files.items():
+            z.writestr(name, data)
     return buf.getvalue()
 
 

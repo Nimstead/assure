@@ -57,6 +57,15 @@ def test_verdicts():
     assert verdict(BY_KEY["ws2025"], None, date(2026, 11, 1)) is None
 
 
+@pytest.mark.parametrize("key", ["ws2016", "win10-ltsc-2021"])
+def test_esu_enrolled_2027_products_stay_clear_until_esu_ends(key):
+    # Microsoft Lifecycle lists three ESU years for both, to 2030-01-08 (reviewed 2026-12-04)
+    row = BY_KEY[key]
+    assert row.esu_end == date(2030, 1, 8)
+    assert verdict(row, True, date(2027, 6, 1)) is None
+    assert verdict(row, False, date(2027, 6, 1))[0] == "ended"
+
+
 def test_lifecycle_finding_opens_and_closes_with_esu(env):
     c = user(env)
     token = c.post("/api/enroll-tokens").json()["token"]

@@ -86,6 +86,7 @@ from nimstead.engine import fleet as engine_fleet
 from nimstead.engine.collection import valid_document
 from nimstead.netguard import check_public_url
 from nimstead.scan import app_coverage, rescan
+from nimstead.slhdsa import slh_verify
 from nimstead.versions import comparator_for
 from nimstead.winapps_evidence import EVIDENCE as WINAPP_EVIDENCE
 
@@ -131,8 +132,17 @@ def release_keys() -> list[str]:
     """Return public-key hex strings pinned in the served agent source, or [] if its assignment is absent.
 
     Reading AGENT_FILE can raise OSError."""
-    m = re.search(r"^RELEASE_KEYS = \[(.*)\]", AGENT_FILE.read_text(encoding="utf-8"), re.M)
+    m = re.search(r"^RELEASE_KEYS = \[(.*?)\]", AGENT_FILE.read_text(encoding="utf-8"), re.M | re.S)  # wrapped or not
     return re.findall(r'"([0-9a-f]{64})"', m.group(1)) if m else []
+
+
+def release_keys_slh() -> list[str]:
+    """Return the SLH-DSA-SHA2-192s public-key hex strings pinned in the served agent (RELEASE_KEYS_SLH), or [].
+
+    Each list holds one key length (Ed25519 64 hex digits, SLH-DSA 96), so neither pattern can drop the other's keys.
+    Reading AGENT_FILE can raise OSError."""
+    m = re.search(r"^RELEASE_KEYS_SLH = \[(.*?)\]", AGENT_FILE.read_text(encoding="utf-8"), re.M | re.S)
+    return re.findall(r'"([0-9a-f]{96})"', m.group(1)) if m else []
 
 
 @functools.cache
@@ -178,10 +188,12 @@ def agent_update_status(a: Asset, paused: bool, release: bool) -> str:
     return "failed" if a.agent_update_error else "updating"
 
 
-def verify_manifest(manifest: bytes, sig: str) -> dict | None:
+def verify_manifest(manifest: bytes, sig: str, slh_sig: str | None = None) -> dict | None:
     """Return a JSON dictionary signed over exact manifest bytes by a served-agent key.
 
-    sig is strict base64 text. Invalid base64/JSON, nonobject JSON or unmatched
+    sig is strict base64 text. Once the served agent pins an SLH-DSA key, slh_sig (the
+    release.json.slh-dsa.sig text) must verify too, as the agent itself requires (DECISIONS 174).
+    Invalid base64/JSON, nonobject JSON or unmatched
     signatures return None. Does not validate required fields, versions, hashes,
     channels or runtimes. AGENT_FILE read/decoding and incompatible argument errors propagate."""
     try:
@@ -193,14 +205,24 @@ def verify_manifest(manifest: bytes, sig: str) -> dict | None:
     for k in release_keys():
         try:
             Ed25519PublicKey.from_public_bytes(bytes.fromhex(k)).verify(raw_sig, manifest)
-            return rel
+            break
         except InvalidSignature:
             continue
-    return None
+    else:
+        return None
+    if slh := release_keys_slh():
+        try:
+            raw_slh = base64.b64decode((slh_sig or "").strip(), validate=True)
+        except ValueError:
+            return None
+        if not any(slh_verify(bytes.fromhex(k), manifest, raw_slh) for k in slh):
+            return None
+    return rel
 
 
 def signed_release() -> dict | None:
-    """{release, sig} when RELEASE_DIR holds a manifest signed by a pinned key for exactly the agent served here, else None.
+    """{release, sig[, slh_sig]} when RELEASE_DIR holds a manifest signed by the pinned keys for exactly the agent served
+    here, else None. slh_sig is the release.json.slh-dsa.sig text, when that file is there.
     Agents verify it themselves. This helper only checks relay eligibility.
     release is the exact manifest decoded as text and sig is stripped base64 text.
     Missing/unreadable files return None. This does not compare the platform version,
@@ -210,8 +232,14 @@ def signed_release() -> dict | None:
         agent_sha = hashlib.sha256(AGENT_FILE.read_bytes()).hexdigest()
     except OSError:
         return None
-    rel = verify_manifest(manifest, sig)
-    return {"release": manifest.decode(), "sig": sig} if rel and rel.get("agent_sha256") == agent_sha else None
+    try:
+        slh = (RELEASE_DIR / "release.json.slh-dsa.sig").read_text().strip()
+    except OSError:
+        slh = None
+    rel = verify_manifest(manifest, sig, slh)
+    if not (rel and rel.get("agent_sha256") == agent_sha):
+        return None
+    return {"release": manifest.decode(), "sig": sig, **({"slh_sig": slh} if slh else {})}
 
 
 SECURE_COOKIES = os.environ.get("NIMSTEAD_SECURE_COOKIES", "1") != "0"
@@ -1205,6 +1233,8 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         agent_version: str = Field("", max_length=50)
         auto_update: bool | None = None  # None: agent older than 0.2.0, can't update itself
         update_error: str | None = Field(None, max_length=500)
+        tls_group: str | None = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")  # None: unknown, or agent older than 0.13.0
+        tls_group_problem: str | None = Field(None, max_length=200)
         facts: dict | None = None  # checked by facts_ok: small, flat, plain values
         collection: dict | None = None  # checked by engine's valid_document: closed and bounded. None: agent older than this
         neighbours: Any = None  # checked row by row by neighbours.store, which drops what doesn't fit; None: agent older than 0.7.0, or off
@@ -1280,6 +1310,7 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         asset.last_inventory_at = now()
         asset.os_name, asset.ecosystem, asset.last_seen = body.os_name or asset.os_name, body.ecosystem or asset.ecosystem, now()
         asset.agent_version, asset.auto_update, asset.agent_update_error = body.agent_version, body.auto_update, body.update_error
+        asset.tls_group, asset.tls_group_problem = body.tls_group, body.tls_group_problem
         asset.silent_alerted_at = None
         # never the last report's: it describes the packages arriving now, or says nothing. What doesn't fit is dropped, like facts
         asset.collection = body.collection if valid_document(body.collection) else None
@@ -1630,6 +1661,7 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             **({"apps": apps} if apps else {}),
             **({"agent_version": a.agent_version, "agent_outdated": a.agent_version != latest_agent_version(),
                 "agent_update": agent_update_status(a, paused, release), "agent_update_error": a.agent_update_error,
+                "tls_group": a.tls_group, "tls_group_problem": a.tls_group_problem,
                 "not_reporting": a.last_seen < now() - notify.SILENT_AFTER, "facts": {k: v for k, v in (a.facts or {}).items() if k in LIST_FACTS},
                 "maintenance_window": a.maintenance_window}
                if a.kind == "host" else {}),
@@ -3346,13 +3378,20 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
 
     @app.get("/api/evidence/public-key")
     def evidence_public_key():
-        """Return pem, fingerprint_sha256 and verifier_sha256 without authentication.
+        """Return pem, slh_pem (when packs are co-signed with SLH-DSA), fingerprint_sha256 (of both keys then),
+        fingerprint_ed25519_sha256 (the Ed25519 key's alone, which nimstead-evidence/1 packs from before 0.17.0 verify
+        against), verifier_sha256, and quantum_safe with quantum_safe_reason (why not, or None), without authentication.
 
         signing_key can create a local key or call the configured backend. Hashes
         identify returned public key/verifier bytes. This response is not its own
         independent trust channel. File/key/backend/encoding errors propagate."""
-        pem = evidence.public_pem(evidence.signing_key())
-        return {"pem": pem.decode(), "fingerprint_sha256": verify_pack.fingerprint(pem), "verifier_sha256": evidence.verifier_sha256()}
+        pem, slh = evidence.public_pem(evidence.signing_key()), evidence.slh_public_pem()
+        return {"pem": pem.decode(), **({"slh_pem": slh.decode()} if slh else {}),
+                "fingerprint_sha256": verify_pack.fingerprint(pem, slh), "fingerprint_ed25519_sha256": verify_pack.fingerprint(pem),
+                "verifier_sha256": evidence.verifier_sha256(),
+                # only Vault mode can lack the key: without Vault the server makes its own
+                "quantum_safe": slh is not None, "quantum_safe_reason": None if slh else
+                "this Vault has no SLH-DSA key (transit key nimstead-evidence-slh, type slh-dsa, Vault Enterprise)"}
 
     @app.get("/api/evidence/verify.py")
     def evidence_verifier():

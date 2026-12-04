@@ -1,17 +1,23 @@
+import base64
 import hashlib
 import io
 import json
+import os
 import re
+import subprocess
+import sys
+import threading
 import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import sessionmaker
 from test_api import INV, enrol, user
 
-from nimstead import evidence
+from nimstead import evidence, keys, slhdsa
 from nimstead.db import Finding, LedgerEntry, make_engine, now
 from nimstead.verify_pack import fingerprint, verify
 
@@ -24,6 +30,11 @@ def setup_flow(env):
     upgraded = {**INV, "packages": INV["packages"][:2] + [{"ecosystem": "PyPI", "name": "requests", "version": "2.32.4"}]}
     c.post("/api/agent/inventory", json=upgraded, headers=h)
     return c, a
+
+
+def slh(z):
+    """The SLH-DSA half of a format 2 pack's zip, as verify() takes it."""
+    return {"slh_sig_b64": z.read("pack.slh-dsa.sig").decode(), "slh_pem": z.read("public_key_slh-dsa.pem")}
 
 
 def test_ledger_records_lifecycle_and_chain_is_valid(env):
@@ -55,12 +66,12 @@ def test_pack_verifies_offline_and_detects_edits(env, tmp_path, monkeypatch):
     r = c.get("/api/evidence/pack")
     assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
     z = zipfile.ZipFile(io.BytesIO(r.content))
-    assert {"pack.json", "pack.sig", "public_key.pem", "README.txt"} == set(z.namelist())
+    assert {"pack.json", "pack.sig", "public_key.pem", "pack.slh-dsa.sig", "public_key_slh-dsa.pem", "README.txt"} == set(z.namelist())
     assert "verify.py" not in z.namelist()  # the checker can't come inside what it checks: a forger would swap it
     body, sig, key = z.read("pack.json"), z.read("pack.sig").decode(), z.read("public_key.pem")
     fp = c.get("/api/evidence/public-key").json()["fingerprint_sha256"]
-    assert verify(body, sig, key, fp) == []
-    assert any("no trusted key" in p for p in verify(body, sig, key))  # fingerprint is mandatory
+    assert verify(body, sig, key, fp, **slh(z)) == []
+    assert any("no trusted key" in p for p in verify(body, sig, key, **slh(z)))  # fingerprint is mandatory
     assert fp in z.read("README.txt").decode()
     pk = c.get("/api/evidence/public-key").json()  # the verifier is published by the server, pinned by hash beside the key
     script = TestClient(c.app).get("/api/evidence/verify.py")
@@ -74,21 +85,19 @@ def test_pack_verifies_offline_and_detects_edits(env, tmp_path, monkeypatch):
 
     forged = body.replace(b'"organisation":"Acme"', b'"organisation":"Acmf"')
     assert forged != body
-    assert "signature does not match pack contents or key" in verify(forged, sig, key, fp)
+    assert "signature does not match pack contents or key" in verify(forged, sig, key, fp, **slh(z))
 
     # a forger re-signs the edited pack with their own key and swaps public_key.pem: caught by the pinned fingerprint
-    import base64
-
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     k = Ed25519PrivateKey.generate()
     their_pem = k.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
-    forged_problems = verify(forged, base64.b64encode(k.sign(forged)).decode(), their_pem, fp)
+    forged_problems = verify(forged, base64.b64encode(k.sign(forged)).decode(), their_pem, fp, **slh(z))
     assert "public key is not the trusted Nimstead key (fingerprint mismatch)" in forged_problems
     assert "signature does not match pack contents or key" not in forged_problems  # the forgery itself is self-consistent
 
     pack["ledger"]["entries"].pop(1)  # drop an entry, keep signature
-    problems = verify(json.dumps(pack).encode(), sig, key, fp)
+    problems = verify(json.dumps(pack).encode(), sig, key, fp, **slh(z))
     assert any("chain broken" in p for p in problems)
 
 
@@ -151,7 +160,7 @@ def test_no_activity_is_not_reported_as_met(env, tmp_path, monkeypatch):
     z = zipfile.ZipFile(io.BytesIO(evidence.pack_zip(pack)))
     body, sig, key = z.read("pack.json"), z.read("pack.sig").decode(), z.read("public_key.pem")
     assert b'"no_activity"' in body
-    assert verify(body, sig, key, c.get("/api/evidence/public-key").json()["fingerprint_sha256"]) == []
+    assert verify(body, sig, key, c.get("/api/evidence/public-key").json()["fingerprint_sha256"], **slh(z)) == []
 
 
 def test_risk_acceptance_is_recorded_and_expires(env):
@@ -250,7 +259,7 @@ def test_the_offline_verifier_catches_a_ledger_cut_off_after_its_last_checkpoint
     s.commit()
     z = zipfile.ZipFile(io.BytesIO(evidence.pack_zip(evidence.build_pack(s, org_id, *evidence.default_period(90)))))
     body, sig, key = z.read("pack.json"), z.read("pack.sig").decode(), z.read("public_key.pem")
-    assert any("past the ledger's head" in p for p in verify(body, sig, key, fingerprint(key)))
+    assert any("past the ledger's head" in p for p in verify(body, sig, key, fingerprint(key, z.read("public_key_slh-dsa.pem")), **slh(z)))
 
 
 def test_pack_carries_checkpoints_and_verifier_checks_them(env):
@@ -260,11 +269,11 @@ def test_pack_carries_checkpoints_and_verifier_checks_them(env):
     body, sig, key = z.read("pack.json"), z.read("pack.sig").decode(), z.read("public_key.pem")
     fp = c.get("/api/evidence/public-key").json()["fingerprint_sha256"]
     pack = json.loads(body)
-    assert pack["ledger"]["checkpoints"] and verify(body, sig, key, fp) == []
+    assert pack["ledger"]["checkpoints"] and verify(body, sig, key, fp, **slh(z)) == []
     cp = pack["ledger"]["checkpoints"][-1]
     entry = next(e for e in pack["ledger"]["entries"] if e["seq"] == cp["seq"])
     entry["hash"] = "0" * 64
-    assert any("checkpoint" in p for p in verify(json.dumps(pack).encode(), sig, key, fp))
+    assert any("checkpoint" in p for p in verify(json.dumps(pack).encode(), sig, key, fp, **slh(z)))
 
 
 def test_control_evidence_is_plain_text():
@@ -541,3 +550,242 @@ def test_signed_packs_are_capped_per_person_per_hour(env, tmp_path, monkeypatch)
     r = c.get("/api/evidence/pack")
     assert r.status_code == 429 and "evidence packs an hour" in r.json()["detail"]
     assert c.get("/api/evidence/report?summary=true").status_code == 200  # the Evidence page itself isn't capped
+
+
+def cli(folder, *args):
+    """The published verifier, run as an auditor runs it."""
+    return subprocess.run([sys.executable, "-I", evidence.verify_pack.__file__, "pack.json", "pack.sig", "public_key.pem", *args],
+                          cwd=folder, capture_output=True, text=True)
+
+
+def test_a_pack_is_signed_with_ed25519_and_slh_dsa_and_needs_both(env, tmp_path):
+    """DECISIONS 174: a quantum computer that forges Ed25519 still can't forge the hash-based half."""
+    from cryptography.hazmat.primitives import serialization
+    c, _ = setup_flow(env)
+    z = zipfile.ZipFile(io.BytesIO(c.get("/api/evidence/pack").content))
+    body, sig, key, both = z.read("pack.json"), z.read("pack.sig").decode(), z.read("public_key.pem"), slh(z)
+    pk = c.get("/api/evidence/public-key").json()
+    fp = pk["fingerprint_sha256"]
+    assert pk["slh_pem"].encode() == both["slh_pem"] and fp == fingerprint(key, both["slh_pem"]) != fingerprint(key)
+    pack = json.loads(body)
+    assert pack["format"] == "nimstead-evidence/2" and "Ed25519 and SLH-DSA-SHA2-192s" in pack["basis"]
+    readme = z.read("README.txt").decode()
+    assert fp in readme and "--slh-key public_key_slh-dsa.pem" in readme and "-sigfile pack.slh-dsa.sig.bin" in readme
+    assert verify(body, sig, key, fp, **both) == []
+    z.extractall(tmp_path)
+    run = cli(tmp_path, "--slh-sig", "pack.slh-dsa.sig", "--slh-key", "public_key_slh-dsa.pem", "--expect-fingerprint", fp)
+    assert run.returncode == 0 and "Signed with Ed25519 and SLH-DSA-SHA2-192s (quantum-safe)" in run.stdout, run.stdout
+    run = cli(tmp_path, "--expect-fingerprint", fp)
+    assert run.returncode == 1 and "signed with SLH-DSA too" in run.stdout
+
+    # each half is required, and must be right
+    assert any("signed with SLH-DSA too" in p for p in verify(body, sig, key, fp))
+    flipped = bytearray(base64.b64decode(both["slh_sig_b64"]))
+    flipped[100] ^= 1
+    bad = "SLH-DSA signature does not match pack contents or key"
+    assert bad in verify(body, sig, key, fp, base64.b64encode(flipped).decode(), both["slh_pem"])
+    assert bad in verify(body, sig, key, fp, "not base64!", both["slh_pem"])
+    # a forger's own SLH-DSA key makes a self-consistent pack, caught by the pinned fingerprint
+    sk, theirs = slhdsa.slh_keygen()
+    problems = verify(body, sig, key, fp, base64.b64encode(slhdsa.slh_sign(sk, body)).decode(), slhdsa.public_pem(theirs))
+    assert "public key is not the trusted Nimstead key (fingerprint mismatch)" in problems and bad not in problems
+    # an edit re-signed with the real Ed25519 key alone, as a quantum computer would allow, fails on SLH-DSA...
+    ed = serialization.load_pem_private_key(evidence.KEY_FILE.read_bytes(), None)
+    forged = body.replace(b'"organisation":"Acme"', b'"organisation":"Acmf"')
+    assert forged != body and verify(forged, base64.b64encode(ed.sign(forged)).decode(), key, fp, **both) == [bad]
+    # ...and relabelled as format 1 it can't borrow the pair's fingerprint, with or without the SLH-DSA files
+    downgraded = forged.replace(b'"format":"nimstead-evidence/2"', b'"format":"nimstead-evidence/1"')
+    resigned = base64.b64encode(ed.sign(downgraded)).decode()
+    assert downgraded != forged
+    assert "public key is not the trusted Nimstead key (fingerprint mismatch)" in verify(downgraded, resigned, key, fp)
+    assert bad in verify(downgraded, resigned, key, fp, **both)
+
+
+def test_a_format_1_pack_still_verifies_and_says_it_is_not_quantum_safe(env, tmp_path, monkeypatch):
+    c, _ = setup_flow(env)
+    monkeypatch.setattr(evidence, "slh_key", lambda: None)  # as a 0.16 server, or Vault without an SLH-DSA key
+    z = zipfile.ZipFile(io.BytesIO(c.get("/api/evidence/pack").content))
+    assert set(z.namelist()) == {"pack.json", "pack.sig", "public_key.pem", "README.txt"}
+    pk = c.get("/api/evidence/public-key").json()
+    assert "slh_pem" not in pk and pk["fingerprint_sha256"] == fingerprint(z.read("public_key.pem"))
+    pack = json.loads(z.read("pack.json"))
+    assert pack["format"] == "nimstead-evidence/1" and pack["basis"].endswith("This pack is signed with Ed25519.")
+    assert "slh" not in z.read("README.txt").decode().lower()
+    z.extractall(tmp_path)
+    run = cli(tmp_path, "--expect-fingerprint", pk["fingerprint_sha256"])
+    assert run.returncode == 0 and "Signed with Ed25519 only (not quantum-safe)" in run.stdout, run.stdout
+
+
+def test_a_pack_from_before_the_upgrade_verifies_with_the_published_ed25519_fingerprint(env, tmp_path, monkeypatch):
+    c, _ = setup_flow(env)
+    with monkeypatch.context() as m:  # made by the 0.16 server
+        m.setattr(evidence, "slh_key", lambda: None)
+        old = c.get("/api/evidence/pack").content
+    pk = c.get("/api/evidence/public-key").json()  # the upgraded server, co-signing now
+    assert "slh_pem" in pk and pk["fingerprint_ed25519_sha256"] != pk["fingerprint_sha256"]
+    zipfile.ZipFile(io.BytesIO(old)).extractall(tmp_path)
+    assert cli(tmp_path, "--expect-fingerprint", pk["fingerprint_sha256"]).returncode == 1  # the pair's never fits a format 1 pack
+    run = cli(tmp_path, "--expect-fingerprint", pk["fingerprint_ed25519_sha256"])
+    assert run.returncode == 0 and "Signed with Ed25519 only (not quantum-safe)" in run.stdout, run.stdout
+
+
+def test_concurrent_first_uses_make_one_whole_slh_dsa_key(env):
+    got = []
+    threads = [threading.Thread(target=lambda: got.append(evidence.slh_key())) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(got) == 4 and len(set(got)) == 1 and len(got[0]) == slhdsa.SLH_SK_BYTES
+    assert [f.name for f in evidence.SLH_KEY_FILE.parent.iterdir() if "slh" in f.name] == [evidence.SLH_KEY_FILE.name]
+    if os.name != "nt":
+        assert evidence.SLH_KEY_FILE.stat().st_mode & 0o777 == 0o600
+    evidence.SLH_KEY_FILE.write_text("AAAA\n")  # never a short or foreign key
+    with pytest.raises(ValueError):
+        evidence.slh_key()
+
+
+def at(m, when):
+    """Pin evidence's clock (UTC) to when, through monkeypatch context m."""
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return when if tz else when.replace(tzinfo=None)
+    m.setattr(evidence, "datetime", Clock)
+
+
+def test_the_first_checkpoint_of_each_utc_day_is_signed_with_slh_dsa_too(env, monkeypatch):
+    from datetime import UTC
+    c, _ = setup_flow(env)
+    s = sessionmaker(make_engine(env))()
+    org = s.scalar(select(LedgerEntry.org_id))
+    made = []
+    with monkeypatch.context() as m:
+        for when in ("2026-12-01T23:59:58", "2026-12-01T23:59:59", "2026-12-02T00:00:00", "2026-12-02T09:00:00"):
+            c.post("/api/enroll-tokens")  # a new entry, so a new checkpoint
+            at(m, datetime.fromisoformat(when).replace(tzinfo=UTC))
+            made.append(evidence.checkpoint(s, org))
+    assert ["slh_sig" in cp for cp in made] == [True, False, True, False]
+    assert all(evidence.checkpoint_valid(cp) for cp in made) and evidence.verify_chain(s, org) == []
+    assert evidence.build_pack(s, org, *evidence.default_period(90))["ledger"]["quantum_safe_from"] == made[0]["seq"]
+
+    # the server's own check catches a corrupted or a removed SLH-DSA half (the offline verifier: the next test)
+    f = evidence._cp_file(org)
+    good = f.read_text()
+    lines = [json.loads(ln) for ln in good.splitlines()]
+    flipped = bytearray(base64.b64decode(lines[2]["slh_sig"]))
+    flipped[7] ^= 1
+    lines[2]["slh_sig"] = base64.b64encode(flipped).decode()
+    f.write_text("".join(json.dumps(cp) + "\n" for cp in lines))
+    assert f"checkpoint at seq {made[2]['seq']}: bad signature" in evidence.verify_chain(s, org)
+    del lines[2]["slh_sig"]
+    f.write_text("".join(json.dumps(cp) + "\n" for cp in lines))
+    assert any("SLH-DSA signature (removed)" in p for p in evidence.verify_chain(s, org))
+    f.write_text(good)
+    assert evidence.verify_chain(s, org) == []
+
+
+def ed_only(org, seq_hash, when):
+    """Append the Ed25519-only checkpoint an older server (0.16) writes, signed with this server's Ed25519 key."""
+    body = {"org_id": org, "seq": seq_hash[0], "hash": seq_hash[1], "ts": when}
+    cp = {**body, "sig": base64.b64encode(evidence.signing_key().sign(evidence.canonical(body))).decode()}
+    with open(evidence._cp_file(org), "a") as f:
+        f.write(json.dumps(cp) + "\n")
+
+
+def test_a_day_whose_first_checkpoint_missed_slh_dsa_is_co_signed_later_that_day(env, monkeypatch):
+    """A rollback to 0.16 across midnight, or an old replica, writes the day's first checkpoint Ed25519-only: the next
+    one that day is co-signed, so the day isn't reported as tampered with (and packs aren't refused for ever)."""
+    from datetime import UTC
+    c, _ = setup_flow(env)
+    s = sessionmaker(make_engine(env))()
+    org = s.scalar(select(LedgerEntry.org_id))
+    with monkeypatch.context() as m:
+        at(m, datetime(2026, 12, 1, 9, tzinfo=UTC))
+        assert "slh_sig" in evidence.checkpoint(s, org)
+        c.post("/api/enroll-tokens")
+        head = s.scalar(select(LedgerEntry).where(LedgerEntry.org_id == org).order_by(LedgerEntry.seq.desc()).limit(1))
+        ed_only(org, (head.seq, head.hash), "2026-12-02T00:30:00+00:00")
+        assert any("2026-12-02" in p for p in evidence.verify_chain(s, org))  # until the day has a composite one
+        c.post("/api/enroll-tokens")
+        at(m, datetime(2026, 12, 2, 1, tzinfo=UTC))
+        assert "slh_sig" in evidence.checkpoint(s, org)  # today had none: co-signed though not the day's first
+        c.post("/api/enroll-tokens")
+        at(m, datetime(2026, 12, 2, 2, tzinfo=UTC))
+        assert "slh_sig" not in evidence.checkpoint(s, org)  # and only once
+    assert evidence.verify_chain(s, org) == []
+
+
+def test_once_checkpoints_are_co_signed_a_missing_slh_dsa_signer_is_an_error(env, monkeypatch):
+    """A Vault SLH-DSA key deleted or renamed must not quietly turn checkpoints back into Ed25519-only ones."""
+    from datetime import UTC
+    c, _ = setup_flow(env)
+    s = sessionmaker(make_engine(env))()
+    org = s.scalar(select(LedgerEntry.org_id))
+    with monkeypatch.context() as m:
+        at(m, datetime(2026, 12, 1, 9, tzinfo=UTC))
+        assert "slh_sig" in evidence.checkpoint(s, org)
+        c.post("/api/enroll-tokens")
+        at(m, datetime(2026, 12, 2, 9, tzinfo=UTC))
+        m.setattr(evidence, "slh_signer", lambda: None)
+        with pytest.raises(keys.KeyError_, match="SLH-DSA"):
+            evidence.checkpoint(s, org)
+    assert evidence.verify_chain(s, org) == []  # nothing was written
+
+
+def test_the_offline_verifier_flags_a_day_whose_slh_dsa_signatures_were_removed(env, monkeypatch):
+    from datetime import UTC
+
+    from cryptography.hazmat.primitives import serialization
+    c, _ = setup_flow(env)
+    s = sessionmaker(make_engine(env))()
+    org = s.scalar(select(LedgerEntry.org_id))
+    with monkeypatch.context() as m:
+        for when in ("2026-12-01T09:00:00", "2026-12-02T09:00:00"):
+            c.post("/api/enroll-tokens")
+            at(m, datetime.fromisoformat(when).replace(tzinfo=UTC))
+            evidence.checkpoint(s, org)
+    z = zipfile.ZipFile(io.BytesIO(c.get("/api/evidence/pack").content))
+    pack, key, both = json.loads(z.read("pack.json")), z.read("public_key.pem"), slh(z)
+    fp = c.get("/api/evidence/public-key").json()["fingerprint_sha256"]
+    cps = [cp for cp in pack["ledger"]["checkpoints"] if cp["ts"].startswith("2026-12-02")]
+    assert len(cps) == 1 and "slh_sig" in cps[0]
+    del cps[0]["slh_sig"]  # re-signed by the pack's own keys, so only the day check can see it
+    edited = evidence.canonical(pack)
+    ed = serialization.load_pem_private_key(evidence.KEY_FILE.read_bytes(), None)
+    sigs = (base64.b64encode(ed.sign(edited)).decode(), base64.b64encode(slhdsa.slh_sign(evidence.slh_key(), edited)).decode())
+    assert any("2026-12-02" in p and "SLH-DSA signature (removed)" in p for p in verify(edited, sigs[0], key, fp, sigs[1], both["slh_pem"]))
+
+
+def test_the_offline_verifier_checks_each_composite_checkpoint(env, tmp_path):
+    from cryptography.hazmat.primitives import serialization
+    c, _ = setup_flow(env)
+    z = zipfile.ZipFile(io.BytesIO(c.get("/api/evidence/pack").content))  # its checkpoint is the day's first: composite
+    body, sig, key, both = z.read("pack.json"), z.read("pack.sig").decode(), z.read("public_key.pem"), slh(z)
+    fp = c.get("/api/evidence/public-key").json()["fingerprint_sha256"]
+    pack = json.loads(body)
+    cps = pack["ledger"]["checkpoints"]
+    assert len(cps) == 1 and "slh_sig" in cps[0] and pack["ledger"]["quantum_safe_from"] == cps[0]["seq"]
+    assert verify(body, sig, key, fp, **both) == []
+    from cryptography.hazmat.primitives.serialization import load_pem_public_key
+
+    from nimstead.verify_pack import checkpoint_signed
+    assert not checkpoint_signed(load_pem_public_key(key), cps[0], ())  # co-signed: no SLH-DSA key, no pass
+    # an auditor's verifier must reach the same verdict on a checkpoint whose SLH-DSA half was altered, then re-signed
+    ed = serialization.load_pem_private_key(evidence.KEY_FILE.read_bytes(), None)
+    sk = evidence.slh_key()
+    cps[0]["slh_sig"] = base64.b64encode(bytes(slhdsa.SLH_SIG_BYTES)).decode()
+    edited = evidence.canonical(pack)
+    resign = (base64.b64encode(ed.sign(edited)).decode(), base64.b64encode(slhdsa.slh_sign(sk, edited)).decode())
+    assert verify(edited, resign[0], key, fp, resign[1], both["slh_pem"]) == [f"checkpoint at seq {cps[0]['seq']}: bad signature"]
+
+
+def test_a_pack_from_before_the_first_composite_checkpoint_has_none(env, monkeypatch):
+    c, _ = setup_flow(env)
+    s = sessionmaker(make_engine(env))()
+    org = s.scalar(select(LedgerEntry.org_id))
+    with monkeypatch.context() as m:
+        m.setattr(evidence, "slh_key", lambda: None)  # checkpoints from before 0.17
+        assert "slh_sig" not in evidence.checkpoint(s, org)
+    pack = evidence.build_pack(s, org, *evidence.default_period(90))
+    assert pack["ledger"]["checkpoints"] and pack["ledger"]["quantum_safe_from"] is None

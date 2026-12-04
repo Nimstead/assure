@@ -4,7 +4,7 @@ An evidence pack lets a reviewer check exported records without contacting the A
 
 ## The key must be trusted separately
 
-A public key inside a pack is not, by itself, a trust anchor. Someone who can replace both the pack and its key can create a different valid signature. The reviewer needs the expected fingerprint through a separate trusted channel.
+Packs from 0.17.0 carry two signatures, Ed25519 and SLH-DSA, and both must verify, so a future quantum computer can't make a pack that verifies ([why](post-quantum.md)). A public key inside a pack is not, by itself, a trust anchor. Someone who can replace both the pack and its key can create a different valid signature. The reviewer needs the expected fingerprint through a separate trusted channel.
 
 ## Integrity and completeness are different
 

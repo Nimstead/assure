@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RadioGroup, Switch } from "radix-ui";
 import { Info } from "lucide-react";
 import clsx from "clsx";
-import { adminGate, api, assetsQ, meQ, refresh, parseUtc, PRIORITIES, PRIORITY_LABEL, relativeTime, settingsQ, useHashScroll, useIsAdmin, useTitle, type EnrollToken, type MaintenanceWindow, type Priority, type Settings } from "./lib";
+import { adminGate, api, assetsQ, linkState, meQ, refresh, parseUtc, PRIORITIES, PRIORITY_LABEL, relativeTime, settingsQ, useHashScroll, useIsAdmin, useTitle, type EnrollToken, type MaintenanceWindow, type Priority, type Settings } from "./lib";
 import { NotificationsSection, SsoSection } from "./integrations";
 import { AccountSection, ApiTokensSection, UsersSection } from "./people";
 import { TicketsSection } from "./tickets";
@@ -228,6 +228,7 @@ export function SettingsPage() {
               {errorHere("agent_updates_paused")}
             </div>
           )}
+          {admin && hosts.length > 0 && <LinkCounts hosts={hosts} />}
         </section>
         </>}
       </Group>
@@ -298,6 +299,16 @@ function MaintenanceSection({ s, admin, pending, onSave, saved, error }: { s: Se
           {saved}{error}
         </form>)}
     </section>
+  );
+}
+
+/** How many machines' links to this server are quantum-safe (hybrid ML-KEM key exchange), not, or can't tell. */
+export function LinkCounts({ hosts }: { hosts: Parameters<typeof linkState>[0][] }) {
+  const n = { safe: 0, classical: 0, unknown: 0 };
+  for (const h of hosts) n[linkState(h).state]++;
+  return (
+    <p className="text-sm">Agents' links to this server: {n.safe} quantum-safe, {n.classical} not quantum-safe, {n.unknown} can't tell.
+      {n.classical > 0 && <span className="text-muted"> Each machine's page says what to update.</span>}</p>
   );
 }
 

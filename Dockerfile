@@ -25,6 +25,7 @@ ENV PATH=/app/api/.venv/bin:$PATH \
     NIMSTEAD_DB=sqlite:////data/nimstead.db \
     NIMSTEAD_SECRET_KEY_FILE=/data/nimstead-secret.key \
     NIMSTEAD_SIGNING_KEY_FILE=/data/nimstead-signing.pem \
+    NIMSTEAD_SLH_KEY_FILE=/data/nimstead-signing-slh.key \
     NIMSTEAD_CHECKPOINT_DIR=/data/checkpoints \
     NIMSTEAD_RELEASE_DIR=/data/release
 VOLUME /data

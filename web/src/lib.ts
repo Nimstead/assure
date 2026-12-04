@@ -33,6 +33,7 @@ export interface Asset {
   first_seen: string; last_seen: string; open_by_priority: Partial<Record<Priority, number>>;
   apps?: { assessed: number; inventory_only: number }; // Windows hosts: installed apps checked against those only listed
   agent_version?: string; agent_outdated?: boolean; agent_update?: AgentUpdate; agent_update_error?: string | null; not_reporting?: boolean; // hosts only
+  tls_group?: string | null; tls_group_problem?: string | null; // hosts only: the TLS key exchange of the agent's link to this server
   facts?: HostFacts; // hosts only: what the agent reports about the host itself
   verified?: boolean; verified_at?: string | null; txt_name?: string; txt_value?: string; proof_path?: string; // external targets only
   // container images only: where it runs, and whether its packages could be read (an unread image is never clean)
@@ -55,6 +56,15 @@ export const AGENT_UPDATE: Record<Exclude<AgentUpdate, "current">, { label: stri
   off: { label: "Agent outdated", why: () => "Automatic agent updates are switched off. Rerun the install command to update it; the enrolment is kept." },
   reinstall: { label: "Agent outdated", why: (a) => `${a.agent_version ? `Agent ${a.agent_version}` : "This agent"} can't update itself. Rerun the install command on this host once; the enrolment is kept, and later versions update automatically.` },
 };
+export type LinkState = "safe" | "classical" | "unknown";
+/** Whether host a's link to this server is quantum-safe, judged by its TLS key-exchange group (hybrid ML-KEM or not), in words. */
+export function linkState(a: Pick<Asset, "tls_group" | "tls_group_problem">): { state: LinkState; label: string } {
+  const g = a.tls_group;
+  if (g && /mlkem/i.test(g)) return { state: "safe", label: `Quantum-safe link (${g})` };
+  if (g === "classical") return { state: "classical", label: `Not quantum-safe: ${a.tls_group_problem ?? "this machine's OpenSSL has no ML-KEM"}. Update its OpenSSL` };
+  if (g) return { state: "classical", label: `Not quantum-safe (${g}): update the reverse proxy or this machine's OpenSSL` };
+  return { state: "unknown", label: `Can't tell: ${a.tls_group_problem ?? "this agent doesn't report it (0.13.0 or later does)"}` };
+}
 export interface Coverage { assessed: number; inventory_only: number; not_assessed: { name: string; publisher: string | null; hosts: number }[] }
 export const coverageQ = { queryKey: ["coverage"], queryFn: () => api<Coverage>("/api/coverage") };
 export interface SbomResult { components: number; mapped: number; unique_packages: number; skipped: Record<string, number>; open: number; resolved: number }

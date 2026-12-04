@@ -1,6 +1,6 @@
 # Why agent updates are signed
 
-The server distributes agents, but an enrolled agent accepts an update only when a pinned Nimstead release key signed it. The signed manifest binds the code and release channel.
+The server distributes agents, but an enrolled agent accepts an update only when a pinned Nimstead release key signed it. The signed manifest binds the code and release channel. From agent 0.13.0, once an SLH-DSA release key is pinned, the release needs a quantum-safe SLH-DSA signature as well as the Ed25519 one ([why](post-quantum.md)).
 
 ## The first installation is different
 

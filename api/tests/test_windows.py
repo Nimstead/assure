@@ -2,6 +2,7 @@
 
 import copy
 import json
+import time
 from pathlib import Path
 
 import httpx
@@ -292,10 +293,12 @@ def test_collect_windows_reports_facts_and_never_refuses_an_unmapped_os(monkeypa
     import sys
     monkeypatch.setitem(sys.modules, "winreg", FakeReg(values))
     monkeypatch.setattr(agent.platform, "machine", lambda: machine)
-    monkeypatch.setattr(agent, "esu_active", lambda product, run=None: None)
+    asked = []
+    monkeypatch.setattr(agent, "esu_active", lambda product, run=None, edition=None: asked.append(edition))
     monkeypatch.setattr(agent, "windows_microsoft", lambda reg, run=None, dotnet_dirs=None: ([], None))
     monkeypatch.setattr(agent, "windows_drivers", lambda run=None: ([], {"complete": False}))
     inv = agent.collect_windows()
+    assert asked == [values["EditionID"]]  # the edition it already read, so esu_active needn't read it again
     assert [p["name"] for p in inv["packages"] if p["ecosystem"] == "Windows"] == ([os_pkg] if os_pkg else [])
     assert inv["facts"]["edition_id"] == values["EditionID"] and bool(inv["facts"].get("os_unmatched")) == unmatched
 
@@ -309,6 +312,47 @@ def test_esu_is_only_asked_where_it_applies():
     assert agent.esu_active("Windows 11 Version 24H2 for x64-based Systems", run) is None and not calls
     assert agent.esu_active("Windows 10 Version 22H2 for x64-based Systems", run) is True
     assert agent.esu_active("Windows Server 2012 R2", lambda c: (1, "error")) is None
+
+
+def fake_ps(edition, licences="1"):
+    calls = []
+
+    def run(cmd):
+        calls.append(cmd[-1])
+        return 0, (edition if "EditionID" in cmd[-1] else licences) + "\r\n"
+    return run, calls
+
+
+@pytest.mark.parametrize("product", ["Windows Server 2016", "Windows Server 2016 (Server Core installation)"])
+def test_server_2016_is_asked_about_esu_only_once_its_support_has_ended(product):
+    run, calls = fake_ps("ServerStandard")
+    assert agent.esu_active(product, run, today="2027-01-12") is None and not calls  # still supported: no licence needed
+    assert agent.esu_active(product, run, today="2027-01-13") is True
+    assert agent.esu_active(product, fake_ps("ServerStandard", "0")[0], today="2027-01-13") is False
+
+
+@pytest.mark.parametrize("edition,want", [("EnterpriseS", False), ("EnterpriseSN", False), ("Enterprise", None),
+                                          ("IoTEnterpriseS", None), ("", None)])
+def test_windows_10_21h2_is_asked_about_esu_only_on_ltsc_2021_after_it_ends(edition, want):
+    product = "Windows 10 Version 21H2 for x64-based Systems"
+    run, calls = fake_ps(edition, "0")
+    assert agent.esu_active(product, run, today="2027-01-12") is None and not calls
+    assert agent.esu_active(product, run, today="2027-01-13") is want
+
+
+def test_esu_cut_off_follows_the_utc_date(monkeypatch):
+    run, calls = fake_ps("ServerStandard")
+    monkeypatch.setattr(agent.time, "localtime", lambda *a: time.struct_time((2027, 1, 13, 1, 0, 0, 2, 13, 0)))
+    monkeypatch.setattr(agent.time, "gmtime", lambda *a: time.struct_time((2027, 1, 12, 23, 0, 0, 1, 12, 0)))
+    assert agent.esu_active("Windows Server 2016", run) is None and not calls
+    monkeypatch.setattr(agent.time, "gmtime", lambda *a: time.struct_time((2027, 1, 13, 0, 0, 0, 2, 13, 0)))
+    assert agent.esu_active("Windows Server 2016", run) is True
+
+
+def test_a_known_edition_is_not_read_again():
+    run, calls = fake_ps("Enterprise", "0")  # what the registry would say, if asked
+    assert agent.esu_active("Windows 10 Version 21H2 for x64-based Systems", run, today="2027-01-13", edition="EnterpriseS") is False
+    assert not [c for c in calls if "EditionID" in c]
 
 
 def test_server_2012_r2_gets_its_end_of_support_finding(env):

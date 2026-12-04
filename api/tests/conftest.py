@@ -37,6 +37,7 @@ def env(tmp_path, monkeypatch):
     from nimstead import evidence
     monkeypatch.setattr(evidence, "CHECKPOINT_DIR", tmp_path / "checkpoints")
     monkeypatch.setattr(evidence, "KEY_FILE", tmp_path / "signing.pem")
+    monkeypatch.setattr(evidence, "SLH_KEY_FILE", tmp_path / "signing-slh.key")
     from nimstead import sso
     monkeypatch.setattr(sso, "SECRET_KEY_FILE", tmp_path / "secret.key")
     url = fresh_db_url(tmp_path)
@@ -82,6 +83,8 @@ def _agent_never_touches_this_host(monkeypatch, request, tmp_path):
     mod = getattr(request.module, "agent", None)
     if mod is not None and hasattr(mod, "LOG_PATH"):  # and its log stays out of the real state folder
         monkeypatch.setattr(mod, "LOG_PATH", str(tmp_path / "nimstead-test-log" / "agent.log"))
+    if mod is not None and hasattr(mod, "TLS_LINK"):  # each test starts a fresh run: no link measured yet
+        monkeypatch.setattr(mod, "TLS_LINK", {})
     if mod is not None and hasattr(mod, "secure_windows_dir") and not request.node.get_closest_marker("real_lockdown"):
         monkeypatch.setattr(mod, "secure_windows_dir", lambda *a, **k: [])
     elif mod is not None and hasattr(mod, "dir_owner"):  # the folder as the agent left it: Administrators own it

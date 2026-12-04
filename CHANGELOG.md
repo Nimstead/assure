@@ -4,6 +4,28 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-04 (preview)
+
+Agent 0.13.0. One database migration: the agent link's key exchange, on each machine.
+
+### Highlights
+- **Quantum-safe signatures.** Releases, evidence packs and each day's first ledger checkpoint are signed with SLH-DSA-SHA2-192s as well as Ed25519, and both must verify, so forging one needs both a quantum computer and a break of SHA-2. Packs say `nimstead-evidence/2`; older packs still verify, labelled "not quantum-safe". See [quantum-safe signatures and links](docs/explanation/post-quantum.md).
+- **See which links are quantum-safe.** Each machine's page says whether its agent's link to the server used hybrid ML-KEM key exchange, didn't, or can't tell, and Settings counts each. [Configure HTTPS](docs/how-to/configure-https.md#quantum-safe-key-exchange) shows how to turn it on in Caddy or nginx.
+
+### Upgrade notes
+- **Agents from 0.13.0 pin the SLH-DSA release keys and refuse any later release without a valid SLH-DSA signature.** `deploy/update.sh` and `verify-release` need `release.json.slh-dsa.sig` too (`--slh-sig`). Agents older than 0.13.0 check Ed25519 only, as before.
+- **Evidence packs have two more files**, `pack.slh-dsa.sig` and `public_key_slh-dsa.pem`, and the fingerprint now covers both keys: give auditors the new fingerprint from the Evidence page. Packs made before the upgrade still verify against the Ed25519 key's own fingerprint, which the Evidence page also shows. `verify.py` takes `--slh-sig` and `--slh-key`.
+- **A new local key file**, `NIMSTEAD_SLH_KEY_FILE` (default `/data/nimstead-signing-slh.key` in the image), is created on first use beside the Ed25519 key. Back it up with it.
+- **With Vault, packs stay Ed25519-only until you create an SLH-DSA transit key** (Vault Enterprise): `vault write transit/keys/nimstead-evidence-slh type=slh-dsa parameter_set=slh-dsa-sha2-192s`. The Evidence page says which you have.
+
+### Added
+- `GET /api/evidence/public-key` returns `slh_pem`, the pair's `fingerprint_sha256`, the Ed25519 key's own `fingerprint_ed25519_sha256` (for packs made before 0.17.0), `quantum_safe` and `quantum_safe_reason`.
+- Agent inventory reports carry `tls_group` and `tls_group_problem`; the asset API returns them.
+- CI fails if the server image's OpenSSL is older than 3.5.
+
+### Changed
+- **End-of-support for Windows Server 2016 and Windows 10 Enterprise LTSC 2021** (2027-01-12) now knows their Extended Security Updates, which run to 2030-01-08. From 2027-01-13, agent 0.13.0 checks those machines for an ESU licence: an enrolled machine raises no finding until 90 days before ESU ends, and one without it is told ESU is available. A Windows Update job there that isn't offered a fix then says when no ESU licence is active. Windows 10 21H2 Enterprise and IoT Enterprise LTSC 2021 are never asked.
+
 ## [0.16.0] - 2026-11-28 (preview)
 
 Agent 0.12.0. One database migration: an index on the ledger.
@@ -914,7 +936,8 @@ The first early-access release. Everything listed is proven by tests and, for an
 
 Licensed under FSL-1.1-ALv2: this release becomes available under Apache 2.0 on 2028-10-27.
 
-[Unreleased]: https://github.com/Nimstead/assure/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/Nimstead/assure/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/Nimstead/assure/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/Nimstead/assure/compare/v0.15.2...v0.16.0
 [0.15.2]: https://github.com/Nimstead/assure/compare/v0.15.1...v0.15.2
 [0.15.1]: https://github.com/Nimstead/assure/compare/v0.15.0...v0.15.1

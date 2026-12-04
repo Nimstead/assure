@@ -135,6 +135,10 @@ class Asset(Base):
     agent_version: Mapped[str] = mapped_column(String(50), default="", server_default="")  # "" = agent too old to say
     auto_update: Mapped[bool | None]  # agent can replace itself with signed releases; None = agent too old to say
     agent_update_error: Mapped[str | None] = mapped_column(String(500))  # last self-update failure the agent reported
+    # the agent's link to us: its TLS key-exchange group (X25519MLKEM768 = quantum-safe, "classical" = its OpenSSL
+    # can't do better), or None with the reason it isn't known; None and None = agent older than 0.13.0
+    tls_group: Mapped[str | None] = mapped_column(String(64))
+    tls_group_problem: Mapped[str | None] = mapped_column(String(200))
     silent_alerted_at: Mapped[datetime | None]  # "not reporting" alert sent for the current outage; cleared by the next report
     facts: Mapped[dict | None]  # agent-reported host facts (edition, ESU, update management, roles); None = none sent
     maintenance_window: Mapped[dict | None]  # overrides the org's (plan T40); None = the org's

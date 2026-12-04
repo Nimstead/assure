@@ -114,7 +114,15 @@ Rows require a three-item list, a filename of 1–255 characters and a lowercase
 
 Failed, malformed or empty outer driver output sets complete=false. For a nonempty raw list, complete requires unreadable==0 and stopped=false. Rejected rows and too_large do not affect that predicate. A complete result can therefore contain no accepted rows or omit oversized files.
 
-`esu_active(product,run)` applies only to configured Windows 10 22H2 and Server 2012 prefixes. It reports whether an active licensing product contains ESU in its name. Failed/unparseable output returns null. This observation does not establish update entitlement or installation for a specific fix.
+`esu_active(product,run,today,edition)` applies only to the products in `ESU_PRODUCTS`, and only once their support has ended:
+
+| Product prefix | Asked from (UTC date) | Editions |
+|---|---|---|
+| Windows 10 Version 22H2, Windows Server 2012 | always | any |
+| Windows Server 2016 | 2027-01-13 | any |
+| Windows 10 Version 21H2 | 2027-01-13 | `EnterpriseS`, `EnterpriseSN` (LTSC 2021) only |
+
+Otherwise it returns null without running anything, so a machine still in support is never told it lacks a licence. `today` is an ISO date and defaults to today's UTC date. `edition` is the registry EditionID when the caller already has it (inventory passes it). Otherwise it's read from the registry, and only for a row that limits editions; a failed read counts as no match. The function reports whether an active licensing product contains ESU in its name. Failed/unparseable output returns null. This observation does not establish update entitlement or installation for a specific fix.
 
 ## Remote registry adapter
 

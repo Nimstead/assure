@@ -1753,6 +1753,9 @@
       "EvidencePublicKey": {
         "additionalProperties": false,
         "properties": {
+          "fingerprint_ed25519_sha256": {
+            "type": "string"
+          },
           "fingerprint_sha256": {
             "type": "string"
           },
@@ -1766,6 +1769,7 @@
         "required": [
           "pem",
           "fingerprint_sha256",
+          "fingerprint_ed25519_sha256",
           "verifier_sha256"
         ],
         "type": "object"
@@ -3099,6 +3103,20 @@
           },
           "sandbox": {
             "type": "boolean"
+          },
+          "tls_group": {
+            "maxLength": 64,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tls_group_problem": {
+            "maxLength": 200,
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3123,6 +3141,8 @@
           "not_reporting",
           "agent_update_error",
           "facts",
+          "tls_group",
+          "tls_group_problem",
           "maintenance_window"
         ],
         "type": "object"
@@ -3566,6 +3586,31 @@
           },
           "runtime": {
             "title": "Runtime"
+          },
+          "tls_group": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tls Group"
+          },
+          "tls_group_problem": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tls Group Problem"
           },
           "update_error": {
             "anyOf": [
@@ -9635,7 +9680,7 @@
     },
     "/api/evidence/public-key": {
       "get": {
-        "description": "Return pem, fingerprint_sha256 and verifier_sha256 without authentication.\n\nsigning_key can create a local key or call the configured backend. Hashes\nidentify returned public key/verifier bytes. This response is not its own\nindependent trust channel. File/key/backend/encoding errors propagate.",
+        "description": "Return pem, slh_pem (when packs are co-signed with SLH-DSA), fingerprint_sha256 (of both keys then),\nfingerprint_ed25519_sha256 (the Ed25519 key's alone, which nimstead-evidence/1 packs from before 0.17.0 verify\nagainst), verifier_sha256, and quantum_safe with quantum_safe_reason (why not, or None), without authentication.\n\nsigning_key can create a local key or call the configured backend. Hashes\nidentify returned public key/verifier bytes. This response is not its own\nindependent trust channel. File/key/backend/encoding errors propagate.",
         "operationId": "evidence_public_key_api_evidence_public_key_get",
         "responses": {
           "200": {

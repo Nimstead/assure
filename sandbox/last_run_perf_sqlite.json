@@ -3,51 +3,69 @@
   "db": "sqlite",
   "advisories": 99000,
   "inventory_ingest": {
-    "median_s": 1.043,
-    "p95_s": 1.177,
-    "max_s": 1.224
+    "median_s": 1.23,
+    "p95_s": 1.536,
+    "max_s": 6.019
   },
   "GET /api/summary (home page)": {
-    "median_s": 0.315,
-    "max_s": 0.33
+    "median_s": 0.248,
+    "max_s": 2.049
   },
   "open_findings": 297000,
   "GET /api/findings (default 500)": {
-    "median_s": 0.28,
-    "max_s": 0.288
+    "median_s": 0.32,
+    "max_s": 0.851
   },
   "GET /api/findings?limit=5000": {
-    "median_s": 0.498,
-    "max_s": 0.511
+    "median_s": 0.601,
+    "max_s": 1.018
   },
   "GET /api/findings?q=pkg42": {
-    "median_s": 0.398,
-    "max_s": 0.402
+    "median_s": 0.383,
+    "max_s": 0.393
   },
   "GET /api/assets": {
-    "median_s": 0.352,
-    "max_s": 0.355
+    "median_s": 0.361,
+    "max_s": 1.094
   },
   "GET /api/progress?days=365 (ledger replay)": {
-    "median_s": 2.822,
-    "max_s": 5.628
+    "median_s": 3.734,
+    "max_s": 7.776
   },
   "GET /api/evidence/pack": {
-    "median_s": 8.845,
-    "max_s": 8.845
+    "median_s": 17.643,
+    "max_s": 17.643
   },
-  "rematch_all_s": 34.5,
+  "verify_chain full": {
+    "median_s": 3.353,
+    "max_s": 3.357
+  },
+  "verify_chain full, SLH-DSA checks skipped": {
+    "median_s": 3.592,
+    "max_s": 4.22
+  },
+  "one composite checkpoint check": {
+    "median_s": 0.002,
+    "max_s": 0.003
+  },
+  "verify_chain_slh": {
+    "checkpoints": 1,
+    "composite": 1,
+    "slowdown_pct": -6.7,
+    "a_year_of_daily_composites_s": 0.73
+  },
+  "rematch_all_s": 47.4,
   "GET /api/windows-updates": {
-    "median_s": 0.123,
-    "max_s": 0.133
+    "median_s": 0.189,
+    "max_s": 0.191
   },
   "GET /api/windows-updates/{kb} (drill down)": {
-    "median_s": 0.133,
-    "max_s": 0.133
+    "median_s": 0.212,
+    "max_s": 0.219
   },
   "windows_updates_drilldown_kib": 197,
   "GET /api/summary (with Windows hosts)": {
-    "median_s": 0.516,
-    "max_s": 0.52
+    "median_s": 0.463,
+    "max_s": 0.667
   }
 }

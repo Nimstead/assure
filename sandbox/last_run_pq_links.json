@@ -1,0 +1,51 @@
+{
+ "cases": [
+  {
+   "agent": "Python 3.15 agent (Windows runtime)",
+   "server_offers": "X25519MLKEM768",
+   "python": "3.15.2",
+   "openssl": "OpenSSL 3.5.9 29 Sep 2026",
+   "tls_group": "X25519MLKEM768",
+   "tls_group_problem": null,
+   "shown": "quantum-safe"
+  },
+  {
+   "agent": "Python 3.15 agent (Windows runtime)",
+   "server_offers": "X25519",
+   "python": "3.15.2",
+   "openssl": "OpenSSL 3.5.9 29 Sep 2026",
+   "tls_group": "x25519",
+   "tls_group_problem": null,
+   "shown": "not quantum-safe"
+  },
+  {
+   "agent": "Python 3.14 agent",
+   "server_offers": "X25519MLKEM768",
+   "python": "3.14.10",
+   "openssl": "OpenSSL 3.5.9 29 Sep 2026",
+   "tls_group": null,
+   "tls_group_problem": "Python 3.14 can't report it",
+   "shown": "can't tell"
+  },
+  {
+   "agent": "Python 3.14 agent",
+   "server_offers": "X25519",
+   "python": "3.14.10",
+   "openssl": "OpenSSL 3.5.9 29 Sep 2026",
+   "tls_group": null,
+   "tls_group_problem": "Python 3.14 can't report it",
+   "shown": "can't tell"
+  },
+  {
+   "agent": "WSL Ubuntu 24.04 agent",
+   "server_offers": "its defaults",
+   "python": "3.12.3",
+   "openssl": "OpenSSL 3.0.13 30 Jan 2024",
+   "tls_group": "classical",
+   "tls_group_problem": "this machine's OpenSSL 3.0.13 30 Jan 2024 has no ML-KEM",
+   "shown": "not quantum-safe"
+  }
+ ],
+ "ok": true,
+ "when": "2026-12-03 22:55:54"
+}

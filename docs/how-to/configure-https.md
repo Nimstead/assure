@@ -21,6 +21,36 @@ and run `docker compose up -d` again.
 
 The first account you create sets the server up and is its admin. Later sign-ups create another organisation through an emailed link. Configure [SMTP](../configuration.md#alerts) if you need these sign-ups. Colleagues in your organisation join through single sign-on.
 
+## Quantum-safe key exchange
+
+Someone who records agent traffic today could decrypt it once quantum computers break today's key exchange. Hybrid
+key exchange, X25519MLKEM768, closes that gap: the link stays secret unless both X25519 and ML-KEM are broken. The proxy
+decides which key exchange is used, so set it there.
+
+- **Caddy 2.10 or later** offers X25519MLKEM768 by default. Check the version with `caddy version`; there's nothing to
+  configure.
+- **nginx** needs OpenSSL 3.5 or later (`nginx -V` names the one it was built with). Add this to the `server` block:
+
+  ```
+  ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;
+  ```
+
+- **Other proxies** offer it when built on OpenSSL 3.5 or later, Go 1.24 or later, or a recent BoringSSL or AWS-LC.
+
+Check from any machine with OpenSSL 3.5 or later:
+
+```
+openssl s_client -connect assure.example.com:443 -groups X25519MLKEM768 </dev/null
+```
+
+It prints `Negotiated TLS1.3 group: X25519MLKEM768`. A proxy without hybrid key exchange fails the handshake instead.
+
+Each machine's page in Assure says what its agent's link negotiated:
+- **Quantum-safe link (X25519MLKEM768).**
+- **Not quantum-safe.** The proxy or that machine's OpenSSL needs updating.
+- **Can't tell.** Python reports the group from version 3.15. Windows agents bring their own 3.15. Linux agents on an
+  older system Python can't tell, unless their OpenSSL is older than 3.5, which has no ML-KEM at all.
+
 ## Verify the connection
 
 Open the configured HTTPS URL and sign in. Confirm that your browser trusts the certificate. Check that the enrolment command in Assure uses the same HTTPS origin.

@@ -17,6 +17,7 @@ import email.utils
 import errno
 import glob
 import hashlib
+import http.client
 import io
 import ipaddress
 import itertools
@@ -41,10 +42,13 @@ import urllib.request
 import warnings
 import zipfile
 
-AGENT_VERSION = "0.12.0"  # the server reads this line to flag outdated agents; bump on every agent change
+AGENT_VERSION = "0.13.0"  # the server reads this line to flag outdated agents; bump on every agent change
 # Ed25519 public keys (hex) allowed to sign releases (DECISIONS 31): primary (GitHub Actions) and offline backup.
 # The server only relays signed releases, so it can withhold an update but never forge one. Empty = never self-update.
 RELEASE_KEYS = ["a91fa6539c6c2593009fc71b1c1fba341b5685ba7bc97c127c068b1d732b21d2", "2438f2ccebab5bf26edf9e21a8aa8f09abd1861f52fbe0d6641b28b90f8b0e5a"]  # noqa: E501
+# SLH-DSA-SHA2-192s public keys (hex), primary and offline backup: once any is pinned, a release also needs a matching
+# SLH-DSA signature, so it stays unforgeable after Ed25519 falls to a quantum computer (DECISIONS 174).
+RELEASE_KEYS_SLH = ["1b0b118c0a4c311b02ae8e9f3e84e088b33be27d205fda89da423ce6e4fa10fe8324c3c02c671f702520864355aad3e3", "0182e47e7d558a8615332111d75f0c7046d291aedf47ee7b1e5fc19ed3551fbce08a5f2265f1b15abd92674b8fd20552"]  # noqa: E501
 MAX_AGENT_BYTES = 5 * 1024 * 1024
 
 
@@ -2901,7 +2905,7 @@ def collect_windows(winreg=None, run=None, machine=None, dotnet_dirs=None):
     version = f"10.0.{build}.{ubr}"
     if build >= 22000:
         product = product.replace("Windows 10", "Windows 11")
-    facts = {"edition_id": edition, "installation_type": itype, "esu": esu_active(name, run)}
+    facts = {"edition_id": edition, "installation_type": itype, "esu": esu_active(name, run, edition=edition or "")}
     os_pkg = []
     if not name or not build:  # still report apps; the server shows why the OS isn't matched
         facts["os_unmatched"] = f"no exact MSRC product for {product} {dv} build {build} {itype} {machine}"
@@ -3785,22 +3789,37 @@ def windows_drivers(run=None):
                   "complete": d.get("unreadable") == 0 and d.get("stopped") is False}
 
 
-ESU_PRODUCTS = re.compile(r"^Windows (10 Version 22H2|Server 2012)")
+# (product prefix, first UTC day ESU applies, editions or None for any): Microsoft Lifecycle, reviewed 2026-12-04.
+# 21H2 is also plain Enterprise (ended 2024, no ESU) and IoT LTSC (supported to 2032), so only LTSC 2021 editions count
+ESU_PRODUCTS = [(re.compile(r"^Windows (10 Version 22H2|Server 2012)"), "", None),
+                (re.compile(r"^Windows Server 2016"), "2027-01-13", None),
+                (re.compile(r"^Windows 10 Version 21H2"), "2027-01-13", {"EnterpriseS", "EnterpriseSN"})]
 PS_ESU = ("@(Get-CimInstance SoftwareLicensingProduct -Filter \"LicenseStatus=1 and PartialProductKey is not null\" | "
           "Where-Object { $_.Name -match 'ESU' }).Count")
+PS_EDITION = "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion').EditionID"
 
 
-def esu_active(product, run=None):
+def esu_active(product, run=None, today=None, edition=None):
     """Return an ESU licence-name observation as True, False or None.
 
-    product must match the configured Windows 10 22H2/Server 2012 prefix. Otherwise
-    return None without execution. run defaults to sh. Successful digit output
-    means whether an active licensing product with ESU in its name was found.
-    Failed/unparseable output returns None. Runner errors propagate. This does not
-    establish that a specific security update is available or installed."""
-    if not product or not ESU_PRODUCTS.match(product):
+    Only a product (and edition) in ESU_PRODUCTS whose support has ended by today (ISO date,
+    default the UTC date) is asked; otherwise return None, so a supported machine is never told
+    it lacks a licence. edition is the registry EditionID when the caller has it; otherwise it
+    is read only where a rule needs it. run defaults to sh. Successful digit output means whether
+    an active licensing product with ESU in its name was found. Failed/unparseable output returns
+    None. Runner errors propagate. This does not establish that a specific security update is
+    available or installed."""
+    pattern, starts, editions = next((r for r in ESU_PRODUCTS if r[0].match(product or "")), (None, "", None))
+    if not pattern or (today or time.strftime("%Y-%m-%d", time.gmtime())) < starts:
         return None
-    rc, out = ps(run or sh, PS_ESU)
+    run = run or sh
+    if editions:
+        if edition is None:
+            rc, edition = ps(run, PS_EDITION)
+            edition = edition if rc == 0 else ""
+        if edition.strip() not in editions:
+            return None
+    rc, out = ps(run, PS_ESU)
     return int(out.strip()) > 0 if rc == 0 and out.strip().isdigit() else None
 
 
@@ -5375,7 +5394,7 @@ if ($b.Count -and ($b | Where-Object { $_.BatteryStatus -ne 2 -and $_.EstimatedC
 PS_FREE_GB = "[math]::Floor((Get-PSDrive $env:SystemDrive.TrimEnd(':')).Free / 1GB)"
 WIN_MIN_FREE_GB = 10
 # Why Windows Update offered nothing for a KB (plan T14): its source and deferrals; ESU only where it applies (esu_active),
-# never on Server 2016-2022 or LTSC: a real Server 2022 VM was told it needed a licence
+# never on a Server or LTSC still in support: a real Server 2022 VM was told it needed a licence
 PS_WHY_NOT_OFFERED = r"""
 $wu = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
 $p = Get-ItemProperty $wu -ErrorAction SilentlyContinue; $au = Get-ItemProperty "$wu\AU" -ErrorAction SilentlyContinue
@@ -6004,7 +6023,54 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_opener = urllib.request.build_opener(_NoRedirect)
+TLS_LINK = {}  # the last HTTPS connection to the server: the key-exchange group it negotiated, or why that isn't known
+SAFE_GROUP = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
+
+
+def link_group(sock, openssl=None):
+    """Return {tls_group, tls_group_problem} for connected TLS socket sock.
+
+    tls_group is the negotiated key-exchange group (X25519MLKEM768 is the hybrid, quantum-safe one), or "classical"
+    when this machine's OpenSSL predates ML-KEM (3.5), so no other group was possible, or None when it can't be known:
+    SSLSocket.group() is new in Python 3.15. openssl is a version tuple for tests (default ssl.OPENSSL_VERSION_INFO)."""
+    if hasattr(sock, "group"):
+        g = sock.group()
+        if isinstance(g, str) and SAFE_GROUP.match(g):
+            return {"tls_group": g, "tls_group_problem": None}
+        return {"tls_group": None, "tls_group_problem": "TLS reported no group name"}
+    if (ssl.OPENSSL_VERSION_INFO if openssl is None else openssl) < (3, 5):
+        return {"tls_group": "classical", "tls_group_problem": f"this machine's {ssl.OPENSSL_VERSION} has no ML-KEM"[:200]}
+    return {"tls_group": None, "tls_group_problem": f"Python {sys.version_info[0]}.{sys.version_info[1]} can't report it"}
+
+
+class _GroupConnection(http.client.HTTPSConnection):
+    def connect(self):
+        super().connect()  # through a proxy: the TLS inside the CONNECT tunnel, so the group is the server's
+        TLS_LINK.clear()
+        TLS_LINK.update(link_group(self.sock))
+
+
+class _GroupHTTPS(urllib.request.HTTPSHandler):
+    """urllib's HTTPS handler, recording each connection's key-exchange group in TLS_LINK."""
+
+    def https_open(self, req):
+        return self.do_open(_GroupConnection, req, context=self._context)
+
+
+def with_link(inv, server, insecure_http):
+    """Return inv with the link's key-exchange group (tls_group, tls_group_problem): the last HTTPS connection's, or a
+    health check's when this run hasn't reached the server yet. Plain HTTP has none."""
+    if not server.startswith("https://"):
+        return {**inv, "tls_group": None, "tls_group_problem": "plain HTTP: no TLS"}
+    if not TLS_LINK:
+        try:
+            post(server, "/api/health", None, insecure_http)
+        except AgentError:
+            pass  # the inventory post says what's wrong
+    return {**inv, "tls_group": TLS_LINK.get("tls_group"), "tls_group_problem": TLS_LINK.get("tls_group_problem", "couldn't reach the server")}
+
+
+_opener = urllib.request.build_opener(_NoRedirect, _GroupHTTPS())
 _proxy = None
 SAFE_PROXY = re.compile(r"^https?://[A-Za-z0-9.\-\[\]:]{1,255}\Z")
 
@@ -6043,7 +6109,7 @@ def use_proxy(url, run=None):
     if not SAFE_PROXY.match(url):
         raise AgentError(f"proxy must be http://host:port or https://host:port, not {url!r}")
     _proxy = url
-    _opener = urllib.request.build_opener(_NoRedirect, urllib.request.ProxyHandler({"https": url, "http": url}))
+    _opener = urllib.request.build_opener(_NoRedirect, _GroupHTTPS(), urllib.request.ProxyHandler({"https": url, "http": url}))
     return url
 
 
@@ -6127,16 +6193,167 @@ def version_tuple(v):
 RUNTIME_ARCH = {"AMD64": "amd64", "ARM64": "arm64", "X86": "win32"}  # platform.machine() -> the release's runtime name
 
 
+# --- slh-dsa verify (copied from api/src/nimstead/slhdsa.py: change it there, a test keeps the copies identical) ---
+SLH_N, SLH_H, SLH_D, SLH_HP, SLH_A, SLH_K, SLH_W, SLH_M = 24, 63, 7, 9, 14, 17, 16, 39  # FIPS 205 Table 2, SHA2-192s
+SLH_LEN1, SLH_LEN2, SLH_LEN = 48, 3, 51  # WOTS+ chains: 8n/lg_w message digits and 3 checksum digits
+SLH_PK_BYTES = 2 * SLH_N
+SLH_SIG_BYTES = (1 + SLH_K * (1 + SLH_A) + SLH_H + SLH_D * SLH_LEN) * SLH_N  # 16,224
+
+
+class _SlhHash:
+    """F, H, T_l and PRF of FIPS 205 section 11.2.2 (security categories 3 and 5), keyed by PK.seed.
+
+    The padded PK.seed is exactly one SHA-256 or SHA-512 block, so its state is computed once and copied."""
+
+    def __init__(self, pk_seed):
+        self.s256 = hashlib.sha256(pk_seed + bytes(64 - SLH_N))
+        self.s512 = hashlib.sha512(pk_seed + bytes(128 - SLH_N))
+
+    def f(self, adrs, m):
+        """F, and PRF when m is SK.seed: SHA-256."""
+        h = self.s256.copy()
+        h.update(adrs + m)
+        return h.digest()[:SLH_N]
+
+    def h(self, adrs, m):
+        """H and T_l: SHA-512."""
+        h = self.s512.copy()
+        h.update(adrs + m)
+        return h.digest()[:SLH_N]
+
+
+def _slh_adrs(layer, tree, typ, kp=0, c=0, i=0):
+    """Compressed address ADRSc: layer, tree, type, key pair, chain or tree height, hash or tree index."""
+    return (bytes((layer,)) + tree.to_bytes(8, "big") + bytes((typ,))
+            + kp.to_bytes(4, "big") + c.to_bytes(4, "big") + i.to_bytes(4, "big"))
+
+
+def _slh_base_2b(x, b, out_len):
+    """Algorithm 4 (base_2b): the first out_len b-bit digits of x, most significant first."""
+    out, i, bits, total = [], 0, 0, 0
+    for _ in range(out_len):
+        while bits < b:
+            total, i, bits = (total << 8) | x[i], i + 1, bits + 8
+        bits -= b
+        out.append((total >> bits) & ((1 << b) - 1))
+    return out
+
+
+def _slh_wots_digits(m):
+    """Algorithm 7 lines 1-9: the message digits followed by the checksum digits."""
+    msg = _slh_base_2b(m, 4, SLH_LEN1)
+    csum = sum(SLH_W - 1 - v for v in msg) << 4  # (8 - (len2 * lg_w) % 8) % 8 = 4
+    return msg + _slh_base_2b(csum.to_bytes(2, "big"), 4, SLH_LEN2)
+
+
+def _slh_chain(hs, x, start, steps, layer, tree, kp, c):
+    """Algorithm 5 (chain)."""
+    for j in range(start, start + steps):
+        x = hs.f(_slh_adrs(layer, tree, 0, kp, c, j), x)
+    return x
+
+
+def _slh_wots_pk_from_sig(hs, sig, m, layer, tree, kp):
+    """Algorithm 8 (wots_pkFromSig)."""
+    d = _slh_wots_digits(m)
+    tmp = b"".join(_slh_chain(hs, sig[i * SLH_N:(i + 1) * SLH_N], d[i], SLH_W - 1 - d[i], layer, tree, kp, i)
+                   for i in range(SLH_LEN))
+    return hs.h(_slh_adrs(layer, tree, 1, kp), tmp)
+
+
+def _slh_xmss_pk_from_sig(hs, idx, sig, m, layer, tree):
+    """Algorithm 11 (xmss_pkFromSig)."""
+    node = _slh_wots_pk_from_sig(hs, sig[:SLH_LEN * SLH_N], m, layer, tree, idx)
+    auth = sig[SLH_LEN * SLH_N:]
+    for k in range(SLH_HP):
+        a = auth[k * SLH_N:(k + 1) * SLH_N]
+        node = hs.h(_slh_adrs(layer, tree, 2, 0, k + 1, idx >> (k + 1)), node + a if (idx >> k) & 1 == 0 else a + node)
+    return node
+
+
+def _slh_ht_verify(hs, m, sig, idx_tree, idx_leaf, pk_root):
+    """Algorithm 13 (ht_verify)."""
+    xl = (SLH_LEN + SLH_HP) * SLH_N
+    node = _slh_xmss_pk_from_sig(hs, idx_leaf, sig[:xl], m, 0, idx_tree)
+    for j in range(1, SLH_D):
+        idx_leaf, idx_tree = idx_tree & ((1 << SLH_HP) - 1), idx_tree >> SLH_HP
+        node = _slh_xmss_pk_from_sig(hs, idx_leaf, sig[j * xl:(j + 1) * xl], node, j, idx_tree)
+    return node == pk_root
+
+
+def _slh_fors_pk_from_sig(hs, sig, md, tree, kp):
+    """Algorithm 17 (fors_pkFromSig)."""
+    idx, roots, part = _slh_base_2b(md, SLH_A, SLH_K), [], (SLH_A + 1) * SLH_N
+    for i in range(SLH_K):
+        s = sig[i * part:(i + 1) * part]
+        t = (i << SLH_A) + idx[i]
+        node = hs.f(_slh_adrs(0, tree, 3, kp, 0, t), s[:SLH_N])
+        for j in range(SLH_A):
+            a = s[(j + 1) * SLH_N:(j + 2) * SLH_N]
+            node = hs.h(_slh_adrs(0, tree, 3, kp, j + 1, t >> 1), node + a if t & 1 == 0 else a + node)
+            t >>= 1
+        roots.append(node)
+    return hs.h(_slh_adrs(0, tree, 4, kp), b"".join(roots))
+
+
+def _slh_digest(r, pk_seed, pk_root, m):
+    """H_msg (section 11.2.2, MGF1-SHA-512) split as Algorithm 19 lines 7-12: (md, idx_tree, idx_leaf)."""
+    seed = r + pk_seed + hashlib.sha512(r + pk_seed + pk_root + m).digest()
+    d = hashlib.sha512(seed + bytes(4)).digest()[:SLH_M]  # one MGF1 block covers m = 39 bytes
+    md_len, tree_len = (SLH_K * SLH_A + 7) // 8, (SLH_H - SLH_HP + 7) // 8
+    idx_tree = int.from_bytes(d[md_len:md_len + tree_len], "big") & ((1 << (SLH_H - SLH_HP)) - 1)
+    idx_leaf = int.from_bytes(d[md_len + tree_len:], "big") & ((1 << SLH_HP) - 1)
+    return d[:md_len], idx_tree, idx_leaf
+
+
+def slh_verify_internal(pk, m, sig):
+    """Algorithm 20 (slh_verify_internal); False on any malformed input."""
+    if not (isinstance(pk, bytes) and isinstance(m, bytes) and isinstance(sig, bytes)
+            and len(pk) == SLH_PK_BYTES and len(sig) == SLH_SIG_BYTES):
+        return False
+    pk_seed, pk_root = pk[:SLH_N], pk[SLH_N:]
+    hs, fl = _SlhHash(pk_seed), SLH_K * (SLH_A + 1) * SLH_N
+    md, idx_tree, idx_leaf = _slh_digest(sig[:SLH_N], pk_seed, pk_root, m)
+    pk_fors = _slh_fors_pk_from_sig(hs, sig[SLH_N:SLH_N + fl], md, idx_tree, idx_leaf)
+    return _slh_ht_verify(hs, pk_fors, sig[SLH_N + fl:], idx_tree, idx_leaf, pk_root)
+
+
+def slh_verify(pk, msg, sig, ctx=b""):
+    """Algorithm 24 (slh_verify, pure); False on any malformed input, a context over 255 bytes included."""
+    if not (isinstance(msg, bytes) and isinstance(ctx, bytes) and len(ctx) <= 255):
+        return False
+    return slh_verify_internal(pk, bytes((0, len(ctx))) + ctx + msg, sig)
+
+
+# SubjectPublicKeyInfo for id-slh-dsa-sha2-192s (2.16.840.1.101.3.4.3.22, no parameters), so `openssl` reads the key
+_SPKI_PREFIX = bytes.fromhex("3040300b0609608648016503040316033100")
+
+
+def public_from_pem(pem):
+    """The 48-byte key inside an SLH-DSA-SHA2-192s PEM SubjectPublicKeyInfo; ValueError for anything else."""
+    import base64
+    body = b"".join(ln.strip() for ln in pem.strip().splitlines()[1:-1])
+    der = base64.b64decode(body, validate=True)
+    if len(der) != len(_SPKI_PREFIX) + SLH_PK_BYTES or not der.startswith(_SPKI_PREFIX):
+        raise ValueError("not an SLH-DSA-SHA2-192s public key")
+    return der[len(_SPKI_PREFIX):]
+
+
+# --- end slh-dsa verify ---
+
+
 def _hex(v, n):
     """Whether v is a string of exactly n lowercase hex digits (a JSON number of digits is not)."""
     return isinstance(v, str) and re.fullmatch(f"[0-9a-f]{{{n}}}", v) is not None
 
 
-def verify_release(manifest, sig_b64, keys=None):
-    """Return validated manifest fields after exact-byte Ed25519 verification.
+def verify_release(manifest, sig_b64, keys=None, slh_sig_b64=None, slh_keys=None):
+    """Return validated manifest fields after exact-byte Ed25519 and, once an SLH-DSA key is pinned, SLH-DSA verification.
 
     manifest is bytes and sig_b64 is strict base64 text/bytes. keys optionally
-    supplies public-key hex strings, otherwise RELEASE_KEYS applies. Require version,
+    supplies public-key hex strings, otherwise RELEASE_KEYS applies; slh_keys likewise
+    for RELEASE_KEYS_SLH, and slh_sig_b64 is the release.json.slh-dsa.sig text. With
+    any SLH-DSA key pinned, both signatures must verify (DECISIONS 174). Require version,
     agent_version, agent_sha256 and commit. Optional runtimes must be a nonempty
     subset of supported architectures with version/hash fields. Channel is not
     validated here. Unknown fields remain. Does not read files or fetch updates.
@@ -6151,6 +6368,16 @@ def verify_release(manifest, sig_b64, keys=None):
         raise AgentError("release signature is not base64") from None
     if not any(ed25519_verify(bytes.fromhex(k), manifest, sig) for k in keys):
         raise AgentError("release signature doesn't match any pinned release key")
+    slh_keys = RELEASE_KEYS_SLH if slh_keys is None else slh_keys
+    if slh_keys:
+        if not slh_sig_b64:
+            raise AgentError("release isn't signed with the pinned quantum-safe (SLH-DSA) key")
+        try:
+            slh_sig = base64.b64decode(slh_sig_b64, validate=True)
+        except (ValueError, TypeError):
+            raise AgentError("release's quantum-safe signature is not base64") from None
+        if not any(slh_verify(bytes.fromhex(k), manifest, slh_sig) for k in slh_keys):
+            raise AgentError("release's quantum-safe (SLH-DSA) signature doesn't match any pinned quantum-safe key")
     rel = json.loads(manifest)
     if not (isinstance(rel, dict) and version_tuple(rel.get("version")) and version_tuple(rel.get("agent_version"))
             and _hex(rel.get("agent_sha256"), 64) and _hex(rel.get("commit"), 40)):
@@ -6199,7 +6426,7 @@ def _remember_failed(memo, sha):
         pass
 
 
-def self_update(cfg, insecure_http, path=None, keys=None, smoke=None, memo=None):
+def self_update(cfg, insecure_http, path=None, keys=None, smoke=None, memo=None, slh_keys=None):
     """Replace this agent file with a newer signed release relayed by the server.
 
     cfg supplies server, agent_key and local update/channel choices. insecure_http
@@ -6228,7 +6455,7 @@ def self_update(cfg, insecure_http, path=None, keys=None, smoke=None, memo=None)
             raise AgentError("manifest response is not a JSON object")
         if m.get("paused") or not m.get("release") or not m.get("sig"):
             return None, None
-        rel = verify_release(str(m["release"]).encode(), m["sig"], keys)
+        rel = verify_release(str(m["release"]).encode(), m["sig"], keys, m.get("slh_sig"), slh_keys)
         # never from a release older than this agent: a replayed old manifest can't move a host to an older runtime
         runtime_problem = runtime_update(cfg, rel, insecure_http)             if channel_ok(rel, cfg) and version_tuple(rel["agent_version"]) >= version_tuple(AGENT_VERSION) else None
         if version_tuple(rel["agent_version"]) <= version_tuple(AGENT_VERSION):  # anti-rollback: only strictly newer
@@ -7570,6 +7797,7 @@ def _main(argv):
     vr = sub.add_parser("verify-release", help="check a release manifest's signature against the pinned keys; print it if valid")
     vr.add_argument("manifest")
     vr.add_argument("sig")
+    vr.add_argument("--slh-sig", help="the release.json.slh-dsa.sig file: required once this agent pins an SLH-DSA key")
     rj.add_argument("--fail-after-apply", action="store_true", help="sandbox testing: force a failure after the change to exercise rollback")
     a = ap.parse_args(argv)
     try:
@@ -7619,8 +7847,12 @@ def _main(argv):
             if not (a.if_changed and cfg.get("schedule_version") == SCHEDULE_VERSION):
                 print(schedule(cfg))
         elif a.cmd == "verify-release":
+            slh = None
+            if a.slh_sig:
+                with open(a.slh_sig) as h:
+                    slh = h.read().strip()
             with open(a.manifest, "rb") as f, open(a.sig) as g:
-                print(json.dumps(verify_release(f.read(), g.read().strip())))
+                print(json.dumps(verify_release(f.read(), g.read().strip(), slh_sig_b64=slh)))
         elif a.cmd == "run-job":
             if not a.yes:
                 raise AgentError("run-job changes installed packages; pass --yes to confirm")
@@ -7656,7 +7888,8 @@ def _main(argv):
                     log_event(msg)
                     return 0
                 if ran or not a.if_jobs:  # server verifies the fix
-                    post(cfg["server"], "/api/agent/inventory", inventory(cfg), a.insecure_http, cfg["agent_key"])
+                    post(cfg["server"], "/api/agent/inventory", with_link(inventory(cfg), cfg["server"], a.insecure_http), a.insecure_http,
+                         cfg["agent_key"])
             if problems:
                 return 2
         else:
@@ -7667,7 +7900,7 @@ def _main(argv):
                 ctr = safe_containers(apps=cfg.get("container_apps", True)) if cfg.get("containers", True) else None
                 if isinstance((inv.get("collection") or {}).get("sources"), dict):
                     inv["collection"]["sources"]["containers"] = ctr.pop("line") if ctr else {"state": "off", "count": 0}
-            post(cfg["server"], "/api/agent/inventory", inv, a.insecure_http, cfg["agent_key"])
+            post(cfg["server"], "/api/agent/inventory", with_link(inv, cfg["server"], a.insecure_http), a.insecure_http, cfg["agent_key"])
             print(f"reported {len(inv['packages'])} packages")
             log_event(f"reported {len(inv['packages'])} packages")
             # after the inventory: a refusal here never costs the host's own report. Nothing read, nothing listed (not root, every

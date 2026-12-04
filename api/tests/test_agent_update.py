@@ -27,9 +27,19 @@ def pub(k):
     return k.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
 
 
+@pytest.fixture(autouse=True)
+def no_slh_pinned(monkeypatch):
+    """These tests cover the Ed25519 path: no SLH-DSA key pinned, as before 0.13.0. The composite rule, with the shipped
+    SLH-DSA keys pinned, is covered in test_agent_slhdsa.py."""
+    import nimstead.app as appmod
+    monkeypatch.setattr(agent, "RELEASE_KEYS_SLH", [])
+    monkeypatch.setattr(appmod, "release_keys_slh", lambda: [])
+
+
 def pin(k):
-    """The shipped agent with only k pinned, as a test release key."""
-    return re.sub(rb"^RELEASE_KEYS = .*$", f'RELEASE_KEYS = ["{pub(k)}"]'.encode(), (ROOT / "agent" / "nimstead_agent.py").read_bytes(), count=1, flags=re.M)
+    """The shipped agent with only k pinned, as a test release key (and no SLH-DSA key)."""
+    src = re.sub(rb"^RELEASE_KEYS = .*$", f'RELEASE_KEYS = ["{pub(k)}"]'.encode(), (ROOT / "agent" / "nimstead_agent.py").read_bytes(), count=1, flags=re.M)
+    return re.sub(rb"^RELEASE_KEYS_SLH = .*$", b"RELEASE_KEYS_SLH = []", src, count=1, flags=re.M)
 
 
 def signed(k, agent_bytes, agent_version=None, version="0.3.0"):
@@ -121,7 +131,8 @@ class FakeServer:
 
 @pytest.fixture
 def host(tmp_path, monkeypatch):
-    """An installed agent file plus a signing key the agent under test pins."""
+    """An installed agent file plus a signing key the agent under test pins (Ed25519 only: see no_slh_pinned)."""
+    no_slh_pinned.__wrapped__(monkeypatch)  # also for modules that borrow this fixture
     path = tmp_path / "nimstead_agent.py"
     path.write_bytes((ROOT / "agent" / "nimstead_agent.py").read_bytes())
     k = Ed25519PrivateKey.generate()

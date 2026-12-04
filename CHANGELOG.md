@@ -24,7 +24,7 @@ Agent 0.13.0. One database migration: the agent link's key exchange, on each mac
 - CI fails if the server image's OpenSSL is older than 3.5.
 
 ### Changed
-- **End-of-support for Windows Server 2016 and Windows 10 Enterprise LTSC 2021** (2027-01-12) now knows their Extended Security Updates, which run to 2030-01-08. A machine enrolled in ESU raises no finding until 90 days before that date. A machine without ESU is told it's available.
+- **End-of-support for Windows Server 2016 and Windows 10 Enterprise LTSC 2021** (2027-01-12) now knows their Extended Security Updates, which run to 2030-01-08: after that date the finding says ESU is available. The agent doesn't yet check these two for an ESU licence, so a machine enrolled in ESU still gets the finding; accept it until then.
 
 ## [0.16.0] - 2026-11-28 (preview)
 

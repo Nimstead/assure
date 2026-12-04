@@ -2905,7 +2905,7 @@ def collect_windows(winreg=None, run=None, machine=None, dotnet_dirs=None):
     version = f"10.0.{build}.{ubr}"
     if build >= 22000:
         product = product.replace("Windows 10", "Windows 11")
-    facts = {"edition_id": edition, "installation_type": itype, "esu": esu_active(name, run)}
+    facts = {"edition_id": edition, "installation_type": itype, "esu": esu_active(name, run, edition=edition or "")}
     os_pkg = []
     if not name or not build:  # still report apps; the server shows why the OS isn't matched
         facts["os_unmatched"] = f"no exact MSRC product for {product} {dv} build {build} {itype} {machine}"
@@ -3799,22 +3799,25 @@ PS_ESU = ("@(Get-CimInstance SoftwareLicensingProduct -Filter \"LicenseStatus=1 
 PS_EDITION = "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion').EditionID"
 
 
-def esu_active(product, run=None, today=None):
+def esu_active(product, run=None, today=None, edition=None):
     """Return an ESU licence-name observation as True, False or None.
 
     Only a product (and edition) in ESU_PRODUCTS whose support has ended by today (ISO date,
     default the UTC date) is asked; otherwise return None, so a supported machine is never told
-    it lacks a licence. run defaults to sh. Successful digit output means whether an active
-    licensing product with ESU in its name was found. Failed/unparseable output returns None.
-    Runner errors propagate. This does not establish that a specific security update is
+    it lacks a licence. edition is the registry EditionID when the caller has it; otherwise it
+    is read only where a rule needs it. run defaults to sh. Successful digit output means whether
+    an active licensing product with ESU in its name was found. Failed/unparseable output returns
+    None. Runner errors propagate. This does not establish that a specific security update is
     available or installed."""
-    rule = next((r for r in ESU_PRODUCTS if r[0].match(product or "")), None)
-    if not rule or (today or time.strftime("%Y-%m-%d", time.gmtime())) < rule[1]:
+    pattern, starts, editions = next((r for r in ESU_PRODUCTS if r[0].match(product or "")), (None, "", None))
+    if not pattern or (today or time.strftime("%Y-%m-%d", time.gmtime())) < starts:
         return None
     run = run or sh
-    if rule[2]:
-        rc, edition = ps(run, PS_EDITION)
-        if rc != 0 or edition.strip() not in rule[2]:
+    if editions:
+        if edition is None:
+            rc, edition = ps(run, PS_EDITION)
+            edition = edition if rc == 0 else ""
+        if edition.strip() not in editions:
             return None
     rc, out = ps(run, PS_ESU)
     return int(out.strip()) > 0 if rc == 0 and out.strip().isdigit() else None

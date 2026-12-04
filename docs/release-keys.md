@@ -11,12 +11,12 @@ Assure release manifests carry two signatures over the same bytes: Ed25519, and 
 
 ## SLH-DSA keys
 
-Agent 0.13.0 can check SLH-DSA-SHA2-192s signatures, and pins its keys in `RELEASE_KEYS_SLH`. The owner generates the primary and the backup key outside the repository and pins both in the release that turns the rule on. Until then this table, and the agent's list, are empty.
+Agent 0.13.0 (Assure 0.17.0) checks SLH-DSA-SHA2-192s signatures and pins these keys in `RELEASE_KEYS_SLH`. They were generated outside the repository on 2026-12-04.
 
 | Role | Pinned public key | Private-key custody |
 | --- | --- | --- |
-| Primary | not yet pinned | `NIMSTEAD_RELEASE_SLH_KEY` in the GitHub `release` environment |
-| Backup | not yet pinned | Offline in the owner's password manager |
+| Primary | `1b0b118c0a4c311b02ae8e9f3e84e088b33be27d205fda89da423ce6e4fa10fe8324c3c02c671f702520864355aad3e3` | `NIMSTEAD_RELEASE_SLH_KEY` in the GitHub `release` environment |
+| Backup | `0182e47e7d558a8615332111d75f0c7046d291aedf47ee7b1e5fc19ed3551fbce08a5f2265f1b15abd92674b8fd20552` | Offline in the owner's password manager |
 
 ## The rule
 

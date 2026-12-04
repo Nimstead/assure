@@ -4,6 +4,8 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-04 (preview)
+
 Agent 0.13.0. One database migration: the agent link's key exchange, on each machine.
 
 ### Highlights
@@ -11,7 +13,7 @@ Agent 0.13.0. One database migration: the agent link's key exchange, on each mac
 - **See which links are quantum-safe.** Each machine's page says whether its agent's link to the server used hybrid ML-KEM key exchange, didn't, or can't tell, and Settings counts each. [Configure HTTPS](docs/how-to/configure-https.md#quantum-safe-key-exchange) shows how to turn it on in Caddy or nginx.
 
 ### Upgrade notes
-- **Once a release pins an SLH-DSA release key, agents from 0.13.0 refuse a release without a valid SLH-DSA signature.** `deploy/update.sh` and `verify-release` need `release.json.slh-dsa.sig` too (`--slh-sig`). Agents older than 0.13.0 check Ed25519 only, as before.
+- **Agents from 0.13.0 pin the SLH-DSA release keys and refuse any later release without a valid SLH-DSA signature.** `deploy/update.sh` and `verify-release` need `release.json.slh-dsa.sig` too (`--slh-sig`). Agents older than 0.13.0 check Ed25519 only, as before.
 - **Evidence packs have two more files**, `pack.slh-dsa.sig` and `public_key_slh-dsa.pem`, and the fingerprint now covers both keys: give auditors the new fingerprint from the Evidence page. `verify.py` takes `--slh-sig` and `--slh-key`.
 - **A new local key file**, `NIMSTEAD_SLH_KEY_FILE` (default `/data/nimstead-signing-slh.key` in the image), is created on first use beside the Ed25519 key. Back it up with it.
 - **With Vault, packs stay Ed25519-only until you create an SLH-DSA transit key** (Vault Enterprise): `vault write transit/keys/nimstead-evidence-slh type=slh-dsa parameter_set=slh-dsa-sha2-192s`. The Evidence page says which you have.
@@ -931,7 +933,8 @@ The first early-access release. Everything listed is proven by tests and, for an
 
 Licensed under FSL-1.1-ALv2: this release becomes available under Apache 2.0 on 2028-10-27.
 
-[Unreleased]: https://github.com/Nimstead/assure/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/Nimstead/assure/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/Nimstead/assure/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/Nimstead/assure/compare/v0.15.2...v0.16.0
 [0.15.2]: https://github.com/Nimstead/assure/compare/v0.15.1...v0.15.2
 [0.15.1]: https://github.com/Nimstead/assure/compare/v0.15.0...v0.15.1

@@ -48,7 +48,7 @@ AGENT_VERSION = "0.13.0"  # the server reads this line to flag outdated agents; 
 RELEASE_KEYS = ["a91fa6539c6c2593009fc71b1c1fba341b5685ba7bc97c127c068b1d732b21d2", "2438f2ccebab5bf26edf9e21a8aa8f09abd1861f52fbe0d6641b28b90f8b0e5a"]  # noqa: E501
 # SLH-DSA-SHA2-192s public keys (hex), primary and offline backup: once any is pinned, a release also needs a matching
 # SLH-DSA signature, so it stays unforgeable after Ed25519 falls to a quantum computer (DECISIONS 174).
-RELEASE_KEYS_SLH = []
+RELEASE_KEYS_SLH = ["1b0b118c0a4c311b02ae8e9f3e84e088b33be27d205fda89da423ce6e4fa10fe8324c3c02c671f702520864355aad3e3", "0182e47e7d558a8615332111d75f0c7046d291aedf47ee7b1e5fc19ed3551fbce08a5f2265f1b15abd92674b8fd20552"]  # noqa: E501
 MAX_AGENT_BYTES = 5 * 1024 * 1024
 
 

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date
 
 ECOSYSTEM = "Lifecycle"
-CHECKED = date(2026, 10, 29)
+CHECKED = date(2026, 12, 4)
 WARN_DAYS = 90
 LC = "https://learn.microsoft.com/lifecycle/products/"
 
@@ -34,7 +34,7 @@ ROWS = [Row(*r) for r in [
     ("win10-21h2-ee", "Windows 10 21H2 Enterprise/Education", date(2024, 6, 11), LC + "windows-10-enterprise-and-education"),
     ("win10-ltsb-2016", "Windows 10 Enterprise LTSB 2016", date(2026, 10, 13), LC + "windows-10-2016-ltsb"),
     ("win10-ltsc-2019", "Windows 10 Enterprise LTSC 2019", date(2029, 1, 9), LC + "windows-10-enterprise-ltsc-2019"),
-    ("win10-ltsc-2021", "Windows 10 Enterprise LTSC 2021", date(2027, 1, 12), LC + "windows-10-enterprise-ltsc-2021"),
+    ("win10-ltsc-2021", "Windows 10 Enterprise LTSC 2021", date(2027, 1, 12), LC + "windows-10-enterprise-ltsc-2021", date(2030, 1, 8)),
     ("win10-iot-ltsc-2021", "Windows 10 IoT Enterprise LTSC 2021", date(2032, 1, 13), LC + "windows-10-iot-enterprise-ltsc-2021"),
     ("win11-21h2", "Windows 11 21H2", date(2024, 10, 8), LC + "windows-11-enterprise-and-education"),
     ("win11-22h2-hp", "Windows 11 22H2 Home/Pro", date(2024, 10, 8), LC + "windows-11-home-and-pro"),
@@ -49,7 +49,7 @@ ROWS = [Row(*r) for r in [
     ("win11-iot-ltsc-2024", "Windows 11 IoT Enterprise LTSC 2024", date(2034, 10, 10), LC + "windows-11-iot-enterprise-ltsc-2024"),
     ("ws2012", "Windows Server 2012", date(2023, 10, 10), LC + "windows-server-2012", date(2026, 10, 13)),
     ("ws2012r2", "Windows Server 2012 R2", date(2023, 10, 10), LC + "windows-server-2012-r2", date(2026, 10, 13)),
-    ("ws2016", "Windows Server 2016", date(2027, 1, 12), LC + "windows-server-2016"),
+    ("ws2016", "Windows Server 2016", date(2027, 1, 12), LC + "windows-server-2016", date(2030, 1, 8)),
     ("ws2019", "Windows Server 2019", date(2029, 1, 9), LC + "windows-server-2019"),
     ("ws2022", "Windows Server 2022", date(2031, 10, 14), LC + "windows-server-2022"),
     ("ws2025", "Windows Server 2025", date(2034, 10, 10), LC + "windows-server-2025"),

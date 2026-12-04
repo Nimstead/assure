@@ -23,6 +23,9 @@ Agent 0.13.0. One database migration: the agent link's key exchange, on each mac
 - Agent inventory reports carry `tls_group` and `tls_group_problem`; the asset API returns them.
 - CI fails if the server image's OpenSSL is older than 3.5.
 
+### Changed
+- **End-of-support for Windows Server 2016 and Windows 10 Enterprise LTSC 2021** (2027-01-12) now knows their Extended Security Updates, which run to 2030-01-08. A machine enrolled in ESU raises no finding until 90 days before that date. A machine without ESU is told it's available.
+
 ## [0.16.0] - 2026-11-28 (preview)
 
 Agent 0.12.0. One database migration: an index on the ledger.

@@ -118,6 +118,7 @@ verified() {
   # An agent that can check SLH-DSA (0.13.0 on) gets the release's SLH-DSA signature too; once it pins an SLH-DSA key it
   # refuses a release without one (DECISIONS 174). An older running agent checks Ed25519 alone, so it can still update.
   slh=""
+  rm -f "$WORK/release.json.slh-dsa.sig"  # never another tag's, from an earlier check in this run
   grep -q -- '--slh-sig' agent/nimstead_agent.py \
     && curl -fsSL "$REPO_URL/releases/download/$1/release.json.slh-dsa.sig" -o "$WORK/release.json.slh-dsa.sig" 2>/dev/null \
     && slh=1 || true
@@ -203,7 +204,13 @@ echo "Database backed up to $DUMP"
 # once the new version is healthy and no rollback can follow
 if $DC up -d app >"$WORK/up.log" 2>&1 && healthy "$NEW"; then
   $DC up -d feeds >/dev/null 2>&1
-  # hand agents this release now rather than at the next feed run (the app checks the signature again before relaying)
+  # hand agents this release now rather than at the next feed run (the app checks the signatures again before relaying);
+  # its SLH-DSA signature too, or no stale one from an older release: an agent that pins SLH-DSA keys needs both
+  if [ -s "$WORK/release.json.slh-dsa.sig" ]; then
+    $DC exec -T app sh -c 'mkdir -p /data/release && cat > /data/release/release.json.slh-dsa.sig' < "$WORK/release.json.slh-dsa.sig"
+  else
+    $DC exec -T app sh -c 'rm -f /data/release/release.json.slh-dsa.sig'
+  fi
   $DC exec -T app sh -c 'mkdir -p /data/release && cat > /data/release/release.json.sig' < "$WORK/release.json.sig"
   $DC exec -T app sh -c 'cat > /data/release/release.json' < "$WORK/release.json"
   status updated "$NEW"

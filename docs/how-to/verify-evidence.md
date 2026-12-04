@@ -4,7 +4,7 @@ Use this procedure to check a downloaded pack without contacting the Assure serv
 
 1. Obtain the verifier from a trusted Assure checkout at `api/src/nimstead/verify_pack.py`. Do not execute a verifier supplied inside an untrusted pack.
 2. Extract `pack.json`, `pack.sig`, and `public_key.pem` from the downloaded evidence ZIP into a working directory. A pack from Assure 0.17.0 or later also has `pack.slh-dsa.sig` and `public_key_slh-dsa.pem`: extract those too.
-3. Set `EXPECTED_FINGERPRINT` to the SHA-256 fingerprint your operator supplied independently. For a 0.17.0 pack it covers both keys.
+3. Set `EXPECTED_FINGERPRINT` to the SHA-256 fingerprint your operator supplied independently. For a pack from 0.17.0 or later (`nimstead-evidence/2`) it covers both keys. A pack made before 0.17.0 (`nimstead-evidence/1`) verifies against the Ed25519 key's own fingerprint, which the Evidence page shows as the fingerprint for packs made before 0.17.0; the pair's fingerprint never fits it.
 4. From an API development environment with dependencies installed, run:
 
    ```bash

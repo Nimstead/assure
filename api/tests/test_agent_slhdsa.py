@@ -263,11 +263,29 @@ def test_the_daily_fetch_stores_the_slh_signature_and_drops_a_stale_one(served, 
     assert not (store / "release.json").exists()
 
 
-@pytest.mark.skipif(not __import__("shutil").which("sh"), reason="needs a POSIX shell")
-@pytest.mark.parametrize("slh_file, ok", [(True, True), (False, False)])
-def test_update_sh_passes_the_slh_signature_to_an_agent_that_checks_it(served, rel, tmp_path, slh_file, ok):
-    """update.sh --dry-run --to v0.9.2 in a checkout whose running agent pins an SLH-DSA key: the release's SLH-DSA
-    signature is downloaded and checked; without it the update is refused."""
+def test_the_update_check_finds_a_composite_release_with_real_verification(served):
+    """newest_for_channel through the real verify_manifest: a release signed with both keys is found; without its SLH-DSA
+    signature it isn't (so dropping that argument would make the server think itself up to date for good)."""
+    import httpx
+
+    from nimstead import updates
+    _, d = served
+    files = {n: (d / n).read_bytes() for n in ("release.json", "release.json.sig", "release.json.slh-dsa.sig")}
+
+    def handler(r):
+        if r.url.path.endswith("/releases"):
+            return httpx.Response(200, json=[{"tag_name": "v99.0.0", "draft": False}])
+        name = r.url.path.rsplit("/", 1)[1]
+        return httpx.Response(200, content=files[name]) if name in files else httpx.Response(404)
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    assert updates.newest_for_channel(client, "0.1.0", "preview")["version"] == "99.0.0"
+    del files["release.json.slh-dsa.sig"]
+    assert updates.newest_for_channel(client, "0.1.0", "preview") == {}
+
+
+def update_sh_checkout(served, rel, tmp_path, slh_file):
+    """A release checkout at 0.9.1 whose running agent is the served one (it pins an SLH-DSA key), tag v0.9.2 signed for
+    it, and a fake curl serving the release files (the SLH-DSA signature only with slh_file). Returns (repo, env, serve)."""
     import hashlib
     import os
     import shutil
@@ -300,8 +318,44 @@ def test_update_sh_passes_the_slh_signature_to_an_agent_that_checks_it(served, r
     for tool in ("curl", "flock"):
         (fake / tool).chmod(0o755)
     env = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "SERVE": str(serve), "NIMSTEAD_UPDATE_CHANNEL": "stable"}
+    return repo, env, serve
+
+
+needs_sh = pytest.mark.skipif(not __import__("shutil").which("sh"), reason="needs a POSIX shell")
+
+
+@needs_sh
+@pytest.mark.parametrize("slh_file, ok", [(True, True), (False, False)])
+def test_update_sh_passes_the_slh_signature_to_an_agent_that_checks_it(served, rel, tmp_path, slh_file, ok):
+    """update.sh --dry-run --to v0.9.2 in a checkout whose running agent pins an SLH-DSA key: the release's SLH-DSA
+    signature is downloaded and checked; without it the update is refused."""
+    import subprocess
+    repo, env, _ = update_sh_checkout(served, rel, tmp_path, slh_file)
     r = subprocess.run(["sh", "deploy/update.sh", "--dry-run", "--to", "v0.9.2"], cwd=repo, env=env, capture_output=True, text=True, timeout=180)
     if ok:
         assert r.returncode == 0 and "signature, commit" in r.stdout and "Dry run" in r.stdout, r.stdout + r.stderr
     else:
         assert r.returncode == 1 and "quantum-safe" in r.stderr, r.stdout + r.stderr
+
+
+@needs_sh
+def test_update_sh_hands_the_server_the_slh_signature_with_the_release(served, rel, tmp_path, monkeypatch):
+    """A whole update (Docker faked, /data in tmp_path): the server gets the release's SLH-DSA signature beside its
+    manifest, replacing a stale one, so it relays the release to agents now rather than at the next feed run."""
+    import subprocess
+    appmod, _ = served
+    repo, env, serve = update_sh_checkout(served, rel, tmp_path, True)
+    data = tmp_path / "data"
+    (data / "release").mkdir(parents=True)
+    (data / "release" / "release.json.slh-dsa.sig").write_text("stale\n")  # an older release's
+    docker = tmp_path / "bin" / "docker"  # docker compose -f compose.yaml exec -T SERVICE CMD...: only pg_dump and sh -c do anything
+    docker.write_text('#!/bin/sh\n[ "$1" = compose ] && shift\n[ "$1" = version ] && exit 0\n[ "$1" = -f ] && shift 2\n'
+                      '[ "$1" = exec ] || exit 0\nshift; [ "$1" = -T ] && shift; shift\n'
+                      'case "$1" in pg_dump) echo dump ;; sh) sh -c "$(printf %s "$3" | sed "s#/data#$DATA#g")" ;; esac\n', newline="\n")
+    docker.chmod(0o755)
+    env = {**env, "DATA": data.as_posix(), "NIMSTEAD_HEALTH_TRIES": "1"}  # as_posix: sed would eat Windows backslashes
+    r = subprocess.run(["sh", "deploy/update.sh", "--to", "v0.9.2"], cwd=repo, env=env, capture_output=True, text=True, timeout=180)
+    assert r.returncode == 0 and "updated to 0.9.2" in r.stdout, r.stdout + r.stderr
+    monkeypatch.setattr(appmod, "RELEASE_DIR", data / "release")
+    got = appmod.signed_release()
+    assert got and got["slh_sig"] == (serve / "release.json.slh-dsa.sig").read_text().strip()

@@ -40,3 +40,27 @@ No critical or high findings. Clean, with scripts run for each claim:
 `checkpoint_signed`, `unsigned_days` and `fingerprint`, the server's `checkpoint_valid`, `verify_chain` and
 `checkpoint`, and `slhdsa`'s verify and PEM reader. They ran on an archived copy (`mutate.py` in the session
 scratchpad). The results are in STATUS.
+
+## Ship review (2026-12-04, PR #107 at 79733b8)
+
+Three reviewers ran in parallel: code quality, security and test coverage. None found anything Critical or High.
+
+- **Fixed.** Packs made before the upgrade (`nimstead-evidence/1`) only verify against the Ed25519 key's own
+  fingerprint, but the server published only the pair's. `/api/evidence/public-key` now also returns
+  `fingerprint_ed25519_sha256`, the Evidence page shows it, and the CHANGELOG and verify-evidence how-to say which to use.
+  Test: a pack made with SLH-DSA off verifies after the upgrade with the published Ed25519 fingerprint, never the pair's.
+- **Fixed.** `update.sh` handed the server only `release.json` and its Ed25519 signature, so agents waited for the next
+  feed run. It now hands over the SLH-DSA signature too (or removes a stale one) and never keeps another tag's.
+  Test: a whole update with Docker faked, then the server's own `signed_release()` relays it. Only from 0.17.0's
+  script on: the 0.16 script runs the 0.16 → 0.17 update, and the feed run repairs it as before.
+- **Fixed.** Tests depended on run order: `agent.TLS_LINK` leaked between files. conftest gives each test a fresh one.
+- **Added.** `newest_for_channel` with the real SLH-DSA verifier (a mutant dropping the argument now fails), and the
+  Vault SLH-DSA `min_decryption_version` (a mutant ignoring the floor now fails).
+- **Left on purpose:**
+  - remote-scanned hosts show "can't tell" for the link;
+  - repeated Vault key reads per pack;
+  - verification cost grows by about 2.4 ms per day of ledger;
+  - the `_CHECKPOINTS` memory note;
+  - DECISIONS 177 understates that a whole day on an older server stops packs, not just reports;
+  - sigGen uses one ACVP case per group;
+  - two nits (brackets in `evidence.py`, `verify.py` flag errors).

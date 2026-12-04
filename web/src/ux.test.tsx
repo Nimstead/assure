@@ -678,15 +678,19 @@ it("Evidence: the signing key says whether packs are quantum-safe, and why not",
     "GET /api/evidence/report": { controls: [], period: { from: "2026-08-10T00:00:00+00:00", to: "2026-11-08T00:00:00+00:00" },
       metrics: { resolved: 0, resolved_within_sla: 0, overdue_open: 0, mttr_days: null }, ledger: { head_hash: "x", entries: 0 } } };
   const key = { pem: "", fingerprint_sha256: "ab", verifier_sha256: "cd" };
-  serve({ ...page, "GET /api/evidence/public-key": { ...key, slh_pem: "", quantum_safe: true, quantum_safe_reason: null } });
+  serve({ ...page, "GET /api/evidence/public-key": { ...key, fingerprint_ed25519_sha256: "ef", slh_pem: "", quantum_safe: true, quantum_safe_reason: null } });
   const r = wrap(<EvidencePage />);
   expect(await screen.findByText("Quantum-safe signing (Ed25519 + SLH-DSA)")).toBeInTheDocument();
   expect(screen.getByText("Signing keys fingerprint (SHA-256 of both keys)")).toBeInTheDocument();
+  // packs made before the upgrade are Ed25519-only: they verify against that key's own fingerprint
+  expect(screen.getByText("Fingerprint for packs made before 0.17.0 (Ed25519 key only)")).toBeInTheDocument();
+  expect(screen.getByText("ef")).toBeInTheDocument();
   r.unmount();
-  serve({ ...page, "GET /api/evidence/public-key": { ...key, quantum_safe: false, quantum_safe_reason: "this Vault has no SLH-DSA key" } });
+  serve({ ...page, "GET /api/evidence/public-key": { ...key, fingerprint_ed25519_sha256: "ab", quantum_safe: false, quantum_safe_reason: "this Vault has no SLH-DSA key" } });
   wrap(<EvidencePage />);
   expect(await screen.findByText("Ed25519 only: this Vault has no SLH-DSA key")).toBeInTheDocument();
   expect(screen.getByText("Signing key fingerprint (SHA-256)")).toBeInTheDocument();
+  expect(screen.queryByText(/packs made before 0\.17\.0/)).toBeNull();  // one key, one fingerprint
 });
 
 it("a machine's link says whether it is quantum-safe, in words, and Settings counts each state", () => {

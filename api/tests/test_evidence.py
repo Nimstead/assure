@@ -616,6 +616,19 @@ def test_a_format_1_pack_still_verifies_and_says_it_is_not_quantum_safe(env, tmp
     assert run.returncode == 0 and "Signed with Ed25519 only (not quantum-safe)" in run.stdout, run.stdout
 
 
+def test_a_pack_from_before_the_upgrade_verifies_with_the_published_ed25519_fingerprint(env, tmp_path, monkeypatch):
+    c, _ = setup_flow(env)
+    with monkeypatch.context() as m:  # made by the 0.16 server
+        m.setattr(evidence, "slh_key", lambda: None)
+        old = c.get("/api/evidence/pack").content
+    pk = c.get("/api/evidence/public-key").json()  # the upgraded server, co-signing now
+    assert "slh_pem" in pk and pk["fingerprint_ed25519_sha256"] != pk["fingerprint_sha256"]
+    zipfile.ZipFile(io.BytesIO(old)).extractall(tmp_path)
+    assert cli(tmp_path, "--expect-fingerprint", pk["fingerprint_sha256"]).returncode == 1  # the pair's never fits a format 1 pack
+    run = cli(tmp_path, "--expect-fingerprint", pk["fingerprint_ed25519_sha256"])
+    assert run.returncode == 0 and "Signed with Ed25519 only (not quantum-safe)" in run.stdout, run.stdout
+
+
 def test_concurrent_first_uses_make_one_whole_slh_dsa_key(env):
     got = []
     threads = [threading.Thread(target=lambda: got.append(evidence.slh_key())) for _ in range(4)]

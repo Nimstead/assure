@@ -14,12 +14,12 @@ Agent 0.13.0. One database migration: the agent link's key exchange, on each mac
 
 ### Upgrade notes
 - **Agents from 0.13.0 pin the SLH-DSA release keys and refuse any later release without a valid SLH-DSA signature.** `deploy/update.sh` and `verify-release` need `release.json.slh-dsa.sig` too (`--slh-sig`). Agents older than 0.13.0 check Ed25519 only, as before.
-- **Evidence packs have two more files**, `pack.slh-dsa.sig` and `public_key_slh-dsa.pem`, and the fingerprint now covers both keys: give auditors the new fingerprint from the Evidence page. `verify.py` takes `--slh-sig` and `--slh-key`.
+- **Evidence packs have two more files**, `pack.slh-dsa.sig` and `public_key_slh-dsa.pem`, and the fingerprint now covers both keys: give auditors the new fingerprint from the Evidence page. Packs made before the upgrade still verify against the Ed25519 key's own fingerprint, which the Evidence page also shows. `verify.py` takes `--slh-sig` and `--slh-key`.
 - **A new local key file**, `NIMSTEAD_SLH_KEY_FILE` (default `/data/nimstead-signing-slh.key` in the image), is created on first use beside the Ed25519 key. Back it up with it.
 - **With Vault, packs stay Ed25519-only until you create an SLH-DSA transit key** (Vault Enterprise): `vault write transit/keys/nimstead-evidence-slh type=slh-dsa parameter_set=slh-dsa-sha2-192s`. The Evidence page says which you have.
 
 ### Added
-- `GET /api/evidence/public-key` returns `slh_pem`, the pair's `fingerprint_sha256`, `quantum_safe` and `quantum_safe_reason`.
+- `GET /api/evidence/public-key` returns `slh_pem`, the pair's `fingerprint_sha256`, the Ed25519 key's own `fingerprint_ed25519_sha256` (for packs made before 0.17.0), `quantum_safe` and `quantum_safe_reason`.
 - Agent inventory reports carry `tls_group` and `tls_group_problem`; the asset API returns them.
 - CI fails if the server image's OpenSSL is older than 3.5.
 

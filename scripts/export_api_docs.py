@@ -295,7 +295,7 @@ def render() -> dict[str, str]:
     entry = record("LedgerEntry", {**{k: string for k in ("ts", "kind", "subject", "prev_hash", "hash")},
                                     "seq": integer, "data": {"type": "object", "description": "Event-specific ledger payload."}})
     record("LedgerPage", {"problems": strings, "entries": {"type": "array", "items": entry}, "total": integer})
-    record("EvidencePublicKey", {k: string for k in ("pem", "fingerprint_sha256", "verifier_sha256")})
+    record("EvidencePublicKey", {k: string for k in ("pem", "fingerprint_sha256", "fingerprint_ed25519_sha256", "verifier_sha256")})
     finding = record("EvidenceFinding", {**{k: string for k in ("vuln_id", "package", "host", "priority", "status", "first_seen")},
         "cvss": number_or_null, "kev": boolean, "resolved_at": nullable_text, "days_open": {"type": "number"}, "sla_days": integer, "within_sla": boolean})
     control = record("EvidenceControl", {**{k: string for k in ("framework", "control", "requirement", "status", "evidence")},

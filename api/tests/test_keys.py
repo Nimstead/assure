@@ -19,7 +19,7 @@ class FakeTransit:
         self.calls = []
         # an Enterprise transit slh-dsa key, when set: (private key, public_key encoding, signing context)
         self.slh, self.slh_encoding, self.slh_ctx, self.slh_status = None, "raw", b"", 200
-        self.slh_old = []  # versions rotated out, oldest first; self.slh signs
+        self.slh_old, self.slh_floor = [], 1  # versions rotated out, oldest first; self.slh signs. Its min_decryption_version
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         path = req.url.path.removeprefix("/v1/transit/")
@@ -36,7 +36,7 @@ class FakeTransit:
                         "der": base64.b64encode(slhdsa._SPKI_PREFIX + pk).decode()}[self.slh_encoding]
             versions = {str(i): {"public_key": shown(sk)} for i, sk in enumerate([*self.slh_old, self.slh], 1)}
             return httpx.Response(200, json={"data": {"type": "slh-dsa", "parameter_set": "slh-dsa-sha2-192s",
-                                                      "keys": versions}})
+                                                      "keys": versions, "min_decryption_version": self.slh_floor}})
         if path == "sign/nimstead-evidence-slh":
             sig = slhdsa.slh_sign(self.slh, base64.b64decode(body["input"]), self.slh_ctx)
             return httpx.Response(200, json={"data": {"signature": "vault:v1:" + base64.b64encode(sig).decode()}})
@@ -180,6 +180,26 @@ def test_checkpoints_co_signed_before_an_slh_dsa_key_rotation_still_verify_offli
     unsigned = evidence.canonical(bare)
     resigned = base64.b64encode(transit.eds[-1].sign(unsigned)).decode()
     assert verify(unsigned, resigned, z.read("public_key.pem"), fingerprint(z.read("public_key.pem")))  # problems
+
+
+def test_an_slh_dsa_version_below_the_vault_floor_is_no_longer_trusted(env, transit):
+    from sqlalchemy import select
+    from sqlalchemy.orm import sessionmaker
+    from test_evidence import setup_flow
+
+    from nimstead.db import Finding, make_engine
+    transit.slh = slhdsa.slh_keygen()[0]
+    c, _ = setup_flow(env)
+    s = sessionmaker(make_engine(env))()
+    org_id = s.scalar(select(Finding.org_id))
+    old = evidence.checkpoint(s, org_id)  # today's first: co-signed by SLH-DSA version 1
+    assert "slh_sig" in old
+    # rotate, then revoke version 1 ("vault write transit/keys/nimstead-evidence-slh/config min_decryption_version=2")
+    transit.slh_old, transit.slh, transit.slh_floor = [transit.slh], slhdsa.slh_keygen()[0], 2
+    assert evidence.slh_signer().public_keys() == [transit.slh[2 * slhdsa.SLH_N:]]
+    assert f"checkpoint at seq {old['seq']}: bad signature" in evidence.verify_chain(s, org_id)
+    assert c.get("/api/evidence/pack").status_code == 409  # so no pack can carry the revoked key in earlier_slh_keys
+    s.close()
 
 
 def test_vault_slh_dsa_failures_are_loud(env, transit):

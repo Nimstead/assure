@@ -50,10 +50,10 @@ The export defines success payloads and selected shared errors. Inspect the link
 | `GET` | [`/api/enroll-tokens`](../../api/src/nimstead/app.py#L996) | Session or read-only API token | Return id/created/expires/revoked/sandbox rows, newest created first. |
 | `DELETE` | [`/api/enroll-tokens/{token_id}`](../../api/src/nimstead/app.py#L1007) | Admin browser session | Mark one matching organisation enrolment token revoked and return 204. |
 | `GET` | [`/api/evidence/ledger`](../../api/src/nimstead/app.py#L3361) | Session or read-only API token | Return problems, newest entries and matching total for the user's ledger. |
-| `GET` | [`/api/evidence/pack`](../../api/src/nimstead/app.py#L3417) | Session or read-only API token | Return an application/zip evidence attachment for trailing days, default 90. |
+| `GET` | [`/api/evidence/pack`](../../api/src/nimstead/app.py#L3419) | Session or read-only API token | Return an application/zip evidence attachment for trailing days, default 90. |
 | `GET` | [`/api/evidence/public-key`](../../api/src/nimstead/app.py#L3379) | No user-session dependency | Return pem, slh_pem (when packs are co-signed with SLH-DSA), fingerprint_sha256 (of both keys then), |
-| `GET` | [`/api/evidence/report`](../../api/src/nimstead/app.py#L3402) | Session or read-only API token | Return current evidence data for trailing days, default 90 and range 1..730. |
-| `GET` | [`/api/evidence/verify.py`](../../api/src/nimstead/app.py#L3394) | No user-session dependency | Return current offline verifier source as text/x-python, without authentication. |
+| `GET` | [`/api/evidence/report`](../../api/src/nimstead/app.py#L3404) | Session or read-only API token | Return current evidence data for trailing days, default 90 and range 1..730. |
+| `GET` | [`/api/evidence/verify.py`](../../api/src/nimstead/app.py#L3396) | No user-session dependency | Return current offline verifier source as text/x-python, without authentication. |
 | `GET` | [`/api/findings`](../../api/src/nimstead/app.py#L2130) | Session or read-only API token | Return an array of organisation findings matching the query filters. |
 | `GET` | [`/api/findings.csv`](../../api/src/nimstead/app.py#L2190) | Session or read-only API token | Stream all matching findings as CSV, escaping spreadsheet formula prefixes. |
 | `POST` | [`/api/findings/accept`](../../api/src/nimstead/app.py#L2367) | Admin browser session | Accept currently open findings for body.vuln_id in the admin's organisation. |
@@ -91,7 +91,7 @@ The export defines success payloads and selected shared errors. Inspect the link
 | `GET` | [`/api/settings/tickets/preview`](../../api/src/nimstead/app.py#L3226) | Admin browser session | What a sync would do now, with no call to the tracker: the tickets it would open (project, title, priority), |
 | `POST` | [`/api/settings/tickets/sync`](../../api/src/nimstead/app.py#L3237) | Admin browser session | Start a sync now, after the response (it can take minutes on a slow tracker); the result appears as last_sync. |
 | `POST` | [`/api/settings/tickets/test`](../../api/src/nimstead/app.py#L3209) | Admin browser session | Sign in to the saved tracker and look up every project tickets can go to; return {ok, message} in words. Writes |
-| `GET` | [`/api/summary`](../../api/src/nimstead/app.py#L3524) | Session or read-only API token | Return asset/priority counts, up to ten actions and twenty attention jobs. |
+| `GET` | [`/api/summary`](../../api/src/nimstead/app.py#L3526) | Session or read-only API token | Return asset/priority counts, up to ten actions and twenty attention jobs. |
 | `POST` | [`/api/targets`](../../api/src/nimstead/app.py#L1897) | Admin browser session | Create an external target for a public DNS hostname and return its asset record. |
 | `POST` | [`/api/targets/{target_id}/scan`](../../api/src/nimstead/app.py#L1961) | Admin browser session | Recheck ownership, scan the external target, and return its findings result. |
 | `POST` | [`/api/targets/{target_id}/verify`](../../api/src/nimstead/app.py#L1926) | Admin browser session | Verify DNS and address ownership for an external target and return its asset record. |

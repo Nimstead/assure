@@ -3379,14 +3379,16 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
     @app.get("/api/evidence/public-key")
     def evidence_public_key():
         """Return pem, slh_pem (when packs are co-signed with SLH-DSA), fingerprint_sha256 (of both keys then),
-        verifier_sha256, and quantum_safe with quantum_safe_reason (why not, or None), without authentication.
+        fingerprint_ed25519_sha256 (the Ed25519 key's alone, which nimstead-evidence/1 packs from before 0.17.0 verify
+        against), verifier_sha256, and quantum_safe with quantum_safe_reason (why not, or None), without authentication.
 
         signing_key can create a local key or call the configured backend. Hashes
         identify returned public key/verifier bytes. This response is not its own
         independent trust channel. File/key/backend/encoding errors propagate."""
         pem, slh = evidence.public_pem(evidence.signing_key()), evidence.slh_public_pem()
         return {"pem": pem.decode(), **({"slh_pem": slh.decode()} if slh else {}),
-                "fingerprint_sha256": verify_pack.fingerprint(pem, slh), "verifier_sha256": evidence.verifier_sha256(),
+                "fingerprint_sha256": verify_pack.fingerprint(pem, slh), "fingerprint_ed25519_sha256": verify_pack.fingerprint(pem),
+                "verifier_sha256": evidence.verifier_sha256(),
                 # only Vault mode can lack the key: without Vault the server makes its own
                 "quantum_safe": slh is not None, "quantum_safe_reason": None if slh else
                 "this Vault has no SLH-DSA key (transit key nimstead-evidence-slh, type slh-dsa, Vault Enterprise)"}

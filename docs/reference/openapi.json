@@ -1753,6 +1753,9 @@
       "EvidencePublicKey": {
         "additionalProperties": false,
         "properties": {
+          "fingerprint_ed25519_sha256": {
+            "type": "string"
+          },
           "fingerprint_sha256": {
             "type": "string"
           },
@@ -1766,6 +1769,7 @@
         "required": [
           "pem",
           "fingerprint_sha256",
+          "fingerprint_ed25519_sha256",
           "verifier_sha256"
         ],
         "type": "object"
@@ -9676,7 +9680,7 @@
     },
     "/api/evidence/public-key": {
       "get": {
-        "description": "Return pem, slh_pem (when packs are co-signed with SLH-DSA), fingerprint_sha256 (of both keys then),\nverifier_sha256, and quantum_safe with quantum_safe_reason (why not, or None), without authentication.\n\nsigning_key can create a local key or call the configured backend. Hashes\nidentify returned public key/verifier bytes. This response is not its own\nindependent trust channel. File/key/backend/encoding errors propagate.",
+        "description": "Return pem, slh_pem (when packs are co-signed with SLH-DSA), fingerprint_sha256 (of both keys then),\nfingerprint_ed25519_sha256 (the Ed25519 key's alone, which nimstead-evidence/1 packs from before 0.17.0 verify\nagainst), verifier_sha256, and quantum_safe with quantum_safe_reason (why not, or None), without authentication.\n\nsigning_key can create a local key or call the configured backend. Hashes\nidentify returned public key/verifier bytes. This response is not its own\nindependent trust channel. File/key/backend/encoding errors propagate.",
         "operationId": "evidence_public_key_api_evidence_public_key_get",
         "responses": {
           "200": {

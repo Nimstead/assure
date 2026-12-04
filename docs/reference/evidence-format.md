@@ -6,7 +6,7 @@ Evidence APIs return either JSON lookup/report data or a signed ZIP. These field
 
 | Endpoint | Result |
 | --- | --- |
-| `GET /api/evidence/public-key` | Public JSON with `pem`, `slh_pem` (when packs are co-signed with SLH-DSA), `fingerprint_sha256` (of both keys then), and `verifier_sha256` strings, `quantum_safe` (true when packs are co-signed), and `quantum_safe_reason` (why not, or null). No session required |
+| `GET /api/evidence/public-key` | Public JSON with `pem`, `slh_pem` (when packs are co-signed with SLH-DSA), `fingerprint_sha256` (of both keys then), `fingerprint_ed25519_sha256` (the Ed25519 key's alone, for `nimstead-evidence/1` packs), and `verifier_sha256` strings, `quantum_safe` (true when packs are co-signed), and `quantum_safe_reason` (why not, or null). No session required |
 | `GET /api/evidence/verify.py` | Python verifier source, media type `text/x-python` |
 | `GET /api/evidence/ledger` | JSON with `problems` (string array), `entries` (ledger-record array), and `total` (matching count before the limit) |
 | `GET /api/evidence/report` | Report JSON; `ledger.entries` is an integer count in both summary modes |

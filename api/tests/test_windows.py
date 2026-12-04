@@ -311,6 +311,32 @@ def test_esu_is_only_asked_where_it_applies():
     assert agent.esu_active("Windows Server 2012 R2", lambda c: (1, "error")) is None
 
 
+def fake_ps(edition, licences="1"):
+    calls = []
+
+    def run(cmd):
+        calls.append(cmd[-1])
+        return 0, (edition if "EditionID" in cmd[-1] else licences) + "\r\n"
+    return run, calls
+
+
+@pytest.mark.parametrize("product", ["Windows Server 2016", "Windows Server 2016 (Server Core installation)"])
+def test_server_2016_is_asked_about_esu_only_once_its_support_has_ended(product):
+    run, calls = fake_ps("ServerStandard")
+    assert agent.esu_active(product, run, today="2027-01-12") is None and not calls  # still supported: no licence needed
+    assert agent.esu_active(product, run, today="2027-01-13") is True
+    assert agent.esu_active(product, fake_ps("ServerStandard", "0")[0], today="2027-01-13") is False
+
+
+@pytest.mark.parametrize("edition,want", [("EnterpriseS", False), ("EnterpriseSN", False), ("Enterprise", None),
+                                          ("IoTEnterpriseS", None), ("", None)])
+def test_windows_10_21h2_is_asked_about_esu_only_on_ltsc_2021_after_it_ends(edition, want):
+    product = "Windows 10 Version 21H2 for x64-based Systems"
+    run, calls = fake_ps(edition, "0")
+    assert agent.esu_active(product, run, today="2027-01-12") is None and not calls
+    assert agent.esu_active(product, run, today="2027-01-13") is want
+
+
 def test_server_2012_r2_gets_its_end_of_support_finding(env):
     c = user(env)
     token = c.post("/api/enroll-tokens").json()["token"]

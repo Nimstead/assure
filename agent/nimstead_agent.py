@@ -3789,22 +3789,34 @@ def windows_drivers(run=None):
                   "complete": d.get("unreadable") == 0 and d.get("stopped") is False}
 
 
-ESU_PRODUCTS = re.compile(r"^Windows (10 Version 22H2|Server 2012)")
+# (product prefix, first UTC day ESU applies, editions or None for any): Microsoft Lifecycle, reviewed 2026-12-04.
+# 21H2 is also plain Enterprise (ended 2024, no ESU) and IoT LTSC (supported to 2032), so only LTSC 2021 editions count
+ESU_PRODUCTS = [(re.compile(r"^Windows (10 Version 22H2|Server 2012)"), "", None),
+                (re.compile(r"^Windows Server 2016"), "2027-01-13", None),
+                (re.compile(r"^Windows 10 Version 21H2"), "2027-01-13", {"EnterpriseS", "EnterpriseSN"})]
 PS_ESU = ("@(Get-CimInstance SoftwareLicensingProduct -Filter \"LicenseStatus=1 and PartialProductKey is not null\" | "
           "Where-Object { $_.Name -match 'ESU' }).Count")
+PS_EDITION = "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion').EditionID"
 
 
-def esu_active(product, run=None):
+def esu_active(product, run=None, today=None):
     """Return an ESU licence-name observation as True, False or None.
 
-    product must match the configured Windows 10 22H2/Server 2012 prefix. Otherwise
-    return None without execution. run defaults to sh. Successful digit output
-    means whether an active licensing product with ESU in its name was found.
-    Failed/unparseable output returns None. Runner errors propagate. This does not
-    establish that a specific security update is available or installed."""
-    if not product or not ESU_PRODUCTS.match(product):
+    Only a product (and edition) in ESU_PRODUCTS whose support has ended by today (ISO date,
+    default the UTC date) is asked; otherwise return None, so a supported machine is never told
+    it lacks a licence. run defaults to sh. Successful digit output means whether an active
+    licensing product with ESU in its name was found. Failed/unparseable output returns None.
+    Runner errors propagate. This does not establish that a specific security update is
+    available or installed."""
+    rule = next((r for r in ESU_PRODUCTS if r[0].match(product or "")), None)
+    if not rule or (today or time.strftime("%Y-%m-%d", time.gmtime())) < rule[1]:
         return None
-    rc, out = ps(run or sh, PS_ESU)
+    run = run or sh
+    if rule[2]:
+        rc, edition = ps(run, PS_EDITION)
+        if rc != 0 or edition.strip() not in rule[2]:
+            return None
+    rc, out = ps(run, PS_ESU)
     return int(out.strip()) > 0 if rc == 0 and out.strip().isdigit() else None
 
 
@@ -5379,7 +5391,7 @@ if ($b.Count -and ($b | Where-Object { $_.BatteryStatus -ne 2 -and $_.EstimatedC
 PS_FREE_GB = "[math]::Floor((Get-PSDrive $env:SystemDrive.TrimEnd(':')).Free / 1GB)"
 WIN_MIN_FREE_GB = 10
 # Why Windows Update offered nothing for a KB (plan T14): its source and deferrals; ESU only where it applies (esu_active),
-# never on Server 2016-2022 or LTSC: a real Server 2022 VM was told it needed a licence
+# never on a Server or LTSC still in support: a real Server 2022 VM was told it needed a licence
 PS_WHY_NOT_OFFERED = r"""
 $wu = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
 $p = Get-ItemProperty $wu -ErrorAction SilentlyContinue; $au = Get-ItemProperty "$wu\AU" -ErrorAction SilentlyContinue

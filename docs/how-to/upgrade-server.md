@@ -48,6 +48,8 @@ The updater refuses further updates while that file records `rollback_failed`. T
 
 After a successful rollback, the updater remembers the rolled-back release and skips it automatically. Later refusals preserve that record. Once the problem is corrected, use `deploy/update.sh --to vX.Y.Z` to request that release explicitly.
 
+The automatic rollback happens before the feed service starts writing checkpoints, so it is safe. Going back by hand from 0.17.0 or later to 0.16 or earlier, after it has run, has a deadline. That includes restoring an older version. Return to 0.17.0 or later before 00:00 UTC. A whole UTC day of checkpoints without an SLH-DSA signature stops evidence packs for good. See [Going back to an older server](../explanation/post-quantum.md#going-back-to-an-older-server).
+
 ## Enable nightly updates
 
 After you verify a manual update, install the timer if you want automatic updates between 03:00 and 04:00:

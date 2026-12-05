@@ -4,6 +4,12 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+### Documentation
+- **Going back from 0.17.0 has a deadline.** If you go back to 0.16 or earlier by hand after 0.17.0 has run, return before 00:00 UTC. A whole UTC day of checkpoints without an SLH-DSA signature stops evidence packs for good, because it can't be told apart from removed signatures. The updater's own automatic rollback isn't affected. See the upgrade guide and the post-quantum explanation.
+
+### Changed
+- CI runs the API tests as three parallel shards in each database job. One process took 20 of its 30 minutes.
+
 ## [0.17.0] - 2026-12-04 (preview)
 
 Agent 0.13.0. One database migration: the agent link's key exchange, on each machine.

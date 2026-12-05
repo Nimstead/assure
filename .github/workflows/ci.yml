@@ -10,7 +10,7 @@ permissions:
 jobs:
   api:
     runs-on: ubuntu-latest
-    timeout-minutes: 30  # PostgreSQL took 18.4 min at 0.17.0, and pure-Python SLH-DSA signing takes ~3 s per pack
+    timeout-minutes: 30  # PostgreSQL took 20 min in one process at 0.17.0 (pure-Python SLH-DSA signing, ~3 s per pack)
     strategy:
       matrix:
         db: [sqlite, postgres]
@@ -40,7 +40,18 @@ jobs:
       # the API reference docs.nimstead.systems publishes is generated from the code: fail if it's stale
       - run: uv run python ../scripts/export_api_docs.py --check
         if: matrix.db == 'sqlite'
-      - run: uv run pytest -q --durations=10 -o faulthandler_timeout=120  # a hung test dumps every thread's stack
+      # three shards side by side on the runner's 4 vCPUs (tests/conftest.py shard): one process took 20 min at 0.17.0,
+      # mostly pure-Python SLH-DSA signing. Each test has its own tmp folder and database. A hung test dumps every thread.
+      - name: pytest, 3 shards in parallel
+        run: |
+          pids=()
+          for k in 1 2 3; do
+            NIMSTEAD_TEST_SHARD=$k/3 uv run pytest -q --durations=5 -o faulthandler_timeout=120 > shard$k.log 2>&1 & pids+=($!)
+          done
+          fail=0
+          for p in "${pids[@]}"; do wait $p || fail=1; done
+          for k in 1 2 3; do echo "::group::shard $k/3"; cat shard$k.log; echo "::endgroup::"; tail -n 1 shard$k.log; done
+          exit $fail
 
   audit:
     # known vulnerabilities in what Nimstead ships: the locked Python dependencies and the web build's npm packages

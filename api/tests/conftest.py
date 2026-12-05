@@ -93,3 +93,21 @@ def _agent_never_touches_this_host(monkeypatch, request, tmp_path):
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "real_lockdown: run the real secure_windows_dir (with a fake command runner)")
+
+
+def shard(items, spec):
+    """Every n-th test from the k-th, for spec "k/n" (empty: all). Round robin spreads slow neighbours (SLH-DSA
+    signing, ~3 s each) across shards."""
+    if not spec:
+        return list(items), []
+    k, n = map(int, spec.split("/"))
+    if not 1 <= k <= n:
+        raise ValueError(f"NIMSTEAD_TEST_SHARD={spec}: want k/n with 1 <= k <= n")
+    return [it for i, it in enumerate(items) if i % n == k - 1], [it for i, it in enumerate(items) if i % n != k - 1]
+
+
+def pytest_collection_modifyitems(config, items):
+    keep, drop = shard(items, os.environ.get("NIMSTEAD_TEST_SHARD", ""))  # CI runs the suite as parallel jobs
+    if drop:
+        config.hook.pytest_deselected(items=drop)
+        items[:] = keep

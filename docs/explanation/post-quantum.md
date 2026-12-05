@@ -33,6 +33,10 @@ vault write transit/keys/nimstead-evidence-slh type=slh-dsa parameter_set=slh-ds
 
 Set `NIMSTEAD_VAULT_SLH_KEY` for another name. Assure checks each Vault signature locally before using it. Without that key, packs stay Ed25519-only, and the Evidence page and the pack say why. There's no local fallback.
 
+## Going back to an older server
+
+Once a day has a co-signed checkpoint, every later UTC day that has checkpoints must have a co-signed one too. A day without one looks the same as a day whose SLH-DSA signatures were removed, so the server refuses to sign evidence packs until that day is out of the chain, which is never. Checkpoints live outside the database (or in object-locked S3), so a rollback of the database doesn't remove them. If you go back to 0.16 or earlier after 0.17.0 has run, return to 0.17.0 or later before 00:00 UTC.
+
 ## Not yet quantum-safe
 
 - **Agent keys sent over a classical link.** If a machine's link isn't quantum-safe, someone who records its traffic could later learn its agent key. That key stays valid until the machine is enrolled again. Turn on hybrid key exchange in the proxy, and re-enrol a machine whose link wasn't quantum-safe if you need to rule this out.

@@ -13,6 +13,13 @@ LOADERS = {"ed25519": (lambda: evidence.signing_key(), "KEY_FILE", evidence),
 posix = pytest.mark.skipif(os.name == "nt", reason="POSIX owners and modes")
 
 
+@pytest.fixture(autouse=True)
+def _keys_in_tmp(tmp_path, monkeypatch):
+    """Each test makes its own keys, never in the working directory."""
+    for _, attr, mod in LOADERS.values():
+        monkeypatch.setattr(mod, attr, tmp_path / attr.lower())
+
+
 def path_of(name):
     _, attr, mod = LOADERS[name]
     return getattr(mod, attr)

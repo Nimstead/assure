@@ -50,10 +50,11 @@ def read_key_file(path) -> bytes:
         if os.path.islink(path):  # replaced by a link since the check above
             raise KeyError_(f"{path} is a link; put the key file itself there") from e
         raise
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode):  # before fdopen, which refuses a folder Linux opened read-only
+        os.close(fd)
+        raise KeyError_(f"{path} is not a regular file")
     with os.fdopen(fd, "rb") as f:
-        st = os.fstat(f.fileno())
-        if not stat.S_ISREG(st.st_mode):
-            raise KeyError_(f"{path} is not a regular file")
         if hasattr(os, "geteuid") and st.st_uid != os.geteuid():
             raise KeyError_(f"{path} belongs to uid {st.st_uid}, not this server's {os.geteuid()}; chown it")
         if os.name != "nt" and st.st_mode & 0o077:

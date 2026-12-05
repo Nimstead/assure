@@ -4,6 +4,19 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-05 (preview)
+
+Agent 0.13.1. No database migration.
+
+### Highlights
+- **Key files are checked before use.** The server refuses an evidence signing key or its at-rest encryption key when the file is a link, belongs to another user, or others can read or write it. The error says which `chown` or `chmod 600` fixes it.
+- **Remotely scanned machines show a real link.** A machine scanned by another machine's agent shows that agent's link to the server, which carries its key, instead of "can't tell" (agent 0.13.1).
+- **Caddy and nginx are proven quantum-safe** in front of a real server with the settings in [Configure HTTPS](docs/how-to/configure-https.md#quantum-safe-key-exchange). nginx built with OpenSSL 3.5 needs no setting at all.
+
+### Upgrade notes
+- **Check your key files' modes before upgrading** if you copied `/data` by hand. Each must be the server's own, mode 0600. The restore guide's command now sets this (`chmod -R go-rwx /data`).
+- **Going back to 0.16 or earlier by hand has a deadline:** return to 0.17.0 or later before 00:00 UTC, or evidence packs stop for good. The updater's automatic rollback isn't affected. See [Upgrade the server](docs/how-to/upgrade-server.md).
+
 ### Documentation
 - **Going back from 0.17.0 has a deadline.** If you go back to 0.16 or earlier by hand after 0.17.0 has run, return before 00:00 UTC. A whole UTC day of checkpoints without an SLH-DSA signature stops evidence packs for good, because it can't be told apart from removed signatures. The updater's own automatic rollback isn't affected. See the upgrade guide and the post-quantum explanation.
 - Caddy and nginx in front of a real server are proven quantum-safe with the guide's settings (`sandbox/pq_proxies.py`). nginx built with OpenSSL 3.5 is quantum-safe by default, so the guide now says the `ssl_ecdh_curve` line matters only when a configuration sets one.
@@ -948,7 +961,8 @@ The first early-access release. Everything listed is proven by tests and, for an
 
 Licensed under FSL-1.1-ALv2: this release becomes available under Apache 2.0 on 2028-10-27.
 
-[Unreleased]: https://github.com/Nimstead/assure/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/Nimstead/assure/compare/v0.17.1...HEAD
+[0.17.1]: https://github.com/Nimstead/assure/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/Nimstead/assure/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/Nimstead/assure/compare/v0.15.2...v0.16.0
 [0.15.2]: https://github.com/Nimstead/assure/compare/v0.15.1...v0.15.2

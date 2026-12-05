@@ -124,7 +124,7 @@ def main() -> int:
             "&& for i in $(seq 60); do docker-compose exec -T db pg_isready -h 127.0.0.1 -U nimstead >/dev/null && exit 0; sleep 2; done; exit 1")
         wsl("cd /src && docker-compose exec -T db psql -q -U nimstead -d nimstead < ~/nimstead.sql >/dev/null")
         wsl("cd /src && docker-compose run --rm --no-deps -T --user root "
-            "-v \"$HOME/nimstead-data:/restore:ro\" --entrypoint sh app -c 'cp -R /restore/. /data/ && chown -R nimstead /data'")
+            "-v \"$HOME/nimstead-data:/restore:ro\" --entrypoint sh app -c 'cp -R /restore/. /data/ && chown -R nimstead /data && chmod -R go-rwx /data'")
         wsl("cd /src && docker-compose up -d >/dev/null 2>&1 && for i in $(seq 120); do curl -sf -o /dev/null http://localhost:8000/api/health && exit 0; sleep 2; done; exit 1")
         sign_in(email, password, "/root/jar3")
         n3 = len(api("GET", "/api/assets", jar="/root/jar3"))

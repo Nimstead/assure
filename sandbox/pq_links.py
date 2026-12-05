@@ -9,7 +9,7 @@ an inventory (with_link), from:
 - this machine's Python 3.14 (OpenSSL 3.5, no SSLSocket.group()): can't tell, with the reason;
 - WSL Ubuntu 24.04's Python 3.12 with OpenSSL 3.0.13, which has no ML-KEM: certainly classical.
 
-Caddy and nginx in front of a real server are not part of this run (neither is installed here); docs/how-to/
+Caddy and nginx in front of a real server: sandbox/pq_proxies.py (last_run_pq_proxies.json). docs/how-to/
 configure-https.md gives their settings and the openssl check.
 
 Run from api/:  uv run python ../sandbox/pq_links.py PY315_EMBED_DIR    Writes sandbox/last_run_pq_links.json.

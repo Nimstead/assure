@@ -1,0 +1,47 @@
+{
+ "versions": {
+  "caddy": "v2.11.9",
+  "nginx": [
+   "nginx version: nginx/1.31.10",
+   "built by cl 19.44.35211 for x86",
+   "built with OpenSSL 3.5.9 29 Sep 2026"
+  ],
+  "openssl_cli": "OpenSSL 3.5.9 29 Sep 2026 (Library: OpenSSL 3.5.9 29 Sep 2026)"
+ },
+ "cases": [
+  {
+   "proxy": "Caddy, the guide's site block",
+   "s_client_group": "X25519MLKEM768",
+   "agent": "3.15.2",
+   "tls_group": "X25519MLKEM768",
+   "shown": "quantum-safe",
+   "health": 200
+  },
+  {
+   "proxy": "nginx, the guide's ssl_ecdh_curve",
+   "s_client_group": "X25519MLKEM768",
+   "agent": "3.15.2",
+   "tls_group": "X25519MLKEM768",
+   "shown": "quantum-safe",
+   "health": 200
+  },
+  {
+   "proxy": "nginx, no ssl_ecdh_curve (default)",
+   "s_client_group": "X25519MLKEM768",
+   "agent": "3.15.2",
+   "tls_group": "X25519MLKEM768",
+   "shown": "quantum-safe",
+   "health": 200
+  },
+  {
+   "proxy": "nginx, X25519 only (classical)",
+   "s_client_group": null,
+   "agent": "3.15.2",
+   "tls_group": "x25519",
+   "shown": "not quantum-safe",
+   "health": 200
+  }
+ ],
+ "ok": true,
+ "when": "2026-12-05 22:54:13"
+}

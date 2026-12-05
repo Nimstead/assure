@@ -233,8 +233,8 @@ def checkpoint(s: Session, org_id: str) -> dict | None:
     body = {"org_id": org_id, "seq": head.seq, "hash": head.hash, "ts": datetime.now(UTC).isoformat()}
     cp = {**body, "sig": base64.b64encode(signing_key().sign(canonical(body))).decode()}
     today = body["ts"][:10]
-    if not last or str(last.get("ts", ""))[:10] != today or "slh_sig" not in last and not any(
-            "slh_sig" in c and str(c.get("ts", ""))[:10] == today for c in load_checkpoints(org_id)):
+    if not last or str(last.get("ts", ""))[:10] != today or ("slh_sig" not in last and not any(
+            "slh_sig" in c and str(c.get("ts", ""))[:10] == today for c in load_checkpoints(org_id))):
         # today has no co-signed checkpoint yet (an older server may have written today's first)
         if slh := slh_signer():
             cp["slh_sig"] = base64.b64encode(slh.sign(canonical(body))).decode()
@@ -266,12 +266,12 @@ def signing_key() -> Ed25519PrivateKey | keys.Vault:
     if keys.vault_enabled():
         return keys.vault()  # same .sign() / .public_key() interface
     if KEY_FILE.exists():
-        return serialization.load_pem_private_key(KEY_FILE.read_bytes(), None)
+        return serialization.load_pem_private_key(keys.read_key_file(KEY_FILE), None)
     key = Ed25519PrivateKey.generate()
     try:  # O_EXCL: never overwrite a key another process just created; 0600 from the first byte
         fd = os.open(KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
-        return serialization.load_pem_private_key(KEY_FILE.read_bytes(), None)
+        return serialization.load_pem_private_key(keys.read_key_file(KEY_FILE), None)
     with os.fdopen(fd, "wb") as f:
         f.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
     return key
@@ -301,7 +301,7 @@ def slh_key() -> bytes | None:
             pass  # another process's key won
         finally:
             tmp.unlink()
-    sk = base64.b64decode(SLH_KEY_FILE.read_text().strip(), validate=True)
+    sk = base64.b64decode(keys.read_key_file(SLH_KEY_FILE).decode().strip(), validate=True)
     if len(sk) != slhdsa.SLH_SK_BYTES:
         raise ValueError(f"{SLH_KEY_FILE} does not hold an SLH-DSA-SHA2-192s private key")
     return sk

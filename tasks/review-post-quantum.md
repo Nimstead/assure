@@ -64,3 +64,32 @@ Three reviewers ran in parallel: code quality, security and test coverage. None 
   - DECISIONS 177 understates that a whole day on an older server stops packs, not just reports;
   - sigGen uses one ACVP case per group;
   - two nits (brackets in `evidence.py`, `verify.py` flag errors).
+
+## Leftovers closed (2026-12-05, after 0.17.0)
+
+The owner asked for the remaining items. This is pre-release, so nothing below has to stay compatible with an install
+in use.
+
+- **Key files.** `keys.read_key_file` reads the two evidence signing keys and the at-rest encryption key. It refuses
+  a link, anything but a regular file, another user's file, and one that group or others can read or write. The error
+  names the `chown` or `chmod 600` fix. The restore guide adds `chmod -R go-rwx /data`. Tests: `test_key_files.py`. The
+  owner and mode cases are POSIX-only, so they run in Linux CI. Relative default paths stay: without Docker the
+  working directory is the data folder, like the database and checkpoints.
+- **Vault reads.** A pack request reads each transit key once (`keys.one_read_per_key`). The cache lasts one request,
+  not a timed window: a cache across requests would make the SLH-DSA self-check refuse every pack for a while after a
+  rotation. Test: `test_one_pack_reads_each_vault_key_once`.
+- **Remote-scanned hosts** report the scanning machine's link, which their agent key travels over, instead of "can't
+  tell". Test: `test_a_remote_scan_reports_the_scanning_machines_link`.
+- **ACVP:** every SHA2-192s pure and internal case (keyGen 10, sigGen 28, sigVer 28), not one sigGen case per group.
+- **`_CHECKPOINTS`** comment: about 11 MB per org a year.
+- **DECISIONS 177:** corrected in #109, with the rollback deadline in the docs.
+- **Nits:** brackets around the `and` clause in `checkpoint()`. `verify.py` exits 2 with "--flag needs a value"
+  before it reads any file.
+- **Caddy and nginx:** proven by `sandbox/pq_proxies.py` (`last_run_pq_proxies.json`). It ran Caddy 2.11.9 and
+  nginx 1.31.10 (OpenSSL 3.5.9) in front of a real server. The guide's settings pass the guide's `openssl s_client`
+  check with X25519MLKEM768, the 3.15 agent shows "quantum-safe", and `/api/health` answers through each proxy.
+  nginx with no `ssl_ecdh_curve` is quantum-safe too, so the guide now says the line matters only when a
+  configuration sets one. nginx offering X25519 alone fails the check, and the agent shows "not quantum-safe".
+- **CI OpenSSL gate:** fails in CI on a Debian 12 base (OpenSSL 3.0). Throwaway draft PR #110, closed unmerged.
+- **Still left:** a real Vault Enterprise `slh-dsa` key, which needs an Enterprise licence. Verification cost still
+  grows by about 2.4 ms per day of ledger, about 0.9 s a year, within the spec's budget.

@@ -33,9 +33,9 @@ Without Vault, keys are files on disk. That's fine for evaluation; for productio
 | `NIMSTEAD_VAULT_SIGNING_KEY` | `nimstead-evidence` | Ed25519 key that signs evidence packs and checkpoints. |
 | `NIMSTEAD_VAULT_SLH_KEY` | `nimstead-evidence-slh` | SLH-DSA-SHA2-192s key (Vault Enterprise) that co-signs packs and each day's first checkpoint. You create it; without it packs are Ed25519 only. See [quantum-safe signatures](explanation/post-quantum.md#vault). |
 | `NIMSTEAD_VAULT_SECRET_KEY` | `nimstead-secrets` | Key for encryption and HMAC. |
-| `NIMSTEAD_SIGNING_KEY_FILE` | `./nimstead-signing.pem` (`/data/…` in Docker) | On-disk signing key, created on first use. |
+| `NIMSTEAD_SIGNING_KEY_FILE` | `./nimstead-signing.pem` (`/data/…` in Docker) | On-disk signing key, created on first use (mode 0600). Like the other two key files, it must be the server's own regular file, not a link, and not open to group or others; the error names the `chown` or `chmod 600` that fixes it. |
 | `NIMSTEAD_SLH_KEY_FILE` | `./nimstead-signing-slh.key` (`/data/…` in Docker) | On-disk SLH-DSA key that co-signs packs and checkpoints, created on first use (mode 0600). Back it up with the signing key. |
-| `NIMSTEAD_SECRET_KEY_FILE` | `./nimstead-secret.key` (`/data/…` in Docker) | On-disk secret key, created on first use. |
+| `NIMSTEAD_SECRET_KEY_FILE` | `./nimstead-secret.key` (`/data/…` in Docker) | On-disk secret key, created on first use (mode 0600). |
 | `NIMSTEAD_CHECKPOINT_DIR` | `./checkpoints` (`/data/…` in Docker) | Where signed ledger checkpoints go without S3. |
 | `NIMSTEAD_CHECKPOINT_S3` | none | `s3://bucket/prefix` for write-once checkpoints. Create the bucket with object lock. |
 | `NIMSTEAD_S3_ENDPOINT` | AWS | Endpoint for S3-compatible storage. |

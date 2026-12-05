@@ -297,7 +297,12 @@ def verify(pack_bytes: bytes, sig_b64: str, pubkey_pem: bytes, expect_fingerprin
 
 if __name__ == "__main__":
     def opt(name):
-        return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else None
+        if name not in sys.argv:
+            return None
+        if sys.argv.index(name) + 1 >= len(sys.argv):
+            print(f"{name} needs a value", file=sys.stderr)
+            sys.exit(2)  # a usage error, as argparse exits
+        return sys.argv[sys.argv.index(name) + 1]
 
     def read(path, mode="rb"):
         if path is None:
@@ -306,9 +311,10 @@ if __name__ == "__main__":
             return f.read()
 
     pack_path, sig_path, key_path = sys.argv[1:4]
+    slh_sig_path, slh_key_path, expect = opt("--slh-sig"), opt("--slh-key"), opt("--expect-fingerprint")  # usage first
     pack_bytes, key = read(pack_path), read(key_path)
-    sig, slh_sig = read(sig_path, "r").strip(), read(opt("--slh-sig"), "r")
-    issues = verify(pack_bytes, sig, key, opt("--expect-fingerprint"), slh_sig, read(opt("--slh-key")))
+    sig, slh_sig = read(sig_path, "r").strip(), read(slh_sig_path, "r")
+    issues = verify(pack_bytes, sig, key, expect, slh_sig, read(slh_key_path))
     for i in issues:
         print("FAIL:", i)
     if not issues:

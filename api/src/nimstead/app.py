@@ -40,6 +40,7 @@ from nimstead import (
     engine,
     evidence,
     external,
+    keys,
     lifecycle,
     mfa,
     neighbours,
@@ -3429,13 +3430,14 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         trust anchor. Database/file/key/backend errors can propagate."""
         if over_limit(s, "evidence-pack:" + user.id, EVIDENCE_PACKS_PER_HOUR, 3600):  # per person: one member can't use up an auditor's
             raise HTTPException(429, f"At most {EVIDENCE_PACKS_PER_HOUR} evidence packs an hour; try again later")
-        if problems := evidence.verify_chain(s, user.org_id, full=False):
-            raise HTTPException(409, f"Ledger integrity check failed; refusing to sign: {problems[:3]}")
-        evidence.checkpoint(s, user.org_id)
-        pack = evidence.build_pack(s, user.org_id, *evidence.default_period(days))
-        if problems := evidence.entry_problems(user.org_id, pack["ledger"]["entries"]):
-            raise HTTPException(409, f"Ledger integrity check failed; refusing to sign: {problems[:3]}")
-        data = evidence.pack_zip(pack)
+        with keys.one_read_per_key():  # with Vault, each key's versions are read once for this pack, not seven times
+            if problems := evidence.verify_chain(s, user.org_id, full=False):
+                raise HTTPException(409, f"Ledger integrity check failed; refusing to sign: {problems[:3]}")
+            evidence.checkpoint(s, user.org_id)
+            pack = evidence.build_pack(s, user.org_id, *evidence.default_period(days))
+            if problems := evidence.entry_problems(user.org_id, pack["ledger"]["entries"]):
+                raise HTTPException(409, f"Ledger integrity check failed; refusing to sign: {problems[:3]}")
+            data = evidence.pack_zip(pack)
         name = f"nimstead-evidence-{datetime.now():%Y%m%d}.zip"
         return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 

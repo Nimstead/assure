@@ -6,9 +6,15 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ### Documentation
 - **Going back from 0.17.0 has a deadline.** If you go back to 0.16 or earlier by hand after 0.17.0 has run, return before 00:00 UTC. A whole UTC day of checkpoints without an SLH-DSA signature stops evidence packs for good, because it can't be told apart from removed signatures. The updater's own automatic rollback isn't affected. See the upgrade guide and the post-quantum explanation.
+- Caddy and nginx in front of a real server are proven quantum-safe with the guide's settings (`sandbox/pq_proxies.py`). nginx built with OpenSSL 3.5 is quantum-safe by default, so the guide now says the `ssl_ecdh_curve` line matters only when a configuration sets one.
 
 ### Changed
 - CI runs the API tests as three parallel shards in each database job. One process took 20 of its 30 minutes.
+- The server refuses a key file that is a link, belongs to another user, or that group or others can read or write. This covers the two evidence signing keys and the at-rest encryption key. The error names the `chown` or `chmod 600` fix, and the restore guide's command now sets the modes.
+- A remotely scanned host shows the scanning machine's link, which its agent key travels over, instead of "can't tell". This needs agent 0.13.1, the next agent release.
+- With Vault, an evidence pack reads each transit key once instead of about seven times.
+- `verify.py` says which flag is missing its value, and exits 2.
+- The SLH-DSA tests run every NIST ACVP case for SHA2-192s (pure and internal), not one signing case per group.
 
 ## [0.17.0] - 2026-12-04 (preview)
 

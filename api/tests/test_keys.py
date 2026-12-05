@@ -164,6 +164,21 @@ def test_vault_slh_dsa_key_co_signs_packs_and_checkpoints(env, transit, encoding
     assert ("POST", "sign/nimstead-evidence-slh") in transit.calls and not evidence.SLH_KEY_FILE.exists()
 
 
+def test_one_pack_reads_each_vault_key_once(env, transit):
+    from test_evidence import setup_flow
+    transit.slh = slhdsa.slh_keygen()[0]
+    c, _ = setup_flow(env)
+    c.get("/api/evidence/pack")  # today's checkpoints
+    transit.calls.clear()
+    assert c.get("/api/evidence/pack").status_code == 200
+    reads = [p for m, p in transit.calls if m == "GET" and p.startswith("keys/")]
+    assert sorted(reads) == ["keys/nimstead-evidence", "keys/nimstead-evidence-slh"]
+    # the next request reads them afresh, so a rotation shows at once
+    transit.calls.clear()
+    c.get("/api/evidence/public-key")
+    assert ("GET", "keys/nimstead-evidence-slh") in transit.calls
+
+
 def test_checkpoints_co_signed_before_an_slh_dsa_key_rotation_still_verify_offline(env, transit):
     from test_evidence import setup_flow, slh
     transit.slh = slhdsa.slh_keygen()[0]

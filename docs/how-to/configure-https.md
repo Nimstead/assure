@@ -29,7 +29,8 @@ decides which key exchange is used, so set it there.
 
 - **Caddy 2.10 or later** offers X25519MLKEM768 by default. Check the version with `caddy version`; there's nothing to
   configure.
-- **nginx** needs OpenSSL 3.5 or later (`nginx -V` names the one it was built with). Add this to the `server` block:
+- **nginx** built with OpenSSL 3.5 or later offers it by default (`nginx -V` names the OpenSSL it was built with).
+  If your configuration sets `ssl_ecdh_curve`, put X25519MLKEM768 first:
 
   ```
   ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;

@@ -142,7 +142,7 @@ def _fernet() -> Fernet:
                 f.write(Fernet.generate_key())
         except FileExistsError:
             pass
-    return Fernet(SECRET_KEY_FILE.read_bytes().strip())
+    return Fernet(keys.read_key_file(SECRET_KEY_FILE).strip())
 
 
 def seal(secret: str) -> str:
@@ -180,7 +180,7 @@ def domain_token(org_id: str, domain: str) -> str:
     if keys.vault_enabled():
         return hashlib.sha256(keys.vault().hmac(f"{org_id}:{domain}".encode()).encode()).hexdigest()[:32]
     _fernet()  # makes sure the server key exists
-    return hmac.new(SECRET_KEY_FILE.read_bytes().strip(), f"{org_id}:{domain}".encode(), hashlib.sha256).hexdigest()[:32]
+    return hmac.new(keys.read_key_file(SECRET_KEY_FILE).strip(), f"{org_id}:{domain}".encode(), hashlib.sha256).hexdigest()[:32]
 
 
 def txt_records(name: str) -> list[str]:

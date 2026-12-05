@@ -558,6 +558,12 @@ def cli(folder, *args):
                           cwd=folder, capture_output=True, text=True)
 
 
+@pytest.mark.parametrize("flag", ["--slh-sig", "--slh-key", "--expect-fingerprint"])
+def test_the_verifier_says_which_flag_lacks_a_value(tmp_path, flag):
+    run = cli(tmp_path, flag)
+    assert run.returncode == 2 and f"{flag} needs a value" in run.stderr and "Traceback" not in run.stderr
+
+
 def test_a_pack_is_signed_with_ed25519_and_slh_dsa_and_needs_both(env, tmp_path):
     """DECISIONS 174: a quantum computer that forges Ed25519 still can't forge the hash-based half."""
     from cryptography.hazmat.primitives import serialization

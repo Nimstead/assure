@@ -3148,6 +3148,7 @@ def scan_remote(server, hosts, token, insecure_http=False, keys_path=None, run=N
                 fd = os.open(keys_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
                 with os.fdopen(fd, "w") as f:
                     json.dump(keys, f)
+            inv = with_link(inv, server, insecure_http, send)  # its key travels over this machine's link: that one counts
             send(server, "/api/agent/inventory", inv, insecure_http, key=keys[name.lower()][server])
             print(f"{name}: reported {len(inv['packages'])} packages")
         except (AgentError, OSError, KeyError, subprocess.SubprocessError) as e:
@@ -6057,14 +6058,14 @@ class _GroupHTTPS(urllib.request.HTTPSHandler):
         return self.do_open(_GroupConnection, req, context=self._context)
 
 
-def with_link(inv, server, insecure_http):
+def with_link(inv, server, insecure_http, send=None):
     """Return inv with the link's key-exchange group (tls_group, tls_group_problem): the last HTTPS connection's, or a
-    health check's when this run hasn't reached the server yet. Plain HTTP has none."""
+    health check's (through send, default post) when this run hasn't reached the server yet. Plain HTTP has none."""
     if not server.startswith("https://"):
         return {**inv, "tls_group": None, "tls_group_problem": "plain HTTP: no TLS"}
     if not TLS_LINK:
         try:
-            post(server, "/api/health", None, insecure_http)
+            (send or post)(server, "/api/health", None, insecure_http)
         except AgentError:
             pass  # the inventory post says what's wrong
     return {**inv, "tls_group": TLS_LINK.get("tls_group"), "tls_group_problem": TLS_LINK.get("tls_group_problem", "couldn't reach the server")}

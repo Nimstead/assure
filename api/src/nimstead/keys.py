@@ -15,8 +15,11 @@ verify offline exactly as before.
 """
 
 import base64
+import contextvars
 import json
 import os
+import stat
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 
@@ -29,8 +32,33 @@ SLH_PARAMETER_SET = "slh-dsa-sha2-192s"  # Vault's name for FIPS 205 SLH-DSA-SHA
 
 
 class KeyError_(Exception):
-    """A Vault request failed; no local-key fallback is attempted."""
+    """A Vault request failed, or a local key file is not safe to use; no fallback is attempted."""
     pass
+
+
+def read_key_file(path) -> bytes:
+    """Return a local private key file's bytes. Refuse (KeyError_) a link, anything but a regular file, a file another
+    user owns, and one that group or others can read or write: the server makes its keys 0600 and its own, so anything
+    else was changed by someone, or copied without its mode. Owners and modes are checked on POSIX only."""
+    if os.path.islink(path):  # also on Windows, which has no O_NOFOLLOW
+        raise KeyError_(f"{path} is a link; put the key file itself there")
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+    except OSError as e:
+        if os.path.isdir(path):
+            raise KeyError_(f"{path} is not a regular file") from e
+        if os.path.islink(path):  # replaced by a link since the check above
+            raise KeyError_(f"{path} is a link; put the key file itself there") from e
+        raise
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            raise KeyError_(f"{path} is not a regular file")
+        if hasattr(os, "geteuid") and st.st_uid != os.geteuid():
+            raise KeyError_(f"{path} belongs to uid {st.st_uid}, not this server's {os.geteuid()}; chown it")
+        if os.name != "nt" and st.st_mode & 0o077:
+            raise KeyError_(f"{path} can be read or written by others (mode {stat.S_IMODE(st.st_mode):o}); chmod 600 it")
+        return f.read()
 
 
 def vault_enabled() -> bool:
@@ -58,6 +86,17 @@ class Vault:
             raise KeyError_(f"Vault {method} {path}: HTTP {r.status_code} {r.text[:200]}")
         return r.json().get("data", {}) if r.content else {}
 
+    def _key(self, name: str) -> tuple[int, dict]:
+        """GET a transit key: (HTTP status, its data). Read once per one_read_per_key block, else every time."""
+        memo = _READS.get()
+        if memo is not None and name in memo:
+            return memo[name]
+        r = self.http.get(f"{self.addr}/v1/{self.mount}/keys/{name}")
+        got = (r.status_code, r.json().get("data", {}) if r.status_code < 400 and r.content else {})
+        if memo is not None:
+            memo[name] = got
+        return got
+
     def ensure_keys(self) -> None:
         """Create the two transit keys if missing (needs create rights; production can pre-create them instead)."""
         for name, kind in ((self.signing, "ed25519"), (self.secret, "aes256-gcm96")):
@@ -77,7 +116,9 @@ class Vault:
         """Return the signing key's live versions, oldest first; older ones signed earlier checkpoints.
 
         Versions below Vault's min_decryption_version are retired, as Vault's own verify treats them: raise it after a leak."""
-        d = self._call("GET", f"keys/{self.signing}")
+        status, d = self._key(self.signing)
+        if status >= 400:  # never fall back silently to local keys
+            raise KeyError_(f"Vault GET keys/{self.signing}: HTTP {status}")
         floor = int(d.get("min_decryption_version") or 1)
         return [Ed25519PublicKey.from_public_bytes(base64.b64decode(d["keys"][v]["public_key"]))
                 for v in sorted(d["keys"], key=int) if int(v) >= floor]
@@ -92,12 +133,11 @@ class Vault:
         Never created here: transit slh-dsa is Enterprise-only and experimental, so the operator creates it
         (vault write transit/keys/nimstead-evidence-slh type=slh-dsa parameter_set=slh-dsa-sha2-192s). Other HTTP
         errors, and a key of another type or parameter set, raise KeyError_: no local key stands in (DECISIONS 23)."""
-        r = self.http.get(f"{self.addr}/v1/{self.mount}/keys/{self.slh_name}")
-        if r.status_code == 404:
+        status, d = self._key(self.slh_name)
+        if status == 404:
             return None
-        if r.status_code >= 400:
-            raise KeyError_(f"Vault key {self.slh_name}: HTTP {r.status_code}")
-        d = r.json().get("data", {})
+        if status >= 400:
+            raise KeyError_(f"Vault key {self.slh_name}: HTTP {status}")
         if d.get("type") != "slh-dsa" or d.get("parameter_set") != SLH_PARAMETER_SET:
             raise KeyError_(f"Vault key {self.slh_name} is {d.get('type')} {d.get('parameter_set')}, not slh-dsa {SLH_PARAMETER_SET}")
         return VaultSlh(self, d)
@@ -153,6 +193,20 @@ class VaultSlh:
         if not slhdsa.slh_verify(self.pks[-1], data, sig):
             raise KeyError_(f"Vault key {self.vault.slh_name} signed in a form offline verifiers reject (not pure SLH-DSA)")
         return sig
+
+
+_READS: contextvars.ContextVar[dict | None] = contextvars.ContextVar("nimstead_vault_reads", default=None)
+
+
+@contextmanager
+def one_read_per_key():
+    """Within this block each Vault transit key is read once (an evidence pack otherwise reads each several times).
+    A rotation during the block fails closed: VaultSlh.sign refuses a signature from a version it hasn't read."""
+    token = _READS.set({})
+    try:
+        yield
+    finally:
+        _READS.reset(token)
 
 
 @lru_cache(maxsize=1)
@@ -211,7 +265,8 @@ def s3_latest_checkpoint(org_id: str) -> dict | None:
         token = page["NextContinuationToken"]
 
 
-# shortcut: one entry per org per hour, kept for the process's life (a few MB per org a year); move to local files if that matters
+# shortcut: one entry per org per hour, kept for the process's life: about 11 MB per org a year (2.6 MB of hourly Ed25519
+# checkpoints, 8 MB of each day's 21.6 KB SLH-DSA signature); move to local files past a few hundred orgs
 _CHECKPOINTS: dict[str, dict] = {}  # "bucket/key" -> checkpoint: object lock means one never changes, so it's fetched once
 
 

@@ -298,6 +298,25 @@ def test_remote_scan_says_when_a_host_cant_be_reached():
         agent.collect_remote("srv1", lambda cmd, **k: (1, "WinRM cannot complete the operation"))
 
 
+def test_a_remote_scan_reports_the_scanning_machines_link(tmp_path, monkeypatch):
+    """The scanned host's agent key travels over this machine's link, so that is the link its page shows."""
+    sent = []
+
+    def post_fn(server, path, body, insecure, key=None):
+        sent.append((path, body))
+        return {"agent_key": "k1", "asset_id": "a1"} if path.endswith("enroll") else {}
+    monkeypatch.setattr(agent, "TLS_LINK", {"tls_group": "X25519MLKEM768", "tls_group_problem": None})
+    assert not agent.scan_remote("https://n", ["srv1"], "tok", keys_path=str(tmp_path / "k.json"), run=fake_remote([]), post_fn=post_fn)
+    inv = dict(sent)["/api/agent/inventory"]
+    assert (inv["tls_group"], inv["tls_group_problem"]) == ("X25519MLKEM768", None)
+    # nothing measured yet: the health check goes the same way as the rest of the scan, never around it
+    sent.clear()
+    monkeypatch.setattr(agent, "TLS_LINK", {})
+    agent.scan_remote("https://n", ["srv1"], None, keys_path=str(tmp_path / "k.json"), run=fake_remote([]), post_fn=post_fn)
+    assert [p for p, _ in sent] == ["/api/health", "/api/agent/inventory"]
+    assert dict(sent)["/api/agent/inventory"]["tls_group_problem"] == "couldn't reach the server"
+
+
 def test_scan_remote_enrols_once_keeps_going_past_a_failure_and_sends_no_credentials(tmp_path):
     calls, sent = [], []
 
@@ -307,6 +326,8 @@ def test_scan_remote_enrols_once_keeps_going_past_a_failure_and_sends_no_credent
         return fake_remote(calls)(cmd, **kw)
 
     def post_fn(server, path, body, insecure, key=None):
+        if path == "/api/health":  # the link check (test_a_remote_scan_reports_the_scanning_machines_link)
+            return {}
         sent.append((path, body, key))
         return {"agent_key": "k1", "asset_id": "a1"} if path.endswith("enroll") else {}
     keys = str(tmp_path / "keys.json")
@@ -323,7 +344,8 @@ def test_scan_remote_wont_report_a_host_under_another_name(tmp_path):
     sent = []
 
     def post_fn(server, path, body, insecure, key=None):
-        sent.append(path)
+        if path != "/api/health":  # the link check
+            sent.append(path)
         return {"agent_key": "k1", "asset_id": "a1"} if path.endswith("enroll") else {}
     keys = str(tmp_path / "keys.json")
     failed = agent.scan_remote("https://n", ["srv2", "srv1.corp.example", "10.0.0.5"], "tok", keys_path=keys, run=fake_remote([]), post_fn=post_fn)

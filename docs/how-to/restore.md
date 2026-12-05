@@ -13,7 +13,7 @@ docker compose exec -T db psql -U nimstead -d nimstead < ~/nimstead.sql
 ```
 
 ```bash
-docker compose run --rm --no-deps -T --user root -v "$HOME/nimstead-data:/restore:ro" --entrypoint sh app -c 'cp -R /restore/. /data/ && chown -R nimstead /data'
+docker compose run --rm --no-deps -T --user root -v "$HOME/nimstead-data:/restore:ro" --entrypoint sh app -c 'cp -R /restore/. /data/ && chown -R nimstead /data && chmod -R go-rwx /data'
 ```
 
 ```bash

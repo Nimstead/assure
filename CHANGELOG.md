@@ -4,7 +4,7 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
-## [0.17.1] - 2026-12-05 (preview)
+## [0.17.1] - 2026-12-06 (preview)
 
 Agent 0.13.1. No database migration.
 

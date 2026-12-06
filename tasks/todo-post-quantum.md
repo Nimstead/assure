@@ -255,8 +255,8 @@ Commands are in the spec's Commands section. "Suite" below means
 - Verify: web unit tests for the three states and the counts; e2e with axe at 1440 and 375, light and dark.
 - Files: `web/src/assets.tsx`, `web/src/settings.tsx` (or the Settings section file), their tests, `web/e2e/…`
 - Scope: M
-- **Done**, apart from the e2e axe run at 1440 and 375, light and dark, which wasn't run. The states are plain text,
-  so colour carries nothing.
+- **Done.** The states are plain text, so colour carries nothing. The e2e axe run at 1440 and 375, light and dark,
+  covers the machine drawer, Evidence and Settings, and since 2026-12-06 e2e checks the three lines are on screen.
 
 ### T11 Proxy docs, local proof, OpenSSL gate
 - Acceptance:

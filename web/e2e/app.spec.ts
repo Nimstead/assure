@@ -139,6 +139,8 @@ test("sign up, enrol a sandbox host, plan and approve a fix, see evidence", asyn
   await page.getByRole("link", { name: "sbx-1", exact: true }).click();
   await expect(page).toHaveURL(/\/assets\?machine=/);
   await expect(page.getByRole("dialog")).toContainText("sbx-1");
+  // the link's post-quantum state in words, whichever it is (axe checks this drawer below)
+  await expect(page.getByRole("dialog")).toContainText(/Quantum-safe link|Not quantum-safe|Can't tell: /);
 
   // Cancel a fix no machine has picked up: "Keep it" returns focus to the button; cancelling files it under Done
   await page.goto("/remediation");
@@ -157,6 +159,7 @@ test("sign up, enrol a sandbox host, plan and approve a fix, see evidence", asyn
   await expect(page.getByRole("heading", { name: "Control status" })).toBeVisible();
   await expect(page.getByText(/Give auditors these separately from the pack/)).toBeVisible();
   await expect(page.getByText("Verifier script SHA-256")).toBeVisible();
+  await expect(page.getByText(/^(Quantum-safe signing \(Ed25519 \+ SLH-DSA\)|Ed25519 only)/)).toBeVisible();
   // the period lives in the URL; with nothing fixed yet, timeliness controls say so instead of "Met"
   await page.goto("/evidence?period=30");
   await expect(page.getByLabel("Period")).toHaveValue("30");
@@ -167,6 +170,7 @@ test("sign up, enrol a sandbox host, plan and approve a fix, see evidence", asyn
   // Settings lists the tokens
   await page.goto("/settings");
   await expect(page.getByRole("heading", { name: "Enrolment tokens" })).toBeVisible();
+  await expect(page.getByText(/^Agents' links to this server: \d+ quantum-safe, \d+ not quantum-safe, \d+ can't tell\./)).toBeVisible();
 
   await page.context().storageState({ path: STATE });
 });

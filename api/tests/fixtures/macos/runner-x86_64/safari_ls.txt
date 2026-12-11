@@ -1,0 +1,5 @@
+lrwxr-xr-x@ 1 root  wheel  54 Nov  5 07:31 /Applications/Safari.app -> ../System/Cryptexes/App/System/Applications/Safari.app
+
+/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app:
+total 0
+drwxr-xr-x   3 root  wheel   96 Oct 22 13:06 .

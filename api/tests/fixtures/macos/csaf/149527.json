@@ -1,0 +1,1933 @@
+{
+  "$schema": "https://docs.oasis-open.org/csaf/csaf/v2.1/schema/csaf.json",
+  "document": {
+    "category": "csaf_security_advisory",
+    "csaf_version": "2.1",
+    "title": "About the security content of Safari 27.2",
+    "lang": "en-US",
+    "publisher": {
+      "name": "Apple Product Security",
+      "namespace": "https://security.apple.com",
+      "category": "vendor",
+      "contact_details": "https://www.apple.com/.well-known/security.txt",
+      "issuing_authority": "Apple Product Security"
+    },
+    "tracking": {
+      "id": "APPLE-SA-149527",
+      "status": "final",
+      "version": "2",
+      "initial_release_date": "2026-10-26T00:00:00Z",
+      "current_release_date": "2026-11-19T17:16:14Z",
+      "revision_history": [
+        {
+          "number": "1",
+          "date": "2026-10-26T00:00:00Z",
+          "summary": "Initial release"
+        },
+        {
+          "number": "2",
+          "date": "2026-11-19T17:16:14Z",
+          "summary": "Content updated"
+        }
+      ],
+      "generator": {
+        "engine": {
+          "name": "Apple Product Security",
+          "version": "0.1.0"
+        },
+        "date": "2026-11-19T17:16:14Z"
+      }
+    },
+    "distribution": {
+      "tlp": {
+        "label": "CLEAR",
+        "url": "https://www.first.org/tlp/"
+      }
+    },
+    "notes": [
+      {
+        "category": "summary",
+        "text": "This document describes the security content of Safari 27.2."
+      },
+      {
+        "category": "general",
+        "text": "For our customers' protection, Apple doesn't disclose, discuss, or confirm security issues until an investigation has occurred and patches or releases are available.",
+        "title": "About Apple security updates"
+      },
+      {
+        "category": "general",
+        "text": "Apple security documents reference vulnerabilities by CVE-ID when possible."
+      }
+    ],
+    "references": [
+      {
+        "category": "self",
+        "summary": "Apple Security Advisory",
+        "url": "https://support.apple.com/en-us/149527"
+      },
+      {
+        "category": "external",
+        "summary": "Apple security releases",
+        "url": "https://support.apple.com/en-us/100100"
+      }
+    ],
+    "aggregate_severity": {
+      "text": "Medium"
+    }
+  },
+  "product_tree": {
+    "branches": [
+      {
+        "category": "vendor",
+        "name": "Apple",
+        "branches": [
+          {
+            "category": "product_family",
+            "name": "Safari",
+            "branches": [
+              {
+                "category": "product_name",
+                "name": "Safari",
+                "branches": [
+                  {
+                    "category": "product_version",
+                    "name": "27.2",
+                    "product": {
+                      "name": "Safari 27.2",
+                      "product_id": "APPLE-safari-27_2"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "vulnerabilities": [
+    {
+      "cve": "CVE-2026-112621",
+      "title": "LinkPresentation",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing a maliciously crafted image may result in memory corruption",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "An out-of-bounds write issue was addressed with improved bounds checking.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Vinay Kumar Rasala",
+            "an anonymous researcher"
+          ],
+          "organization": "Xplo8E"
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112621"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-113904",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to an unexpected process crash",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A use-after-free issue was addressed with improved memory management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Chris Rohlf with Anthropic Research",
+            "Lily Cohl",
+            "Do Young Park",
+            "MYUNGYONG LEE",
+            "Luke Francis",
+            "Shubham Chaskar",
+            "Kwak Kiyong",
+            "Song Nuri"
+          ],
+          "organization": "@GenericCoding"
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-113904"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112599",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to an unexpected process crash",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A use-after-free issue was addressed with improved memory management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Avinash Kumar Thapa & Jay Kaushik Patel"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112599"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-86974",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to memory corruption",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A type confusion issue was addressed with improved checks.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Hossein Lotfi"
+          ],
+          "organization": "@hosselot"
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-86974"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-86986",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to an unexpected Safari crash",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A use-after-free issue was addressed with improved memory management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-86986"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112693",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to an unexpected Safari crash",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A use-after-free issue was addressed with improved memory management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Charles Kern",
+            "은태 장"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112693"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-86985",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to an unexpected process crash",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "This issue was addressed with improved input validation.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Pasquale Scola"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-86985"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112699",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may result in the disclosure of process memory",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "An out-of-bounds read was addressed with improved bounds checking.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112699"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112680",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may result in the disclosure of process memory",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "An out-of-bounds read was addressed with improved bounds checking.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Franz Bettag",
+            "Kwak Kiyong",
+            "Song Nuri"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112680"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112697",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to arbitrary code execution",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A use-after-free issue was addressed with improved memory management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "OpenAI Codex Security - Amy Burnett",
+            "은태 장"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112697"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112655",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to arbitrary code execution",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A use-after-free issue was addressed with improved memory management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Euntae Jang"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112655"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112651",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to arbitrary code execution",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A use-after-free issue was addressed with improved memory management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "은태 장",
+            "Euntae Jang"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112651"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112623",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to arbitrary code execution",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A use-after-free issue was addressed with improved memory management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "pwn2addr",
+            "Lily Cohl"
+          ],
+          "organization": "@GenericCoding"
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112623"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112686",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to an unexpected process termination",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A race condition was addressed with improved locking.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112686"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112684",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to an unexpected process crash",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "This issue was addressed through improved state management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Gia Bui"
+          ],
+          "organization": "@yabeow"
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112684"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112673",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to an unexpected process termination",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A type confusion issue was addressed with improved state handling.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Chris Bailey - Short Circuit",
+            "Myungyong Lee"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112673"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112669",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to an unexpected Safari crash",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A race condition was addressed with improved state handling.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "remanone"
+          ],
+          "organization": "@remanone_"
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112669"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112695",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to an unexpected process termination",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A use-after-free issue was addressed with improved memory management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Josef Korbel",
+            "Luke Francis"
+          ],
+          "organization": "Citadelo"
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112695"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112666",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to an unexpected process termination",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A use-after-free issue was addressed with improved memory management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Luke Francis"
+          ],
+          "organization": "@lukefr09"
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112666"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112654",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to an unexpected process termination",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A use-after-free issue was addressed with improved memory management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Charles Kern"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112654"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112653",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to an unexpected process termination",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A use-after-free issue was addressed with improved memory management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Malik M."
+          ],
+          "organization": "@m411k_"
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112653"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112615",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to an unexpected process termination",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A use-after-free issue was addressed with improved memory management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Chris Rohlf with Anthropic Research"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112615"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112659",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to arbitrary code execution",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A type confusion issue was addressed with improved memory handling.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "OpenAI Codex Security - Amy Burnett",
+            "Chris Rohlf with Anthropic Research"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112659"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112640",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to memory corruption",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A use-after-free issue was addressed with improved memory management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112640"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-113952",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "A website may be able to use a media format that should be restricted in Lockdown Mode",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A logic issue was addressed with improved checks.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Drinor Selmanaj"
+          ],
+          "organization": "Sentry"
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-113952"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-113949",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to memory corruption",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A type confusion issue was addressed with improved state management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-113949"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-113903",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to unexpected memory modification",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A use-after-free issue was addressed with improved memory management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Eddy Tsalolikhin",
+            "OpenAI Codex Security - Amy Burnett",
+            "Lily Cohl"
+          ],
+          "organization": "@GenericCoding"
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-113903"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112637",
+      "title": "WebKit Canvas",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to arbitrary code execution",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A use-after-free issue was addressed with improved memory management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "OpenAI Codex Security - Amy Burnett",
+            "Chris Rohlf with Anthropic Research",
+            "은태 장"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112637"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112626",
+      "title": "WebKit JavaScript Bindings",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to arbitrary code execution",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A use-after-free issue was addressed with improved memory management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Euntae Jang",
+            "Luke Francis",
+            "Shubham Chaskar",
+            "Josef Korbel"
+          ],
+          "organization": "@lukefr09"
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112626"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-113897",
+      "title": "WebKit Process Model",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "A remote attacker may be able to break out of Web Content sandbox",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "This issue was addressed by removing the vulnerable code.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Stan S",
+            "Luke Francis",
+            "Jackson Kuja"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-113897"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-112639",
+      "title": "WebKit Process Model",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to arbitrary code execution",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A use-after-free issue was addressed with improved memory management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Luke Francis"
+          ],
+          "organization": "@lukefr09"
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-112639"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-113901",
+      "title": "WebRTC",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to an unexpected process crash",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A use-after-free issue was addressed with improved memory management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Kwak Kiyong",
+            "Song Nuri"
+          ],
+          "organization": "@Pwnkai23"
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-113901"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-86973",
+      "title": "WebRTC",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to an unexpected process crash",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "An out-of-bounds read was addressed with improved bounds checking.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27_2"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27.2",
+          "url": "https://support.apple.com/en-us/149527",
+          "product_ids": [
+            "APPLE-safari-27_2"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Narendra Singh",
+            "an anonymous researcher"
+          ],
+          "organization": "@_3P1C"
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-86973"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149527"
+        }
+      ]
+    }
+  ]
+}

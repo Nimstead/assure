@@ -1,0 +1,562 @@
+{
+  "$schema": "https://docs.oasis-open.org/csaf/csaf/v2.1/schema/csaf.json",
+  "document": {
+    "category": "csaf_security_advisory",
+    "csaf_version": "2.1",
+    "title": "About the security content of Safari 27",
+    "lang": "en-US",
+    "publisher": {
+      "name": "Apple Product Security",
+      "namespace": "https://security.apple.com",
+      "category": "vendor",
+      "contact_details": "https://www.apple.com/.well-known/security.txt",
+      "issuing_authority": "Apple Product Security"
+    },
+    "tracking": {
+      "id": "APPLE-SA-149039",
+      "status": "final",
+      "version": "3",
+      "initial_release_date": "2026-09-14T00:00:00Z",
+      "current_release_date": "2026-10-14T15:34:35Z",
+      "revision_history": [
+        {
+          "number": "1",
+          "date": "2026-09-14T00:00:00Z",
+          "summary": "Initial release"
+        },
+        {
+          "number": "2",
+          "date": "2026-09-29T20:48:58Z",
+          "summary": "Content updated"
+        },
+        {
+          "number": "3",
+          "date": "2026-10-14T15:34:35Z",
+          "summary": "Content updated"
+        }
+      ],
+      "generator": {
+        "engine": {
+          "name": "Apple Product Security",
+          "version": "0.1.0"
+        },
+        "date": "2026-10-14T15:34:35Z"
+      }
+    },
+    "distribution": {
+      "tlp": {
+        "label": "CLEAR",
+        "url": "https://www.first.org/tlp/"
+      }
+    },
+    "notes": [
+      {
+        "category": "summary",
+        "text": "This document describes the security content of Safari 27."
+      },
+      {
+        "category": "general",
+        "text": "For our customers' protection, Apple doesn't disclose, discuss, or confirm security issues until an investigation has occurred and patches or releases are available.",
+        "title": "About Apple security updates"
+      },
+      {
+        "category": "general",
+        "text": "Apple security documents reference vulnerabilities by CVE-ID when possible."
+      }
+    ],
+    "references": [
+      {
+        "category": "self",
+        "summary": "Apple Security Advisory",
+        "url": "https://support.apple.com/en-us/149039"
+      },
+      {
+        "category": "external",
+        "summary": "Apple security releases",
+        "url": "https://support.apple.com/en-us/100100"
+      }
+    ],
+    "aggregate_severity": {
+      "text": "Medium"
+    }
+  },
+  "product_tree": {
+    "branches": [
+      {
+        "category": "vendor",
+        "name": "Apple",
+        "branches": [
+          {
+            "category": "product_family",
+            "name": "Safari",
+            "branches": [
+              {
+                "category": "product_name",
+                "name": "Safari",
+                "branches": [
+                  {
+                    "category": "product_version",
+                    "name": "27",
+                    "product": {
+                      "name": "Safari 27",
+                      "product_id": "APPLE-safari-27"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "vulnerabilities": [
+    {
+      "cve": "CVE-2026-84518",
+      "title": "Safari",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "A malicious website may be able to determine what apps a user has installed",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "This issue was addressed through improved state management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27",
+          "url": "https://support.apple.com/en-us/149039",
+          "product_ids": [
+            "APPLE-safari-27"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Bálint Magyar"
+          ],
+          "organization": "balintmagyar.com"
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-84518"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149039"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-86897",
+      "title": "Safe Browsing",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "An app may be able to access sensitive user data",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "This issue was addressed with additional entitlement checks.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27",
+          "url": "https://support.apple.com/en-us/149039",
+          "product_ids": [
+            "APPLE-safari-27"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Stuart Wallace"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-86897"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149039"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-84635",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to an unexpected process termination",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A logic issue was addressed with improved state management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27",
+          "url": "https://support.apple.com/en-us/149039",
+          "product_ids": [
+            "APPLE-safari-27"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Souta Sugiyama"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-84635"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149039"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-64753",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may disclose sensitive user information",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A permissions issue was addressed by removing the vulnerable code.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27",
+          "url": "https://support.apple.com/en-us/149039",
+          "product_ids": [
+            "APPLE-safari-27"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Viggo Lekdorf"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-64753"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149039"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-86898",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Opening a maliciously crafted webarchive file may lead to universal cross-site scripting",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A logic issue was addressed with improved state management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27",
+          "url": "https://support.apple.com/en-us/149039",
+          "product_ids": [
+            "APPLE-safari-27"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Tomi Garcia"
+          ],
+          "organization": "archyxsec"
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-86898"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149039"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-86922",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to arbitrary code execution",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A type confusion issue was addressed with improved state management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27",
+          "url": "https://support.apple.com/en-us/149039",
+          "product_ids": [
+            "APPLE-safari-27"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Nathaniel Oh",
+            "Kwak Kiyong / kakaogames"
+          ],
+          "organization": "@calysteon"
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-86922"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149039"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-86872",
+      "title": "WebKit",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to unexpected behavior",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A logic issue was addressed with improved state management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27",
+          "url": "https://support.apple.com/en-us/149039",
+          "product_ids": [
+            "APPLE-safari-27"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Junhyuk Im of S2W Inc",
+            "Seungyun Lee of S2W Inc"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-86872"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149039"
+        }
+      ]
+    },
+    {
+      "cve": "CVE-2026-64718",
+      "title": "WebKit Canvas",
+      "notes": [
+        {
+          "category": "summary",
+          "text": "Processing maliciously crafted web content may lead to an unexpected Safari crash",
+          "title": "Impact"
+        },
+        {
+          "category": "details",
+          "text": "A use-after-free issue was addressed with improved memory management.",
+          "title": "Description"
+        },
+        {
+          "category": "general",
+          "text": "macOS Sequoia and macOS Tahoe",
+          "title": "Available for"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "APPLE-safari-27"
+        ]
+      },
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "details": "Update to Safari 27",
+          "url": "https://support.apple.com/en-us/149039",
+          "product_ids": [
+            "APPLE-safari-27"
+          ]
+        }
+      ],
+      "acknowledgments": [
+        {
+          "names": [
+            "Niels Hofmans",
+            "OGINOME Tomohito",
+            "an anonymous researcher"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "category": "external",
+          "summary": "CVE Record",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-64718"
+        },
+        {
+          "category": "self",
+          "summary": "Apple Security Advisory",
+          "url": "https://support.apple.com/en-us/149039"
+        }
+      ]
+    }
+  ]
+}

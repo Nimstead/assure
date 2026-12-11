@@ -25,6 +25,7 @@ import json
 import ntpath
 import os
 import platform
+import plistlib
 import re
 import shutil
 import socket
@@ -291,6 +292,85 @@ def collect_linux(query=_query, files=OS_RELEASE, apk_db=APK_DB, which=shutil.wh
             "collection": {"v": 1, "sources": {"os_release": _source(1 if text else 0, problem), "package_db": db}},
             "packages": [dict(p, ecosystem=eco) for p in pkgs]}
 
+
+
+# ---- macOS (tasks/spec-macos.md) ---------------------------------------------
+# A Mac reports its OS from `sw_vers` and Safari from Safari's own Info.plist; both are judged against Apple's advisories on
+# the server. Nothing here changes the Mac. An Info.plist is read like any file a local user could plant: no link, no FIFO,
+# capped, parsed as data.
+
+MACOS = sys.platform == "darwin"
+# Safari lives in the sealed system volume's cryptex since macOS 13; /Applications/Safari.app is a link to it there, and the
+# real folder before that. The fixed system path comes first, so no link is followed.
+SAFARI_PLISTS = ("/System/Cryptexes/App/System/Applications/Safari.app/Contents/Info.plist",
+                 "/Applications/Safari.app/Contents/Info.plist")
+PLIST_MAX = 1024 * 1024  # an app's Info.plist is a few KB; anything this big isn't one
+_MAC_VERSION = re.compile(r"\d{1,3}(\.\d{1,4}){0,3}")
+_MAC_BUILD = re.compile(r"[0-9A-Za-z]{1,24}")
+_BUNDLE_VERSION = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+_ ()-]{0,63}")
+
+
+def parse_sw_vers(text):
+    """{name, version, build, extra} from `sw_vers` output, or None without a clean ProductVersion: a Mac whose version we
+    couldn't read is undetermined, never clean. A malformed build or ProductVersionExtra (a Rapid Security Response's
+    "(a)") is dropped, not guessed."""
+    d = {}
+    for line in (text or "").splitlines():
+        k, sep, v = line.partition(":")
+        if sep:
+            d.setdefault(k.strip(), v.strip())
+    version, build, extra = d.get("ProductVersion", ""), d.get("BuildVersion", ""), d.get("ProductVersionExtra", "")
+    if not _MAC_VERSION.fullmatch(version):
+        return None
+    return {"name": "macOS", "version": version, "build": build if _MAC_BUILD.fullmatch(build) else None,
+            "extra": extra if re.fullmatch(r"\([a-z]\)", extra) else None}
+
+
+def read_plist(path, cap=PLIST_MAX):
+    """The dict a property list file holds (XML or binary), or None: not a regular file (a link, a FIFO), over cap bytes,
+    or not a plist of a dict."""
+    f = _open_regular(path)
+    if f is None:
+        return None
+    try:
+        with f:
+            data = f.read(cap + 1)
+        if len(data) > cap:
+            return None
+        d = plistlib.loads(data)
+    except Exception:  # noqa: BLE001 - any parse failure of a hostile file is "unread", never a crash of the report
+        return None
+    return d if isinstance(d, dict) else None
+
+
+def bundle_version(plist):
+    """An app's CFBundleShortVersionString if it is a short, printable version, else None."""
+    v = plist.get("CFBundleShortVersionString") if isinstance(plist, dict) else None
+    return v if isinstance(v, str) and _BUNDLE_VERSION.fullmatch(v) else None
+
+
+def collect_macos(run=None, safari=SAFARI_PLISTS, kernel=None, machine=None):
+    """A Mac's base inventory: the OS from `sw_vers` as one Apple row ("macOS <major>"), Safari's version as another, and the
+    build, any Rapid Security Response and the architecture as facts. A part that couldn't be read is a failed source with
+    its reason, never an empty answer. Runs nothing that changes the Mac."""
+    rc, out = (run or sh)(["sw_vers"], timeout=30)
+    sv = parse_sw_vers(out) if rc == 0 else None
+    problem = None if sv else (f"sw_vers: exit {rc}" if rc else "sw_vers: no ProductVersion")
+    facts = {"os_id": "macos", "os_version_id": sv["version"] if sv else "", "os_build": sv and sv["build"],
+             "os_version_extra": sv and sv["extra"], "arch": machine or os.uname().machine, "kernel_release": kernel or os.uname().release}
+    pkgs = []
+    if sv:
+        pkgs.append({"ecosystem": "Apple", "name": f"macOS {sv['version'].split('.')[0]}", "version": sv["version"]})
+    else:
+        facts["os_unmatched"] = f"macOS version unreadable ({problem})"
+    found = next((v for v in (bundle_version(read_plist(p)) for p in safari) if v), None)
+    if found:
+        pkgs.append({"ecosystem": "Apple", "name": "Safari", "version": found})
+    name = f"macOS {sv['version']}" + (f" {sv['extra']}" if sv and sv["extra"] else "") + (f" ({sv['build']})" if sv and sv["build"] else "") if sv else "macOS"
+    return {"os_name": name, "ecosystem": "macOS", "agent_version": AGENT_VERSION, "facts": facts,
+            "collection": {"v": 1, "sources": {"sw_vers": _source(1 if sv else 0, problem),
+                                               "safari": _source(1 if found else 0, None if found else "Safari's Info.plist not readable")}},
+            "packages": pkgs}
 
 # ---- containers (DECISIONS 138) ---------------------------------------------
 # A running container's files are read through /proc/<pid>/root as hostile input: every path is resolved one component at a
@@ -1687,6 +1767,10 @@ def safe_runtime(read=None):
 def with_runtime(inv, cfg):
     """Add the runtime read and its collection line to inventory inv on Linux; "runtime": false in the local configuration
     leaves it out (the server can't turn it back on). Windows sends neither (V2). Returns inv."""
+    if MACOS:  # read from /proc: Linux only (tasks/spec-macos.md, V1)
+        if isinstance((inv.get("collection") or {}).get("sources"), dict):
+            inv["collection"]["sources"]["runtime"] = {"state": "off", "count": 0, "error": "not read on macOS"}
+        return inv
     if os.name == "nt":
         return inv
     rt = safe_runtime() if cfg.get("runtime", True) else None
@@ -2562,6 +2646,10 @@ def with_access(inv, cfg, read=None, addresses=None, peers=None):
     """Add the access read, this machine's addresses and its private-range peers, and the `access` collection line, to
     inventory inv on Linux. "paths": false in the local configuration leaves all three out (the server can't turn them back
     on). Windows sends its own addresses and peers already. Returns inv."""
+    if MACOS:  # read from /proc: Linux only (tasks/spec-macos.md, V1)
+        if isinstance((inv.get("collection") or {}).get("sources"), dict):
+            inv["collection"]["sources"]["access"] = {"state": "off", "count": 0, "error": "not read on macOS"}
+        return inv
     if os.name == "nt":
         return inv
     on = cfg.get("paths", True)
@@ -4139,6 +4227,8 @@ def collect():
     Uses platform files/commands. Does not enable optional application scans or upload data.
     The selected collector determines partial results and propagated errors.
     """
+    if MACOS:
+        return collect_macos()
     return collect_windows() if os.name == "nt" else collect_linux()
 
 
@@ -7809,7 +7899,7 @@ def _main(argv):
             log_event(f"run start: {a.cmd}, agent {AGENT_VERSION}")
         if a.cmd == "collect":
             print(json.dumps({**with_access(with_runtime(with_apps(collect(), {"scan_jars": a.scan_jars, "scan_apps": a.scan_apps, "app_roots": app_roots(a)}), {}), {}),
-                              "neighbours": network_view(), **({"containers": safe_containers()} if os.name != "nt" else {})}, indent=2))
+                              "neighbours": network_view(), **({"containers": safe_containers()} if os.name != "nt" and not MACOS else {})}, indent=2))
         elif a.cmd == "doctor":
             return doctor(a.insecure_http)
         elif a.cmd == "scan-remote":
@@ -7897,7 +7987,9 @@ def _main(argv):
             cfg = load_config()
             inv = inventory(cfg)
             ctr = None
-            if os.name != "nt":  # read before the inventory goes, so its collection document can say how far the read got
+            if MACOS and isinstance((inv.get("collection") or {}).get("sources"), dict):  # Linux only (V1)
+                inv["collection"]["sources"]["containers"] = {"state": "off", "count": 0, "error": "not read on macOS"}
+            elif os.name != "nt":  # read before the inventory goes, so its collection document can say how far the read got
                 ctr = safe_containers(apps=cfg.get("container_apps", True)) if cfg.get("containers", True) else None
                 if isinstance((inv.get("collection") or {}).get("sources"), dict):
                     inv["collection"]["sources"]["containers"] = ctr.pop("line") if ctr else {"state": "off", "count": 0}

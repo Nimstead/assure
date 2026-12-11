@@ -1,0 +1,789 @@
+{
+ "$schema": "https://docs.oasis-open.org/csaf/csaf/v2.1/schema/csaf.json",
+ "document": {
+  "category": "csaf_security_advisory",
+  "csaf_version": "2.1",
+  "title": "About the security content of macOS Golden Gate 27",
+  "lang": "en-US",
+  "publisher": {
+   "name": "Apple Product Security",
+   "namespace": "https://security.apple.com",
+   "category": "vendor",
+   "contact_details": "https://www.apple.com/.well-known/security.txt",
+   "issuing_authority": "Apple Product Security"
+  },
+  "tracking": {
+   "id": "APPLE-SA-149035",
+   "status": "final",
+   "version": "4",
+   "initial_release_date": "2026-09-14T00:00:00Z",
+   "current_release_date": "2026-10-26T19:02:02Z",
+   "revision_history": [
+    {
+     "number": "1",
+     "date": "2026-09-14T00:00:00Z",
+     "summary": "Initial release"
+    },
+    {
+     "number": "2",
+     "date": "2026-09-29T20:48:58Z",
+     "summary": "Content updated"
+    },
+    {
+     "number": "3",
+     "date": "2026-10-14T15:34:35Z",
+     "summary": "Content updated"
+    },
+    {
+     "number": "4",
+     "date": "2026-10-26T19:02:02Z",
+     "summary": "Content updated"
+    }
+   ],
+   "generator": {
+    "engine": {
+     "name": "Apple Product Security",
+     "version": "0.1.0"
+    },
+    "date": "2026-10-26T19:02:02Z"
+   }
+  },
+  "distribution": {
+   "tlp": {
+    "label": "CLEAR",
+    "url": "https://www.first.org/tlp/"
+   }
+  },
+  "notes": [
+   {
+    "category": "summary",
+    "text": "This document describes the security content of macOS Golden Gate 27."
+   },
+   {
+    "category": "general",
+    "text": "For our customers' protection, Apple doesn't disclose, discuss, or confirm security issues until an investigation has occurred and patches or releases are available.",
+    "title": "About Apple security updates"
+   },
+   {
+    "category": "general",
+    "text": "Apple security documents reference vulnerabilities by CVE-ID when possible."
+   },
+   {
+    "category": "general",
+    "title": "Nimstead fixture",
+    "text": "Trimmed to the first 12 vulnerabilities for tests; the real document is larger."
+   }
+  ],
+  "references": [
+   {
+    "category": "self",
+    "summary": "Apple Security Advisory",
+    "url": "https://support.apple.com/en-us/149035"
+   },
+   {
+    "category": "external",
+    "summary": "Apple security releases",
+    "url": "https://support.apple.com/en-us/100100"
+   }
+  ],
+  "aggregate_severity": {
+   "text": "Medium"
+  }
+ },
+ "product_tree": {
+  "branches": [
+   {
+    "category": "vendor",
+    "name": "Apple",
+    "branches": [
+     {
+      "category": "product_family",
+      "name": "macOS",
+      "branches": [
+       {
+        "category": "product_name",
+        "name": "macOS",
+        "branches": [
+         {
+          "category": "product_version",
+          "name": "27",
+          "product": {
+           "name": "macOS 27",
+           "product_id": "APPLE-macos-27"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "vulnerabilities": [
+  {
+   "cve": "CVE-2026-86882",
+   "title": "Accelerate Framework",
+   "notes": [
+    {
+     "category": "summary",
+     "text": "Processing a maliciously crafted image may lead to unexpected process termination",
+     "title": "Impact"
+    },
+    {
+     "category": "details",
+     "text": "An out-of-bounds write issue was addressed with improved bounds checking.",
+     "title": "Description"
+    },
+    {
+     "category": "general",
+     "text": "MacBook Neo (2026), MacBook Air with Apple silicon (2020 and later), MacBook Pro with Apple silicon (2020 and later), iMac with Apple silicon (2021 and later), Mac mini with Apple silicon (2020 and later), Mac Studio (2022 and later), and Mac Pro with Apple silicon (2023)",
+     "title": "Available for"
+    }
+   ],
+   "product_status": {
+    "fixed": [
+     "APPLE-macos-27"
+    ]
+   },
+   "remediations": [
+    {
+     "category": "vendor_fix",
+     "details": "Update to macOS Golden Gate 27",
+     "url": "https://support.apple.com/en-us/149035",
+     "product_ids": [
+      "APPLE-macos-27"
+     ]
+    }
+   ],
+   "acknowledgments": [
+    {
+     "names": [
+      "Peter Malone"
+     ]
+    }
+   ],
+   "references": [
+    {
+     "category": "external",
+     "summary": "CVE Record",
+     "url": "https://www.cve.org/CVERecord?id=CVE-2026-86882"
+    },
+    {
+     "category": "self",
+     "summary": "Apple Security Advisory",
+     "url": "https://support.apple.com/en-us/149035"
+    }
+   ]
+  },
+  {
+   "cve": "CVE-2026-86918",
+   "title": "Accelerate Framework",
+   "notes": [
+    {
+     "category": "summary",
+     "text": "Processing a maliciously crafted image may lead to unexpected app termination",
+     "title": "Impact"
+    },
+    {
+     "category": "details",
+     "text": "An out-of-bounds write issue was addressed with improved bounds checking.",
+     "title": "Description"
+    },
+    {
+     "category": "general",
+     "text": "MacBook Neo (2026), MacBook Air with Apple silicon (2020 and later), MacBook Pro with Apple silicon (2020 and later), iMac with Apple silicon (2021 and later), Mac mini with Apple silicon (2020 and later), Mac Studio (2022 and later), and Mac Pro with Apple silicon (2023)",
+     "title": "Available for"
+    }
+   ],
+   "product_status": {
+    "fixed": [
+     "APPLE-macos-27"
+    ]
+   },
+   "remediations": [
+    {
+     "category": "vendor_fix",
+     "details": "Update to macOS Golden Gate 27",
+     "url": "https://support.apple.com/en-us/149035",
+     "product_ids": [
+      "APPLE-macos-27"
+     ]
+    }
+   ],
+   "acknowledgments": [
+    {
+     "names": [
+      "Arni Hardarson"
+     ],
+     "organization": "Neonix Security"
+    }
+   ],
+   "references": [
+    {
+     "category": "external",
+     "summary": "CVE Record",
+     "url": "https://www.cve.org/CVERecord?id=CVE-2026-86918"
+    },
+    {
+     "category": "self",
+     "summary": "Apple Security Advisory",
+     "url": "https://support.apple.com/en-us/149035"
+    }
+   ]
+  },
+  {
+   "cve": "CVE-2026-43664",
+   "title": "Accessibility",
+   "notes": [
+    {
+     "category": "summary",
+     "text": "An app may be able to access sensitive user data",
+     "title": "Impact"
+    },
+    {
+     "category": "details",
+     "text": "This issue was addressed with improved data protection.",
+     "title": "Description"
+    },
+    {
+     "category": "general",
+     "text": "MacBook Neo (2026), MacBook Air with Apple silicon (2020 and later), MacBook Pro with Apple silicon (2020 and later), iMac with Apple silicon (2021 and later), Mac mini with Apple silicon (2020 and later), Mac Studio (2022 and later), and Mac Pro with Apple silicon (2023)",
+     "title": "Available for"
+    }
+   ],
+   "product_status": {
+    "fixed": [
+     "APPLE-macos-27"
+    ]
+   },
+   "remediations": [
+    {
+     "category": "vendor_fix",
+     "details": "Update to macOS Golden Gate 27",
+     "url": "https://support.apple.com/en-us/149035",
+     "product_ids": [
+      "APPLE-macos-27"
+     ]
+    }
+   ],
+   "acknowledgments": [
+    {
+     "names": [
+      "Stuart Wallace",
+      "Ilya Andr",
+      "Rosyna Keller of Totally Not Malicious Software",
+      "CJ Vana",
+      "David Strnadel",
+      "Daniel Febrero",
+      "Asaf Cohen",
+      "Gongyu Ma",
+      "Jian Lee"
+     ],
+     "organization": "andrd3v"
+    }
+   ],
+   "references": [
+    {
+     "category": "external",
+     "summary": "CVE Record",
+     "url": "https://www.cve.org/CVERecord?id=CVE-2026-43664"
+    },
+    {
+     "category": "self",
+     "summary": "Apple Security Advisory",
+     "url": "https://support.apple.com/en-us/149035"
+    }
+   ]
+  },
+  {
+   "cve": "CVE-2026-65404",
+   "title": "Accounts",
+   "notes": [
+    {
+     "category": "summary",
+     "text": "A malicious application may be able to bypass Privacy preferences",
+     "title": "Impact"
+    },
+    {
+     "category": "details",
+     "text": "An authorization issue was addressed with improved state management.",
+     "title": "Description"
+    },
+    {
+     "category": "general",
+     "text": "MacBook Neo (2026), MacBook Air with Apple silicon (2020 and later), MacBook Pro with Apple silicon (2020 and later), iMac with Apple silicon (2021 and later), Mac mini with Apple silicon (2020 and later), Mac Studio (2022 and later), and Mac Pro with Apple silicon (2023)",
+     "title": "Available for"
+    }
+   ],
+   "product_status": {
+    "fixed": [
+     "APPLE-macos-27"
+    ]
+   },
+   "remediations": [
+    {
+     "category": "vendor_fix",
+     "details": "Update to macOS Golden Gate 27",
+     "url": "https://support.apple.com/en-us/149035",
+     "product_ids": [
+      "APPLE-macos-27"
+     ]
+    }
+   ],
+   "acknowledgments": [
+    {
+     "names": [
+      "Arni Hardarson",
+      "Vinay Kumar Rasala",
+      "Stuart Wallace",
+      "\uc774\uc7ac\uc601"
+     ],
+     "organization": "Neonix Security"
+    }
+   ],
+   "references": [
+    {
+     "category": "external",
+     "summary": "CVE Record",
+     "url": "https://www.cve.org/CVERecord?id=CVE-2026-65404"
+    },
+    {
+     "category": "self",
+     "summary": "Apple Security Advisory",
+     "url": "https://support.apple.com/en-us/149035"
+    }
+   ]
+  },
+  {
+   "cve": "CVE-2026-112446",
+   "title": "Accounts",
+   "notes": [
+    {
+     "category": "summary",
+     "text": "An app may be able to access sensitive user data",
+     "title": "Impact"
+    },
+    {
+     "category": "details",
+     "text": "This issue was addressed with additional entitlement checks.",
+     "title": "Description"
+    },
+    {
+     "category": "general",
+     "text": "MacBook Neo (2026), MacBook Air with Apple silicon (2020 and later), MacBook Pro with Apple silicon (2020 and later), iMac with Apple silicon (2021 and later), Mac mini with Apple silicon (2020 and later), Mac Studio (2022 and later), and Mac Pro with Apple silicon (2023)",
+     "title": "Available for"
+    }
+   ],
+   "product_status": {
+    "fixed": [
+     "APPLE-macos-27"
+    ]
+   },
+   "remediations": [
+    {
+     "category": "vendor_fix",
+     "details": "Update to macOS Golden Gate 27",
+     "url": "https://support.apple.com/en-us/149035",
+     "product_ids": [
+      "APPLE-macos-27"
+     ]
+    }
+   ],
+   "acknowledgments": [
+    {
+     "names": [
+      "Sindre Sorhus",
+      "LiangWei"
+     ]
+    }
+   ],
+   "references": [
+    {
+     "category": "external",
+     "summary": "CVE Record",
+     "url": "https://www.cve.org/CVERecord?id=CVE-2026-112446"
+    },
+    {
+     "category": "self",
+     "summary": "Apple Security Advisory",
+     "url": "https://support.apple.com/en-us/149035"
+    }
+   ]
+  },
+  {
+   "cve": "CVE-2026-86940",
+   "title": "afpfs",
+   "notes": [
+    {
+     "category": "summary",
+     "text": "An app may be able to disclose kernel memory",
+     "title": "Impact"
+    },
+    {
+     "category": "details",
+     "text": "This issue was addressed by removing the vulnerable code.",
+     "title": "Description"
+    },
+    {
+     "category": "general",
+     "text": "MacBook Neo (2026), MacBook Air with Apple silicon (2020 and later), MacBook Pro with Apple silicon (2020 and later), iMac with Apple silicon (2021 and later), Mac mini with Apple silicon (2020 and later), Mac Studio (2022 and later), and Mac Pro with Apple silicon (2023)",
+     "title": "Available for"
+    }
+   ],
+   "product_status": {
+    "fixed": [
+     "APPLE-macos-27"
+    ]
+   },
+   "remediations": [
+    {
+     "category": "vendor_fix",
+     "details": "Update to macOS Golden Gate 27",
+     "url": "https://support.apple.com/en-us/149035",
+     "product_ids": [
+      "APPLE-macos-27"
+     ]
+    }
+   ],
+   "acknowledgments": [
+    {
+     "names": [
+      "Dave G."
+     ]
+    }
+   ],
+   "references": [
+    {
+     "category": "external",
+     "summary": "CVE Record",
+     "url": "https://www.cve.org/CVERecord?id=CVE-2026-86940"
+    },
+    {
+     "category": "self",
+     "summary": "Apple Security Advisory",
+     "url": "https://support.apple.com/en-us/149035"
+    }
+   ]
+  },
+  {
+   "cve": "CVE-2026-86910",
+   "title": "APFS",
+   "notes": [
+    {
+     "category": "summary",
+     "text": "An application may be able to access restricted files",
+     "title": "Impact"
+    },
+    {
+     "category": "details",
+     "text": "A permissions issue was addressed with improved path validation.",
+     "title": "Description"
+    },
+    {
+     "category": "general",
+     "text": "MacBook Neo (2026), MacBook Air with Apple silicon (2020 and later), MacBook Pro with Apple silicon (2020 and later), iMac with Apple silicon (2021 and later), Mac mini with Apple silicon (2020 and later), Mac Studio (2022 and later), and Mac Pro with Apple silicon (2023)",
+     "title": "Available for"
+    }
+   ],
+   "product_status": {
+    "fixed": [
+     "APPLE-macos-27"
+    ]
+   },
+   "remediations": [
+    {
+     "category": "vendor_fix",
+     "details": "Update to macOS Golden Gate 27",
+     "url": "https://support.apple.com/en-us/149035",
+     "product_ids": [
+      "APPLE-macos-27"
+     ]
+    }
+   ],
+   "references": [
+    {
+     "category": "external",
+     "summary": "CVE Record",
+     "url": "https://www.cve.org/CVERecord?id=CVE-2026-86910"
+    },
+    {
+     "category": "self",
+     "summary": "Apple Security Advisory",
+     "url": "https://support.apple.com/en-us/149035"
+    }
+   ]
+  },
+  {
+   "cve": "CVE-2026-84523",
+   "title": "APFS",
+   "notes": [
+    {
+     "category": "summary",
+     "text": "An app may be able to cause unexpected system termination or write kernel memory",
+     "title": "Impact"
+    },
+    {
+     "category": "details",
+     "text": "An out-of-bounds write issue was addressed with improved bounds checking.",
+     "title": "Description"
+    },
+    {
+     "category": "general",
+     "text": "MacBook Neo (2026), MacBook Air with Apple silicon (2020 and later), MacBook Pro with Apple silicon (2020 and later), iMac with Apple silicon (2021 and later), Mac mini with Apple silicon (2020 and later), Mac Studio (2022 and later), and Mac Pro with Apple silicon (2023)",
+     "title": "Available for"
+    }
+   ],
+   "product_status": {
+    "fixed": [
+     "APPLE-macos-27"
+    ]
+   },
+   "remediations": [
+    {
+     "category": "vendor_fix",
+     "details": "Update to macOS Golden Gate 27",
+     "url": "https://support.apple.com/en-us/149035",
+     "product_ids": [
+      "APPLE-macos-27"
+     ]
+    }
+   ],
+   "acknowledgments": [
+    {
+     "names": [
+      "Cem Onat Karagun",
+      "an anonymous researcher"
+     ]
+    }
+   ],
+   "references": [
+    {
+     "category": "external",
+     "summary": "CVE Record",
+     "url": "https://www.cve.org/CVERecord?id=CVE-2026-84523"
+    },
+    {
+     "category": "self",
+     "summary": "Apple Security Advisory",
+     "url": "https://support.apple.com/en-us/149035"
+    }
+   ]
+  },
+  {
+   "cve": "CVE-2026-65396",
+   "title": "APFS",
+   "notes": [
+    {
+     "category": "summary",
+     "text": "An app may be able to cause unexpected system termination",
+     "title": "Impact"
+    },
+    {
+     "category": "details",
+     "text": "A buffer overflow was addressed with improved size validation.",
+     "title": "Description"
+    },
+    {
+     "category": "general",
+     "text": "MacBook Neo (2026), MacBook Air with Apple silicon (2020 and later), MacBook Pro with Apple silicon (2020 and later), iMac with Apple silicon (2021 and later), Mac mini with Apple silicon (2020 and later), Mac Studio (2022 and later), and Mac Pro with Apple silicon (2023)",
+     "title": "Available for"
+    }
+   ],
+   "product_status": {
+    "fixed": [
+     "APPLE-macos-27"
+    ]
+   },
+   "remediations": [
+    {
+     "category": "vendor_fix",
+     "details": "Update to macOS Golden Gate 27",
+     "url": "https://support.apple.com/en-us/149035",
+     "product_ids": [
+      "APPLE-macos-27"
+     ]
+    }
+   ],
+   "acknowledgments": [
+    {
+     "names": [
+      "Bhaswanth Chigurupati"
+     ]
+    }
+   ],
+   "references": [
+    {
+     "category": "external",
+     "summary": "CVE Record",
+     "url": "https://www.cve.org/CVERecord?id=CVE-2026-65396"
+    },
+    {
+     "category": "self",
+     "summary": "Apple Security Advisory",
+     "url": "https://support.apple.com/en-us/149035"
+    }
+   ]
+  },
+  {
+   "cve": "CVE-2026-84582",
+   "title": "App Intents",
+   "notes": [
+    {
+     "category": "summary",
+     "text": "An app may be able to access sensitive user data",
+     "title": "Impact"
+    },
+    {
+     "category": "details",
+     "text": "A privacy issue was addressed with improved access restrictions.",
+     "title": "Description"
+    },
+    {
+     "category": "general",
+     "text": "MacBook Neo (2026), MacBook Air with Apple silicon (2020 and later), MacBook Pro with Apple silicon (2020 and later), iMac with Apple silicon (2021 and later), Mac mini with Apple silicon (2020 and later), Mac Studio (2022 and later), and Mac Pro with Apple silicon (2023)",
+     "title": "Available for"
+    }
+   ],
+   "product_status": {
+    "fixed": [
+     "APPLE-macos-27"
+    ]
+   },
+   "remediations": [
+    {
+     "category": "vendor_fix",
+     "details": "Update to macOS Golden Gate 27",
+     "url": "https://support.apple.com/en-us/149035",
+     "product_ids": [
+      "APPLE-macos-27"
+     ]
+    }
+   ],
+   "acknowledgments": [
+    {
+     "names": [
+      "Zhongcheng Li"
+     ],
+     "organization": "CK01"
+    }
+   ],
+   "references": [
+    {
+     "category": "external",
+     "summary": "CVE Record",
+     "url": "https://www.cve.org/CVERecord?id=CVE-2026-84582"
+    },
+    {
+     "category": "self",
+     "summary": "Apple Security Advisory",
+     "url": "https://support.apple.com/en-us/149035"
+    }
+   ]
+  },
+  {
+   "cve": "CVE-2026-86888",
+   "title": "App Store",
+   "notes": [
+    {
+     "category": "summary",
+     "text": "A local app may be able to read a persistent account identifier",
+     "title": "Impact"
+    },
+    {
+     "category": "details",
+     "text": "A permissions issue was addressed with additional restrictions.",
+     "title": "Description"
+    },
+    {
+     "category": "general",
+     "text": "MacBook Neo (2026), MacBook Air with Apple silicon (2020 and later), MacBook Pro with Apple silicon (2020 and later), iMac with Apple silicon (2021 and later), Mac mini with Apple silicon (2020 and later), Mac Studio (2022 and later), and Mac Pro with Apple silicon (2023)",
+     "title": "Available for"
+    }
+   ],
+   "product_status": {
+    "fixed": [
+     "APPLE-macos-27"
+    ]
+   },
+   "remediations": [
+    {
+     "category": "vendor_fix",
+     "details": "Update to macOS Golden Gate 27",
+     "url": "https://support.apple.com/en-us/149035",
+     "product_ids": [
+      "APPLE-macos-27"
+     ]
+    }
+   ],
+   "acknowledgments": [
+    {
+     "names": [
+      "Zhongcheng Li"
+     ],
+     "organization": "CK01"
+    }
+   ],
+   "references": [
+    {
+     "category": "external",
+     "summary": "CVE Record",
+     "url": "https://www.cve.org/CVERecord?id=CVE-2026-86888"
+    },
+    {
+     "category": "self",
+     "summary": "Apple Security Advisory",
+     "url": "https://support.apple.com/en-us/149035"
+    }
+   ]
+  },
+  {
+   "cve": "CVE-2026-84587",
+   "title": "AppKit",
+   "notes": [
+    {
+     "category": "summary",
+     "text": "An app may be able to access protected user data",
+     "title": "Impact"
+    },
+    {
+     "category": "details",
+     "text": "A permissions issue was addressed with additional restrictions.",
+     "title": "Description"
+    },
+    {
+     "category": "general",
+     "text": "MacBook Neo (2026), MacBook Air with Apple silicon (2020 and later), MacBook Pro with Apple silicon (2020 and later), iMac with Apple silicon (2021 and later), Mac mini with Apple silicon (2020 and later), Mac Studio (2022 and later), and Mac Pro with Apple silicon (2023)",
+     "title": "Available for"
+    }
+   ],
+   "product_status": {
+    "fixed": [
+     "APPLE-macos-27"
+    ]
+   },
+   "remediations": [
+    {
+     "category": "vendor_fix",
+     "details": "Update to macOS Golden Gate 27",
+     "url": "https://support.apple.com/en-us/149035",
+     "product_ids": [
+      "APPLE-macos-27"
+     ]
+    }
+   ],
+   "references": [
+    {
+     "category": "external",
+     "summary": "CVE Record",
+     "url": "https://www.cve.org/CVERecord?id=CVE-2026-84587"
+    },
+    {
+     "category": "self",
+     "summary": "Apple Security Advisory",
+     "url": "https://support.apple.com/en-us/149035"
+    }
+   ]
+  }
+ ]
+}

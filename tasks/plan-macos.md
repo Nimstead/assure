@@ -1,7 +1,7 @@
 # Implementation plan: macOS — Macs found vulnerable the same way Linux and Windows are
 
 Source spec: `tasks/spec-macos.md` (approved 2026-12-11, every open question's recommendation taken). Tasks:
-`tasks/todo-macos.md`. DECISIONS from 174. Release 0.18.0, agent 0.14.0. Written on `/agent-skills:plan`. The project's
+`tasks/todo-macos.md`. DECISIONS from 180. Release 0.18.0, agent 0.14.0. Written on `/agent-skills:plan`. The project's
 per-phase files are used as every phase since containers has; `tasks/plan.md` and `tasks/todo.md` are left alone.
 
 **Branch.** Work starts on a new branch `macos` cut from `origin/main` (9be2ad6, agent 0.13.1). The main checkout was on
@@ -138,7 +138,7 @@ independent of each other.
 ### Phase 4: proof, scale, docs
 - [ ] T10 Real proof: `macos-proof.yml` full run, criteria 1, 2 and 4; run records committed
 - [ ] T11 `perf.py --macs 300` at 1,000 hosts, criterion 6
-- [ ] T12 Docs (install, how-to, reference, engine), README, CHANGELOG with Highlights, DECISIONS 174+, STATUS, versions
+- [ ] T12 Docs (install, how-to, reference, engine), README, CHANGELOG with Highlights, DECISIONS 180+, STATUS, versions
 
 ### Checkpoint D: complete
 - Every success criterion met, each with its run record.

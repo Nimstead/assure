@@ -267,7 +267,7 @@ A fact that couldn't be read is `null`, never empty. If `sw_vers` can't be read,
   - An engine page for the macOS slice.
   - README's opening says Linux, Windows **and macOS**.
   - CHANGELOG with Highlights.
-  - DECISIONS 174+: CSAF as the source of record, the runtime trust, endoflife.date, the `sync_eol` gate, Safari dedup,
+  - DECISIONS 180+: CSAF as the source of record, the runtime trust, endoflife.date, the `sync_eol` gate, Safari dedup,
     MacApp rows.
   - STATUS: what was proven where, and what wasn't.
   - The server version is 0.18.0.

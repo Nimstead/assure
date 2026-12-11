@@ -2,7 +2,7 @@
 
 Status: **approved 2026-12-11** (written on `/agent-skills:spec` "implement/improve the number one thing that is holding
 this back from being an industry leading product"). Follows the post-quantum phase (0.17). Plan and tasks come after
-approval: the owner took every open question's recommendation. Plan: `tasks/plan-macos.md`, tasks: `tasks/todo-macos.md`. DECISIONS from 174. Would ship as 0.18.0 with agent 0.14.0.
+approval: the owner took every open question's recommendation. Plan: `tasks/plan-macos.md`, tasks: `tasks/todo-macos.md`. DECISIONS from 180. Would ship as 0.18.0 with agent 0.14.0.
 
 ## Objective
 

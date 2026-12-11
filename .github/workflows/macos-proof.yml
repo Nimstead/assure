@@ -1,0 +1,93 @@
+name: macOS proof
+# Real Macs for the macOS phase (tasks/plan-macos.md): GitHub's hosted macOS runners are real Apple hardware, free for this
+# public repository. Runs by hand, or on a push to the macos branch that changes what it proves.
+on:
+  workflow_dispatch:
+  push:
+    branches: [macos]
+    paths: [.github/workflows/macos-proof.yml, agent/**, api/src/nimstead/static/install.sh, sandbox/macos_*.py]
+
+permissions:
+  contents: read  # nothing here writes to the repository; results leave as artifacts
+
+jobs:
+  fixtures:
+    # T0: what real Macs report, recorded as test fixtures, and whether the pinned runtime runs the agent at all.
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - name: What the Mac says about itself
+        run: |
+          set -u
+          out="fixtures-$(uname -m)"; mkdir -p "$out/plists"; echo "OUT=$out" >> "$GITHUB_ENV"
+          echo "${ImageOS:-?} ${ImageVersion:-?}" > "$out/image.txt"
+          sw_vers > "$out/sw_vers.txt"
+          for k in productName productVersion buildVersion productVersionExtra; do echo "$k=$(sw_vers -$k 2>&1)"; done > "$out/sw_vers_keys.txt"
+          uname -m > "$out/uname_m.txt"; uname -r > "$out/uname_r.txt"
+          sysctl kern.osproductversion kern.osversion hw.model > "$out/sysctl.txt" 2>&1 || true
+          { xcode-select -p; echo "rc=$?"; } > "$out/xcode_select.txt" 2>&1
+          { command -v python3; /usr/bin/python3 --version; } > "$out/system_python.txt" 2>&1 || true
+          ls -la /Applications > "$out/applications_ls.txt"
+          ls -la /Users > "$out/users_ls.txt"; ls -la /Users/*/Applications > "$out/user_applications_ls.txt" 2>&1 || true
+          # every app's identity as JSON, and a few raw plists byte for byte (binary or XML as shipped)
+          for app in /Applications/*.app /Applications/*/*.app; do
+            p="$app/Contents/Info.plist"; [ -f "$p" ] || continue
+            printf '%s\t%s\n' "$app" "$(plutil -convert json -o - "$p" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps({k: d.get(k) for k in ("CFBundleIdentifier","CFBundleShortVersionString","CFBundleVersion","CFBundleName")}))' 2>&1)"
+          done > "$out/apps.tsv"
+          for app in Safari "Google Chrome" Firefox "Microsoft Edge" "Visual Studio Code"; do
+            p="/Applications/$app.app/Contents/Info.plist"; [ -f "$p" ] && cp "$p" "$out/plists/$app.Info.plist" && file "$p"
+          done
+          # Safari lives in the sealed system volume on recent macOS; /Applications/Safari.app is a firmlink or a link
+          ls -la /Applications/Safari.app /System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app 2>&1 | head -5 > "$out/safari_ls.txt"
+          cat "$out/sw_vers.txt" "$out/image.txt"
+      - name: Does curl set the quarantine flag?
+        run: |
+          curl -sSL -o /tmp/q.txt https://www.apple.com/robots.txt
+          { xattr -l /tmp/q.txt; echo "rc=$?"; } > "$OUT/quarantine.txt" 2>&1; cat "$OUT/quarantine.txt"
+      - name: The pinned runtime, hash-checked, runs the agent
+        run: |
+          set -eu
+          arch=$(uname -m)
+          read -r url sha < <(python3 -c "import json,sys; r=json.load(open('agent/macos-runtime.json'))['runtimes'][sys.argv[1]]; print(r['url'], r['sha256'])" "$arch")
+          curl -sSL -o /tmp/rt.tgz "$url"
+          echo "$sha  /tmp/rt.tgz" | shasum -a 256 -c -
+          mkdir -p /tmp/rt && tar -xzf /tmp/rt.tgz -C /tmp/rt
+          /tmp/rt/python/bin/python3 -I -c "import ssl, plistlib, sqlite3, json, sys; print(sys.version); print(ssl.OPENSSL_VERSION)" | tee "$OUT/runtime.txt"
+          xattr -l /tmp/rt/python/bin/python3 >> "$OUT/runtime.txt" 2>&1 || true
+          # the current agent on a Mac: expected to fall into the Linux collector and say os_unmatched (the bug this phase fixes)
+          /tmp/rt/python/bin/python3 -I agent/nimstead_agent.py collect > "$OUT/agent_collect_before.json" 2> "$OUT/agent_collect_before.err" || echo "rc=$?" >> "$OUT/agent_collect_before.err"
+          head -c 600 "$OUT/agent_collect_before.json"; cat "$OUT/agent_collect_before.err"
+      - name: A LaunchDaemon runs as root, with nobody signed in to it
+        run: |
+          set -u
+          cat > /tmp/systems.nimstead.spike.plist <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>Label</key><string>systems.nimstead.spike</string>
+            <key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string>
+              <string>{ id -u; ls /Users/*/Applications 2&gt;&amp;1; ls /Users/runner/Desktop 2&gt;&amp;1 | head -3; } &gt; /tmp/nimstead-spike.out</string></array>
+            <key>RunAtLoad</key><true/>
+            <key>StartInterval</key><integer>21600</integer>
+          </dict></plist>
+          EOF
+          sudo install -o root -g wheel -m 0644 /tmp/systems.nimstead.spike.plist /Library/LaunchDaemons/systems.nimstead.spike.plist
+          sudo launchctl bootstrap system /Library/LaunchDaemons/systems.nimstead.spike.plist; echo "bootstrap rc=$?"
+          sleep 5
+          sudo launchctl print system/systems.nimstead.spike > "$OUT/launchctl_print.txt" 2>&1; echo "print rc=$?"
+          # a second bootstrap of a loaded label: does it fail, and with what?
+          sudo launchctl bootstrap system /Library/LaunchDaemons/systems.nimstead.spike.plist > "$OUT/launchctl_rebootstrap.txt" 2>&1; echo "rc=$?" >> "$OUT/launchctl_rebootstrap.txt"
+          sudo launchctl bootout system/systems.nimstead.spike; echo "bootout rc=$?"
+          sudo launchctl print system/systems.nimstead.spike > "$OUT/launchctl_after_bootout.txt" 2>&1; echo "rc=$?" >> "$OUT/launchctl_after_bootout.txt"
+          sudo cat /tmp/nimstead-spike.out > "$OUT/launchd_run.txt"; cat "$OUT/launchd_run.txt"
+          sudo rm -f /Library/LaunchDaemons/systems.nimstead.spike.plist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        if: always()
+        with:
+          name: ${{ env.OUT }}
+          path: ${{ env.OUT }}

@@ -158,6 +158,7 @@ Action groups use open findings with a fixed version or a supported configuratio
 | kev, max_score | Group KEV flag and maximum stored score |
 | summary | One selected finding summary for configuration groups, otherwise null |
 | fix, plannable, person_only, forward_only | [Fix-path classification](remediation-jobs.md#python-helper-ownership) |
+| refusal | Why the action never plans, or null. A Mac's: "Nimstead doesn't update macOS yet. Update with Software Update or your MDM; the next report closes these findings." |
 | runtime | Machines among its findings' where a program has loaded it (`loaded`, listening included), where one listening on the network has (`listening`), and where nothing has for seven days (`not_loaded`), from each finding's `runtime` |
 
 Each action inspects at most fifty newest matching jobs. Older active or failed attempts can be absent from its hints. The displayed highest fix is a stored-data recommendation, not proof that one upgrade resolves every grouped issue.

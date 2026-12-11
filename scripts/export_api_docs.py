@@ -195,7 +195,7 @@ def render() -> dict[str, str]:
         "name": {"type": "string"}, "publisher": {"type": ["string", "null"]}, "hosts": {"type": "integer", "minimum": 0}},
         "required": ["name", "publisher", "hosts"], "additionalProperties": False}}
     action_fields = {name: {"type": "string"} for name in ("ecosystem", "package")}
-    action_fields |= {name: {"type": ["string", "null"]} for name in ("fixed_version", "summary", "fix")}
+    action_fields |= {name: {"type": ["string", "null"]} for name in ("fixed_version", "summary", "fix", "refusal")}
     action_fields |= {name: {"type": "array", "items": {"type": "string"}} for name in ("hosts", "asset_ids", "busy_asset_ids", "vulns")}
     action_fields |= {name: {"type": "boolean"} for name in ("kev", "plannable", "person_only", "forward_only")}
     action_fields["max_score"] = {"type": "integer"}

@@ -5720,6 +5720,12 @@
           "plannable": {
             "type": "boolean"
           },
+          "refusal": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "runtime": {
             "additionalProperties": false,
             "properties": {
@@ -5789,6 +5795,7 @@
           "fixed_version",
           "summary",
           "fix",
+          "refusal",
           "hosts",
           "asset_ids",
           "busy_asset_ids",

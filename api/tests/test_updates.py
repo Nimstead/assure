@@ -224,6 +224,41 @@ def test_runtimes_are_fetched_only_when_they_match_the_signed_hash_and_served_on
     assert c.get("/agent/runtime/amd64.zip").status_code == 404
 
 
+def test_mac_runtimes_are_fetched_and_served_like_windows_ones(gh, env):
+    """tasks/todo-macos.md T3: the signed mac_runtimes entries, fetched from the release only on a hash match and served at
+    /agent/runtime/darwin-<arch>.tar.gz only while the stored bytes still match."""
+    import hashlib
+
+    import nimstead.app as appmod
+    s, _, _, _, d = gh
+    good, bad = b"\x1f\x8b good runtime", b"\x1f\x8b tampered"
+    rel = {"version": "0.18.0", "agent_sha256": hashlib.sha256(appmod.AGENT_FILE.read_bytes()).hexdigest(),
+           "runtimes": {"amd64": {"version": "3.15.2", "sha256": hashlib.sha256(b"PK").hexdigest()}},
+           "mac_runtimes": {"arm64": {"version": "3.15.3", "sha256": hashlib.sha256(good).hexdigest()},
+                            "x86_64": {"version": "3.15.3", "sha256": hashlib.sha256(good).hexdigest()}}}
+    d.mkdir(parents=True)
+    (d / "release.json").write_text(json.dumps(rel))
+    (d / "release.json.sig").write_text("ok")
+    calls = []
+
+    def handler(req):
+        calls.append(req.url.path)
+        return httpx.Response(200, content={"/Nimstead/assure/releases/download/v0.18.0/python-darwin-arm64.tar.gz": good,
+                                            "/Nimstead/assure/releases/download/v0.18.0/python-embed-amd64.zip": b"PK"}.get(req.url.path, bad))
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    assert sorted(updates.fetch_runtimes(client)) == ["amd64", "darwin-arm64"]  # x86_64's bytes don't match: not stored
+    assert (d / "python-darwin-arm64.tar.gz").read_bytes() == good and not (d / "python-darwin-x86_64.tar.gz").exists()
+
+    c = TestClient(create_app(env))
+    r = c.get("/agent/runtime/darwin-arm64.tar.gz")
+    assert r.status_code == 200 and r.content == good and r.headers["content-type"] == "application/gzip"
+    assert c.get("/agent/runtime/darwin-x86_64.tar.gz").status_code == 404  # signed but not fetched
+    assert c.get("/agent/runtime/darwin-amd64.tar.gz").status_code == 404  # a Windows arch is never a Mac runtime
+    assert c.get("/agent/runtime/darwin-..%2Frelease.json.tar.gz").status_code == 404
+    (d / "python-darwin-arm64.tar.gz").write_bytes(bad)
+    assert c.get("/agent/runtime/darwin-arm64.tar.gz").status_code == 404
+
+
 def test_a_promoted_release_reaches_a_server_that_cached_its_preview_signature(gh, monkeypatch):
     """Promotion re-signs the same tag for stable. Agents installed from a stable server refuse the preview signature,
     so a stable server keeps looking until the promoted files are there, then stops."""

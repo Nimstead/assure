@@ -6853,6 +6853,69 @@
         "x-authentication": "No user-session dependency"
       }
     },
+    "/agent/runtime/darwin-{arch}.tar.gz": {
+      "get": {
+        "description": "Return the Mac agent's Python for arch (arm64 or x86_64), as signed in the release's mac_runtimes.\n\nNo authentication is required, as for the Windows runtime. Missing, unsigned, unfetched or mismatched runtimes\nreturn 404: the agent checks the same signed SHA-256 itself before installing anything.",
+        "operationId": "agent_runtime_mac_agent_runtime_darwin__arch__tar_gz_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "arch",
+            "required": true,
+            "schema": {
+              "title": "Arch",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/gzip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Distribution file bytes; see the platform-update reference for verification and availability."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            },
+            "description": "Unsupported, unavailable or mismatched signed runtime."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            },
+            "description": "Declared request body exceeds the shared limit, or a consumed stream crosses it."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [],
+        "summary": "Agent Runtime Mac",
+        "x-authentication": "No user-session dependency"
+      }
+    },
     "/agent/runtime/{arch}.zip": {
       "get": {
         "description": "Return application/zip runtime bytes for arch: amd64, arm64 or win32.\n\nNo authentication is required. Require signed_release(), a matching runtime\nentry and the stored file's signed SHA-256. Missing/unsupported/mismatched\nruntimes return 404. Malformed signed runtime data can raise server errors.",

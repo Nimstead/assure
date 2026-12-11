@@ -546,6 +546,23 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             raise HTTPException(404, "Stored runtime doesn't match the signed release")
         return Response(body, media_type="application/zip")
 
+    @app.get("/agent/runtime/darwin-{arch}.tar.gz", responses={200: {"content": {"application/gzip": {}}}})
+    def agent_runtime_mac(arch: str):
+        """Return the Mac agent's Python for arch (arm64 or x86_64), as signed in the release's mac_runtimes.
+
+        No authentication is required, as for the Windows runtime. Missing, unsigned, unfetched or mismatched runtimes
+        return 404: the agent checks the same signed SHA-256 itself before installing anything."""
+        rt = (json.loads(rel["release"]).get("mac_runtimes") or {}) if (rel := signed_release()) else {}
+        if arch not in ("arm64", "x86_64") or arch not in rt:
+            raise HTTPException(404, "No signed Mac runtime for this architecture on this server")
+        try:
+            body = updates.mac_runtime_file(arch).read_bytes()
+        except OSError:
+            raise HTTPException(404, "Runtime not fetched yet; the hourly feed update fetches it") from None
+        if hashlib.sha256(body).hexdigest() != rt[arch]["sha256"]:
+            raise HTTPException(404, "Stored runtime doesn't match the signed release")
+        return Response(body, media_type="application/gzip")
+
     # --- auth --------------------------------------------------------------
 
     class Signup(BaseModel):

@@ -5,7 +5,7 @@
   sign_release.py sign --tag vX.Y.Z --commit SHA --channel preview|beta|stable --out DIR
       # keys from $NIMSTEAD_RELEASE_KEY (Ed25519) and $NIMSTEAD_RELEASE_SLH_KEY (SLH-DSA-SHA2-192s)
 
-`sign` writes DIR/release.json {version, agent_version, agent_sha256, commit, channel, runtimes}, DIR/release.json.sig (base64
+`sign` writes DIR/release.json {version, agent_version, agent_sha256, commit, channel, runtimes, mac_runtimes}, DIR/release.json.sig (base64
 Ed25519 over the exact bytes of release.json) and, once the agent pins an SLH-DSA key, DIR/release.json.slh-dsa.sig (base64
 SLH-DSA-SHA2-192s over the same bytes; DECISIONS 174). Agents and deploy/update.sh verify them with the keys pinned in the agent.
 The channel is signed so nobody can relabel a preview build as stable; promoting a release re-signs it (DECISIONS 33).
@@ -30,6 +30,9 @@ ROOT = Path(__file__).resolve().parents[1]
 AGENT = ROOT / "agent" / "nimstead_agent.py"
 RUNTIME = ROOT / "agent" / "windows-runtime.json"  # the Windows agent's bundled Python (plan decision 9)
 ARCHES = ("amd64", "arm64", "win32")
+MAC_RUNTIME = ROOT / "agent" / "macos-runtime.json"  # the Mac agent's (tasks/plan-macos.md), signed as mac_runtimes
+MAC_TRIPLES = {"arm64": "aarch64-apple-darwin", "x86_64": "x86_64-apple-darwin"}
+PBS = "https://github.com/astral-sh/python-build-standalone/releases/download/"
 _spec = importlib.util.spec_from_file_location("slhdsa", ROOT / "api" / "src" / "nimstead" / "slhdsa.py")
 slhdsa = importlib.util.module_from_spec(_spec)  # by path: the signing venv holds cryptography only, not the nimstead package
 _spec.loader.exec_module(slhdsa)
@@ -62,6 +65,25 @@ def load_runtimes(text: str) -> dict:
     return out
 
 
+def load_mac_runtimes(text: str) -> dict:
+    """Architecture-to-{version, sha256} for the Mac agent's Python, from agent/macos-runtime.json text: a version x.y.z, an
+    8-digit python-build-standalone build, exactly arm64 and x86_64, each URL that build's install_only tarball for its own
+    architecture and a SHA-256. Anything else raises SystemExit: the release would ship a runtime nobody pinned."""
+    d = json.loads(text)
+    v, b = (d.get("version"), d.get("build")) if isinstance(d, dict) else (None, None)
+    rt = d.get("runtimes") if isinstance(d, dict) else None
+    if not (isinstance(v, str) and re.fullmatch(r"\d+\.\d+\.\d+", v) and isinstance(b, str) and re.fullmatch(r"\d{8}", b)
+            and isinstance(rt, dict) and set(rt) == set(MAC_TRIPLES)):
+        raise SystemExit("agent/macos-runtime.json: needs a version x.y.z, an 8-digit build and exactly the arches " + ", ".join(MAC_TRIPLES))
+    out = {}
+    for arch, r in rt.items():
+        url = f"{PBS}{b}/cpython-{v}+{b}-{MAC_TRIPLES[arch]}-install_only.tar.gz"
+        if not (isinstance(r, dict) and re.fullmatch(r"[0-9a-f]{64}", str(r.get("sha256"))) and r.get("url") == url):
+            raise SystemExit(f"agent/macos-runtime.json: bad entry for {arch}")
+        out[arch] = {"version": v, "sha256": r["sha256"]}
+    return out
+
+
 def public_hex(k: Ed25519PrivateKey) -> str:
     """Return the raw Ed25519 public key of private key k as hexadecimal text."""
     return k.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
@@ -71,7 +93,7 @@ CHANNELS = ("preview", "beta", "stable")  # least to most proven; a server takes
 
 
 def release_manifest(tag: str, commit: str, agent_bytes: bytes, platform_version: str, channel: str = "preview",
-                     runtimes: dict | None = None) -> bytes:
+                     runtimes: dict | None = None, mac_runtimes: dict | None = None) -> bytes:
     """Return canonical JSON manifest bytes binding a release to its commit, agent, channel, and runtimes.
 
     tag must be vX.Y.Z and match platform_version; commit is a full lowercase 40-character SHA.
@@ -94,6 +116,8 @@ def release_manifest(tag: str, commit: str, agent_bytes: bytes, platform_version
             "agent_sha256": hashlib.sha256(agent_bytes).hexdigest(), "commit": commit, "channel": channel}
     if runtimes:
         body["runtimes"] = runtimes
+    if mac_runtimes:  # its own key: agents before 0.14.0 refuse a manifest whose runtimes name an arch they don't know
+        body["mac_runtimes"] = mac_runtimes
     return json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
 
 
@@ -142,7 +166,8 @@ def main(argv=None) -> int:
         raise SystemExit("NIMSTEAD_RELEASE_KEY is not set")
     k = Ed25519PrivateKey.from_private_bytes(base64.b64decode(key_b64, validate=True))
     version = tomllib.loads((ROOT / "api" / "pyproject.toml").read_text())["project"]["version"]
-    manifest = release_manifest(a.tag, a.commit, AGENT.read_bytes(), version, a.channel, load_runtimes(RUNTIME.read_text()))
+    manifest = release_manifest(a.tag, a.commit, AGENT.read_bytes(), version, a.channel, load_runtimes(RUNTIME.read_text()),
+                                load_mac_runtimes(MAC_RUNTIME.read_text()))
     if public_hex(k) not in pinned("RELEASE_KEYS"):
         raise SystemExit("this key isn't pinned in the agent's RELEASE_KEYS: agents would reject the release")
     slh_b64, slh_pinned = os.environ.get("NIMSTEAD_RELEASE_SLH_KEY", "").strip(), pinned("RELEASE_KEYS_SLH")

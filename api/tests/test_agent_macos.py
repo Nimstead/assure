@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 import plistlib
+import sys
 from pathlib import Path
 
 import pytest
@@ -165,3 +166,152 @@ def test_linux_only_passes_are_off_on_macos(monkeypatch, step):
 def test_smoke_test_accepts_a_mac_without_sw_vers(tmp_path):
     inv = collected("arm64", tmp_path, sw=(1, ""))
     assert inv["facts"].get("os_unmatched")  # _smoke_test's "packages or os_unmatched" holds even then
+
+
+# ---- T2: the LaunchDaemon, the interpreter it may run, uninstall, doctor ------------------------------------------------
+
+CFG = {"server": "https://nimstead.example", "agent_key": "nma_x"}
+
+
+class FakeLaunchctl:
+    """launchctl as T0 recorded it: bootstrapping a label that is already loaded fails with 5, bootout of one that isn't
+    loaded fails with 113 (macos-proof.yml, both runners)."""
+
+    def __init__(self, loaded=(), fail_bootstrap=False):
+        self.calls, self.loaded, self.fail_bootstrap = [], set(loaded), fail_bootstrap
+
+    def __call__(self, cmd, cwd=None, timeout=1800):
+        self.calls.append(cmd)
+        if cmd[:2] == ["launchctl", "bootout"]:
+            label = cmd[2].split("/", 1)[1]
+            if label not in self.loaded:
+                return 113, f'Boot-out failed: 113: Could not find service "{label}" in domain for system'
+            self.loaded.discard(label)
+            return 0, ""
+        if cmd[:2] == ["launchctl", "bootstrap"]:
+            label = os.path.basename(cmd[3])[:-len(".plist")]
+            if self.fail_bootstrap or label in self.loaded:
+                return 5, "Bootstrap failed: 5: Input/output error"
+            self.loaded.add(label)
+            return 0, ""
+        if cmd[:2] == ["launchctl", "print"]:
+            label = cmd[2].split("/", 1)[1]
+            return (0, f"system/{label} = {{") if label in self.loaded else (113, "Could not find service")
+        return 0, ""
+
+
+@pytest.fixture
+def mac(tmp_path, monkeypatch):
+    cfg = tmp_path / "etc" / "agent.json"
+    monkeypatch.setattr(agent, "MACOS", True)
+    monkeypatch.setattr(agent.os, "name", "posix")
+    monkeypatch.setattr(agent, "config_path", lambda: str(cfg))
+    monkeypatch.setattr(agent, "_root_only", lambda path: None)  # the interpreter check has its own tests below
+    (tmp_path / "LaunchDaemons").mkdir()
+    return tmp_path
+
+
+def test_launchd_plist_reports_every_6_hours_and_at_load():
+    pl = plistlib.loads(agent.launchd_plist({**CFG, "python": "/Library/Application Support/Nimstead/runtime/abc/python/bin/python3"}))
+    assert pl["Label"] == "systems.nimstead.agent"
+    assert pl["ProgramArguments"][:2] == ["/Library/Application Support/Nimstead/runtime/abc/python/bin/python3", "-I"]
+    assert pl["ProgramArguments"][-1] == "report"
+    assert pl["StartInterval"] == 21600 and pl["RunAtLoad"] is True
+    assert "--insecure-http" in agent.launchd_plist({**CFG, "server": "http://localhost:8000"}).decode()
+
+
+def test_launchd_plist_never_runs_remediation_on_a_mac():
+    pl = plistlib.loads(agent.launchd_plist({**CFG, "allow_remediation": True}))
+    assert pl["ProgramArguments"][-1] == "report"  # V1: Macs are read only, the server refuses their fixes
+
+
+def test_schedule_on_a_mac_writes_the_daemon_and_loads_it(mac):
+    run = FakeLaunchctl()
+    msg = agent.schedule(CFG, run=run, launchd_dir=str(mac / "LaunchDaemons"))
+    path = mac / "LaunchDaemons" / "systems.nimstead.agent.plist"
+    assert plistlib.loads(path.read_bytes()) == plistlib.loads(agent.launchd_plist(CFG))
+    if sys.platform != "win32":  # the fixture sets os.name to posix
+        assert path.stat().st_mode & 0o777 == 0o644
+    assert ["launchctl", "bootstrap", "system", str(path)] in run.calls
+    assert "every 6 hours" in msg
+    assert json.loads((mac / "etc" / "agent.json").read_text())["schedule_version"] == agent.SCHEDULE_VERSION
+
+
+def test_schedule_again_replaces_the_loaded_daemon(mac):
+    run = FakeLaunchctl(loaded={"systems.nimstead.agent"})
+    agent.schedule(CFG, run=run, launchd_dir=str(mac / "LaunchDaemons"))
+    boot = [c[:2] for c in run.calls if c[0] == "launchctl"]
+    assert boot.index(["launchctl", "bootout"]) < boot.index(["launchctl", "bootstrap"])
+    assert run.loaded == {"systems.nimstead.agent"}
+
+
+def test_schedule_failure_on_a_mac_is_loud(mac):
+    with pytest.raises(agent.AgentError, match="launchctl bootstrap"):
+        agent.schedule(CFG, run=FakeLaunchctl(fail_bootstrap=True), launchd_dir=str(mac / "LaunchDaemons"))
+
+
+def test_schedule_refuses_an_interpreter_a_user_can_change(mac, monkeypatch):
+    monkeypatch.setattr(agent, "_root_only", lambda path: f"{path} is owned by uid 501")
+    with pytest.raises(agent.AgentError, match="uid 501"):
+        agent.schedule({**CFG, "python": "/opt/homebrew/bin/python3"}, run=FakeLaunchctl(), launchd_dir=str(mac / "LaunchDaemons"))
+    assert not list((mac / "LaunchDaemons").iterdir())
+
+
+class Stat:
+    def __init__(self, uid=0, gid=0, mode=0o755):
+        self.st_uid, self.st_gid, self.st_mode = uid, gid, mode | 0o040000
+
+
+@pytest.mark.parametrize("tree, problem", [
+    ({}, None),
+    ({"/opt/homebrew": Stat(uid=501)}, "/opt/homebrew is owned by uid 501, not root"),
+    ({"/opt/homebrew/bin/python3": Stat(mode=0o777)}, "/opt/homebrew/bin/python3 is writable by everyone"),
+    ({"/opt": Stat(gid=20, mode=0o775)}, "/opt is writable by group 20"),
+    ({"/opt": Stat(gid=80, mode=0o775)}, None),  # admin: the people who can sudo anyway, as /Applications ships
+])
+def test_root_only_walks_every_folder_up_to_the_root(tree, problem):
+    def lstat(p):
+        return tree.get(p, Stat())
+    assert agent._root_only("/opt/homebrew/bin/python3", lstat=lstat, realpath=lambda p: p) == problem
+
+
+def test_root_only_judges_where_a_link_really_points():
+    seen = []
+    agent._root_only("/usr/bin/python3", lstat=lambda p: seen.append(p) or Stat(), realpath=lambda p: "/Library/Developer/CommandLineTools/usr/bin/python3")
+    assert seen[0] == "/Library/Developer/CommandLineTools/usr/bin/python3" and "/usr/bin/python3" not in seen
+
+
+def test_uninstall_on_a_mac_unloads_and_removes_everything(mac):
+    daemons, state, lib, rt = mac / "LaunchDaemons", mac / "state", mac / "lib", mac / "Nimstead" / "runtime" / "abc"
+    for d in (state, lib, rt):
+        d.mkdir(parents=True)
+    (daemons / "systems.nimstead.agent.plist").write_bytes(agent.launchd_plist(CFG))
+    (lib / "nimstead_agent.py").write_text("#")
+    (lib / "nimstead_agent.py.prev").write_text("#")
+    run = FakeLaunchctl(loaded={"systems.nimstead.agent"})
+    removed = agent.uninstall(run=run, launchd_dir=str(daemons), state_dirs=[str(state), str(mac / "Nimstead")],
+                              agent_path=str(lib / "nimstead_agent.py"))
+    assert ["launchctl", "bootout", "system/systems.nimstead.agent"] in run.calls and not run.loaded
+    assert not list(daemons.iterdir()) and not state.exists() and not lib.exists() and not (mac / "Nimstead").exists()
+    assert str(daemons / "systems.nimstead.agent.plist") in removed
+
+
+def test_uninstall_on_a_mac_defaults_include_the_runtime_folder(monkeypatch):
+    monkeypatch.setattr(agent, "MACOS", True)
+    assert agent.MAC_APP_SUPPORT in agent._state_dirs()
+
+
+def test_doctor_on_a_mac_checks_the_daemon_is_loaded():
+    lines = agent.mac_schedule_check(run=FakeLaunchctl(loaded={"systems.nimstead.agent"}))
+    assert lines == "systems.nimstead.agent loaded"
+    with pytest.raises(agent._DoctorFail, match="not loaded"):
+        agent.mac_schedule_check(run=FakeLaunchctl())
+
+
+def test_install_script_on_a_mac_uses_a_root_only_python():
+    text = (Path(__file__).parents[1] / "src" / "nimstead" / "static" / "install.sh").read_text(encoding="utf-8")
+    mac = text[text.index('if [ "$(uname -s)" = Darwin ]'):text.index("\nelse\n", text.index('if [ "$(uname -s)" = Darwin ]'))]
+    assert "/agent/runtime/darwin-$ARCH.tar.gz" in mac and "shasum -a 256" in mac
+    assert "xcode-select -p" in mac and "PY=/usr/bin/python3" in mac  # never `command -v python3` (Homebrew's) on a Mac
+    assert "command -v python3" not in mac
+    assert 'agent() { "$PY" ' in text  # the runtime path has a space: quoted, never split

@@ -26,6 +26,7 @@ import ntpath
 import os
 import platform
 import plistlib
+import posixpath
 import re
 import shutil
 import socket
@@ -43,7 +44,7 @@ import urllib.request
 import warnings
 import zipfile
 
-AGENT_VERSION = "0.13.1"  # the server reads this line to flag outdated agents; bump on every agent change
+AGENT_VERSION = "0.14.0"  # the server reads this line to flag outdated agents; bump on every agent change
 # Ed25519 public keys (hex) allowed to sign releases (DECISIONS 31): primary (GitHub Actions) and offline backup.
 # The server only relays signed releases, so it can withhold an update but never forge one. Empty = never self-update.
 RELEASE_KEYS = ["a91fa6539c6c2593009fc71b1c1fba341b5685ba7bc97c127c068b1d732b21d2", "2438f2ccebab5bf26edf9e21a8aa8f09abd1861f52fbe0d6641b28b90f8b0e5a"]  # noqa: E501
@@ -6282,6 +6283,7 @@ def version_tuple(v):
 
 
 RUNTIME_ARCH = {"AMD64": "amd64", "ARM64": "arm64", "X86": "win32"}  # platform.machine() -> the release's runtime name
+MAC_RUNTIME_ARCH = ("arm64", "x86_64")  # platform.machine() on a Mac, as the signed mac_runtimes names them
 
 
 # --- slh-dsa verify (copied from api/src/nimstead/slhdsa.py: change it there, a test keeps the copies identical) ---
@@ -6478,6 +6480,11 @@ def verify_release(manifest, sig_b64, keys=None, slh_sig_b64=None, slh_keys=None
             a in RUNTIME_ARCH.values() and isinstance(r, dict) and version_tuple(r.get("version"))
             and _hex(r.get("sha256"), 64) for a, r in rt.items())):
         raise AgentError("signed release manifest has a malformed runtimes entry")
+    mrt = rel.get("mac_runtimes")  # the Mac agent's Python: its own key, which agents before 0.14.0 never look at
+    if mrt is not None and not (isinstance(mrt, dict) and mrt and all(
+            a in MAC_RUNTIME_ARCH and isinstance(r, dict) and version_tuple(r.get("version"))
+            and _hex(r.get("sha256"), 64) for a, r in mrt.items())):
+        raise AgentError("signed release manifest has a malformed mac_runtimes entry")
     return rel
 
 
@@ -6548,7 +6555,8 @@ def self_update(cfg, insecure_http, path=None, keys=None, smoke=None, memo=None,
             return None, None
         rel = verify_release(str(m["release"]).encode(), m["sig"], keys, m.get("slh_sig"), slh_keys)
         # never from a release older than this agent: a replayed old manifest can't move a host to an older runtime
-        runtime_problem = runtime_update(cfg, rel, insecure_http)             if channel_ok(rel, cfg) and version_tuple(rel["agent_version"]) >= version_tuple(AGENT_VERSION) else None
+        runtime_problem = (runtime_update_mac if MACOS else runtime_update)(cfg, rel, insecure_http) \
+            if channel_ok(rel, cfg) and version_tuple(rel["agent_version"]) >= version_tuple(AGENT_VERSION) else None
         if version_tuple(rel["agent_version"]) <= version_tuple(AGENT_VERSION):  # anti-rollback: only strictly newer
             return None, runtime_problem
         if not channel_ok(rel, cfg):  # the channel is signed: a server can't hand a stable host a preview build
@@ -6651,6 +6659,82 @@ def runtime_update(cfg, rel, insecure_http, run=None, root=None, executable=None
     except Exception as e:  # the host keeps its runtime and tasks exactly as they were
         shutil.rmtree(tmp, ignore_errors=True)
         if cfg.get("python") != os.path.join(target, "python.exe"):
+            shutil.rmtree(target, ignore_errors=True)
+        return f"runtime update failed: {e}"[:500]
+
+
+MAC_APP_SUPPORT = "/Library/Application Support/Nimstead"  # the bundled runtime lives in runtime/ below it
+MAC_RUNTIME_ROOT = MAC_APP_SUPPORT + "/runtime"
+
+
+def _unsafe_tar(t):
+    """Why tar archive t isn't safe to extract, or None: every member must stay inside the folder (no absolute path, no
+    .., no link pointing out of it) and be a file, a folder or a link. A hard link, device or FIFO is refused outright."""
+    for m in t.getmembers():
+        parts = m.name.replace("\\", "/").split("/")
+        if m.name.startswith(("/", "\\")) or ".." in parts:
+            return f"unsafe member {m.name!r}"
+        if not (m.isfile() or m.isdir() or m.issym()):
+            return f"unsafe member {m.name!r}: not a file, folder or link"
+        if m.issym():
+            to = posixpath.normpath(posixpath.join(posixpath.dirname(m.name), m.linkname))
+            if m.linkname.startswith("/") or to == ".." or to.startswith("../"):
+                return f"unsafe member {m.name!r}: links out to {m.linkname!r}"
+    return None
+
+
+def runtime_update_mac(cfg, rel, insecure_http, run=None, root=None, executable=None, smoke=None, machine=None):
+    """The Mac agent's bundled Python, as runtime_update does it on Windows: the signed mac_runtimes entry for this Mac's
+    architecture, downloaded from the server, its SHA-256 checked against the signed release, every archive member checked
+    (_unsafe_tar), extracted root-owned and not writable by others, self-tested, then the LaunchDaemon re-pointed. There is
+    no PSF signature to check on these builds: trust is the signed hash (DECISIONS, macOS phase). Returns None or a problem;
+    any failure leaves the runtime and the daemon as they were."""
+    arch = machine or platform.machine()
+    want = (rel.get("mac_runtimes") or {}).get(arch)
+    if not want:
+        return None
+    root, exe = root or MAC_RUNTIME_ROOT, executable or sys.executable
+    target = os.path.join(root, want["sha256"][:12])
+    rel_exe = os.path.relpath(exe, root)
+    running = os.path.join(root, rel_exe.split(os.sep)[0]) if not rel_exe.startswith("..") else None  # <root>/<sha12>
+    for d in _runtime_dirs(root):  # what an earlier switch left behind; never the one running
+        if d not in (running, target):
+            shutil.rmtree(d, ignore_errors=True)
+    if running == target:
+        return None
+    if running and version_tuple(want["version"]) < version_tuple(platform.python_version()):
+        return f"skipping runtime {want['version']}: older than the Python {platform.python_version()} this agent runs on"
+    tmp = target + ".new"
+    new_exe = os.path.join(target, "python", "bin", "python3")
+    try:
+        body = post(cfg["server"], f"/agent/runtime/darwin-{arch}.tar.gz", None, insecure_http, raw=True, limit=MAX_RUNTIME_BYTES)
+        if hashlib.sha256(body).hexdigest() != want["sha256"]:
+            raise AgentError("downloaded runtime doesn't match the signed release")
+        shutil.rmtree(tmp, ignore_errors=True)
+        with tarfile.open(fileobj=io.BytesIO(body), mode="r:gz") as t:
+            if why := _unsafe_tar(t):
+                raise AgentError(f"runtime archive is unsafe: {why}")
+            if "python/bin/python3" not in t.getnames():
+                raise AgentError("runtime archive has no python/bin/python3")
+            os.makedirs(tmp)
+            t.extractall(tmp, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))  # noqa: S202 - checked above
+        for d, dirs, files in os.walk(tmp):  # root-owned, nobody else may write: launchd runs it as root
+            for n in [d, *(os.path.join(d, f) for f in dirs + files)]:
+                if not os.path.islink(n):
+                    if hasattr(os, "geteuid") and os.geteuid() == 0:
+                        os.chown(n, 0, 0)
+                    os.chmod(n, stat.S_IMODE(os.lstat(n).st_mode) & ~0o022)
+        shutil.rmtree(target, ignore_errors=True)
+        os.replace(tmp, target)
+        problem = (smoke or _smoke_test)(os.path.abspath(__file__), new_exe)
+        if problem:
+            raise AgentError(f"agent failed on runtime {want['version']}: {problem}")
+        cfg.update(python=new_exe)  # first: a schedule() that fails after re-pointing the daemon must not have this folder deleted
+        schedule(cfg, run=run or sh)
+        return None
+    except Exception as e:  # noqa: BLE001 - the Mac keeps its runtime and daemon exactly as they were
+        shutil.rmtree(tmp, ignore_errors=True)
+        if cfg.get("python") != new_exe:
             shutil.rmtree(target, ignore_errors=True)
         return f"runtime update failed: {e}"[:500]
 
@@ -6946,7 +7030,52 @@ def _in_program_files(exe):
     return any(os.path.normcase(exe).startswith(os.path.normcase(t.rstrip("\\") + "\\")) for t in trusted)
 
 
-def schedule(cfg, run=sh, unit_dir=SYSTEMD_DIR, systemd=None):
+LAUNCHD_DIR = "/Library/LaunchDaemons"
+LAUNCHD_LABEL = "systems.nimstead.agent"
+MAC_ADMIN_GID = 80  # admin: the accounts that may sudo anyway; /Applications ships root:admin 0775
+
+
+def launchd_plist(cfg):
+    """The LaunchDaemon that reports every 6 hours and at load, as root. Never remediate on a Mac: V1 is read only and the
+    server refuses Macs' fixes (tasks/spec-macos.md M8)."""
+    return plistlib.dumps({"Label": LAUNCHD_LABEL, "ProgramArguments": [*_agent_cmd(cfg), "report"], "RunAtLoad": True,
+                           "StartInterval": 6 * 3600, "ProcessType": "Background"})
+
+
+def _root_only(path, lstat=os.lstat, realpath=os.path.realpath):
+    """None if only root (or admin, by group) can change path and every folder above it, else why not. launchd runs the
+    agent's interpreter as root, so a Python a user can replace (Homebrew's, under /opt/homebrew) would be a way to root."""
+    p = realpath(path)
+    while True:
+        try:
+            st = lstat(p)
+        except OSError as e:
+            return f"{p}: {e}"
+        if st.st_uid != 0:
+            return f"{p} is owned by uid {st.st_uid}, not root"
+        if st.st_mode & 0o002:
+            return f"{p} is writable by everyone"
+        if st.st_mode & 0o020 and st.st_gid not in (0, MAC_ADMIN_GID):
+            return f"{p} is writable by group {st.st_gid}"
+        parent = posixpath.dirname(p)
+        if parent == p:
+            return None
+        p = parent
+
+
+def _state_dirs():
+    """The folders an uninstall removes by default: the configuration and state, and on a Mac the bundled runtime's."""
+    return [os.path.dirname(config_path()), "/var/lib/nimstead", *([MAC_APP_SUPPORT] if MACOS else [])]
+
+
+def mac_schedule_check(run=sh):
+    """doctor's schedule line on a Mac: the LaunchDaemon is loaded in the system domain."""
+    if run(["launchctl", "print", f"system/{LAUNCHD_LABEL}"])[0] != 0:
+        raise _DoctorFail(f"{LAUNCHD_LABEL} is not loaded", "Run `nimstead_agent.py schedule` as root.")
+    return f"{LAUNCHD_LABEL} loaded"
+
+
+def schedule(cfg, run=sh, unit_dir=SYSTEMD_DIR, systemd=None, launchd_dir=LAUNCHD_DIR):
     """Install a schedule from cfg and return a status/instruction string.
 
     run accepts argv/runner keywords. unit_dir defaults to SYSTEMD_DIR and must exist for unit
@@ -6961,7 +7090,21 @@ def schedule(cfg, run=sh, unit_dir=SYSTEMD_DIR, systemd=None):
     """
     remediation = bool(cfg.get("allow_remediation"))
     poll = ", approved fixes checked every 15 minutes" if remediation else ""
-    if os.name == "nt":
+    if MACOS:
+        exe = _agent_cmd(cfg)[0]
+        if why := _root_only(exe):
+            raise AgentError(f"won't run {exe} as root from launchd: {why} (rerun the install command: it brings its own Python)")
+        path = os.path.join(launchd_dir, LAUNCHD_LABEL + ".plist")
+        with open(path + ".new", "wb") as f:
+            f.write(launchd_plist(cfg))
+        os.chmod(path + ".new", 0o644)
+        os.replace(path + ".new", path)
+        run(["launchctl", "bootout", f"system/{LAUNCHD_LABEL}"])  # loaded or not: bootstrapping a loaded label fails (T0)
+        rc, out = run(["launchctl", "bootstrap", "system", path])
+        if rc != 0:
+            raise AgentError(f"launchctl bootstrap failed (exit {rc}): {out.strip()[-300:]}")
+        msg = "scheduled: inventory every 6 hours and at startup"
+    elif os.name == "nt":
         exe = _agent_cmd(cfg)[0]
         if not _in_program_files(exe):
             raise AgentError(f"{exe} is not a Python under Program Files; the SYSTEM task must not run an interpreter "
@@ -6997,7 +7140,7 @@ def schedule(cfg, run=sh, unit_dir=SYSTEMD_DIR, systemd=None):
     return msg
 
 
-def uninstall(run=sh, unit_dir=SYSTEMD_DIR, state_dirs=None, agent_path=None):
+def uninstall(run=sh, unit_dir=SYSTEMD_DIR, state_dirs=None, agent_path=None, launchd_dir=LAUNCHD_DIR):
     """Attempt local agent/schedule/state cleanup and return recorded removed/deferred paths.
 
     run accepts argv/runner keywords. unit_dir selects systemd units. state_dirs and agent_path
@@ -7012,7 +7155,15 @@ def uninstall(run=sh, unit_dir=SYSTEMD_DIR, state_dirs=None, agent_path=None):
     """
     if os.name == "nt" and os.path.exists(WIN_STATE):
         raise AgentError("a Windows update is waiting for its restart; uninstall after it has finished and reported")
-    if os.name == "nt":
+    removed = []
+    if MACOS:
+        run(["launchctl", "bootout", f"system/{LAUNCHD_LABEL}"])
+        state_dirs = state_dirs or _state_dirs()
+        plist = os.path.join(launchd_dir, LAUNCHD_LABEL + ".plist")
+        if os.path.exists(plist):
+            os.remove(plist)
+            removed.append(plist)
+    elif os.name == "nt":
         ps(run, "foreach ($t in 'Nimstead agent', 'Nimstead jobs') { Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue }")
         state_dirs = state_dirs or [os.path.dirname(config_path())]
     else:
@@ -7025,7 +7176,6 @@ def uninstall(run=sh, unit_dir=SYSTEMD_DIR, state_dirs=None, agent_path=None):
                     os.remove(u)
             run(["systemctl", "daemon-reload"])
     agent_path = agent_path or os.path.abspath(__file__)
-    removed = []
     try:
         for d in state_dirs:
             if os.path.isdir(d) and not is_link(d):
@@ -7674,12 +7824,14 @@ def doctor(insecure_http=False, run=sh, read=_read_config, fetch=_server_reply, 
             raise _DoctorFail("not checked: no usable Date header from the server", "Fix the server check first; a reverse proxy must not remove Date.")
         skew = now() - email.utils.mktime_tz(parsed)
         if abs(skew) > MAX_CLOCK_SKEW:
-            sync = "w32tm /resync" if windows else "timedatectl set-ntp true"
+            sync = "w32tm /resync" if windows else "sntp -sS time.apple.com" if MACOS else "timedatectl set-ntp true"
             raise _DoctorFail(f"this machine is {int(abs(skew))} seconds {'ahead of' if skew > 0 else 'behind'} the server", f"Set the time: {sync}.")
         return f"within {int(abs(skew))} seconds of the server"
 
     def tasks():
         jobs = bool(cfg and cfg.get("allow_remediation"))
+        if MACOS and not windows:
+            return mac_schedule_check(run)
         if windows:
             rc, out = ps(run, PS_DOCTOR_TASKS)
             if rc != 0:

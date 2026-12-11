@@ -480,7 +480,7 @@ def render() -> dict[str, str]:
             if route.path in {"/install.sh", "/install.ps1"}:
                 operation["responses"]["400"] = {"description": "Unsafe public-origin text cannot be embedded into the installer.",
                     "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HttpError"}}}}
-            if route.path == "/agent/runtime/{arch}.zip":
+            if route.path in ("/agent/runtime/{arch}.zip", "/agent/runtime/darwin-{arch}.tar.gz"):
                 operation["responses"]["404"] = {"description": "Unsupported, unavailable or mismatched signed runtime.",
                     "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HttpError"}}}}
             if route.path == "/api/auth/signup/confirm":
@@ -606,9 +606,10 @@ def render() -> dict[str, str]:
                                                  "headers": {"Content-Disposition": {"schema": {"type": "string"},
                                                                                      "description": "attachment; filename=nimstead-findings-STATUS.csv"}}}
             media = {"/install.sh": "text/x-shellscript", "/install.ps1": "text/plain",
-                     "/agent/nimstead_agent.py": "text/x-python", "/agent/runtime/{arch}.zip": "application/zip"}.get(route.path)
+                     "/agent/nimstead_agent.py": "text/x-python", "/agent/runtime/{arch}.zip": "application/zip",
+                     "/agent/runtime/darwin-{arch}.tar.gz": "application/gzip"}.get(route.path)
             if media:
-                body_schema = {"type": "string", **({"format": "binary"} if media == "application/zip" else {})}
+                body_schema = {"type": "string", **({"format": "binary"} if media in ("application/zip", "application/gzip") else {})}
                 operation["responses"]["200"] = {"description": "Distribution file bytes; see the platform-update reference for verification and availability.",
                                                  "content": {media: {"schema": body_schema}}}
             if route.path == "/api/agent/manifest":

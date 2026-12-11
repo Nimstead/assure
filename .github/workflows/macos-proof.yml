@@ -91,3 +91,28 @@ jobs:
         with:
           name: ${{ env.OUT }}
           path: ${{ env.OUT }}
+
+  install:
+    # Checkpoint A: install.sh on a real Mac against a real server relaying a test-signed release with this Mac's pinned
+    # runtime, the LaunchDaemon run by launchd as root, doctor, uninstall; then the Command Line Tools fallback.
+    # sandbox/macos_proof.py installs and removes a root LaunchDaemon: these runners are disposable.
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7
+      - run: uv sync --locked
+        working-directory: api
+      - name: Install, run, uninstall
+        working-directory: api
+        run: uv run python ../sandbox/macos_proof.py install
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: install-${{ matrix.image }}
+          path: sandbox/last_run_macos_install_*.json
+          if-no-files-found: warn

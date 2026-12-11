@@ -115,7 +115,9 @@ def scenario_bundled(api, rel_dir, agent, key) -> dict:
     a = asset(api)
     first = a["last_seen"]
     note("enrolled and reported", os_name=a["os_name"], last_seen=first, program=args[0])
-    time.sleep(2)
+    # the server takes one inventory every 30s per host (INVENTORY_MIN_SECONDS): RunAtLoad's run, seconds after install.sh's
+    # own report, is refused with 429, so the kickstart waits past that
+    time.sleep(32)
     sh("sudo", "launchctl", "kickstart", "-k", f"system/{LABEL}", check=True)  # launchd itself runs the agent now, as root
     for _ in range(90):
         time.sleep(2)
@@ -194,7 +196,8 @@ def main(mode: str) -> int:
             raise SystemExit(f"unknown mode {mode}")
     except Exception as e:  # noqa: BLE001 - recorded in the run file, then re-raised as a failed run
         result["error"] = repr(e)[:3000]
-        note("FAILED", error=repr(e)[:1500], api_log=(TMP / "api.log").read_text(errors="replace")[-1500:])
+        log = (TMP / "api.log").read_text(errors="replace")
+        note("FAILED", error=repr(e)[:1500], agent_requests=[ln for ln in log.splitlines() if "/api/agent/" in ln][-20:], api_log=log[-1500:])
     finally:
         server.terminate()
         result["log"] = log

@@ -2,6 +2,7 @@ import pytest
 
 from nimstead.versions import (
     apk_cmp,
+    apple_cmp,
     comparator_for,
     composer_cmp,
     dpkg_cmp,
@@ -121,6 +122,24 @@ WINDOWS = [
 def test_compare(cmp, a, b, want):
     assert cmp(a, b) == want
     assert cmp(b, a) == -want  # antisymmetry
+
+
+# macOS and Safari (tasks/todo-macos.md T4): dotted numbers, missing parts 0; a Background Security Improvement's "(a)" sits
+# after its base version and before the next one, as Apple ships it (26.3.1 (a) is 26.3.1 plus a fix, superseded by 26.4)
+APPLE = [("26.7.3", "26.7.3", 0), ("27", "27.0", 0), ("27.0.0", "27", 0), ("26.7.3", "26.7.10", -1), ("15.8.3", "26.0", -1),
+         ("26.3.1 (a)", "26.3.1", 1), ("26.3.1 (a)", "26.3.2", -1), ("26.3.1 (b)", "26.3.1 (a)", 1), ("26.3.1(a)", "26.3.1 (a)", 0)]
+
+
+@pytest.mark.parametrize("a,b,want", APPLE)
+def test_apple(a, b, want):
+    assert apple_cmp(a, b) == want and apple_cmp(b, a) == -want
+    assert comparator_for("Apple") is apple_cmp
+
+
+@pytest.mark.parametrize("bad", ["26.7.3 beta", "26.x", "", "(a)", "26.3.1 (A)", "26.3.1 (ab)"])
+def test_apple_refuses_what_it_cant_order(bad):
+    with pytest.raises(ValueError):
+        apple_cmp(bad, "26.0")
 
 
 def test_comparator_for():

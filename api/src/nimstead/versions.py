@@ -297,6 +297,26 @@ def appver_cmp(a: str, b: str) -> int:
     return (ta > tb) - (ta < tb)
 
 
+# --- Apple (macOS and Safari, tasks/plan-macos.md): dotted numeric, plus a Background Security Improvement's letter ----
+
+_APPLE = re.compile(r"(\d+(?:\.\d+)*) ?(?:\(([a-z])\))?")
+
+
+def apple_cmp(a: str, b: str) -> int:
+    """Compare macOS or Safari version strings a and b: dotted numbers with zero padding, then an optional "(a)"-style
+    Background Security Improvement letter, which orders after its base version and before the next release.
+
+    Return -1, 0, or 1 when a is older, equivalent, or newer. Raise ValueError for anything else (a beta, a word)."""
+    ma, mb = _APPLE.fullmatch(a.strip()), _APPLE.fullmatch(b.strip())
+    if not (ma and mb):
+        raise ValueError(f"invalid Apple version: {a!r} / {b!r}")
+    ta, tb = [int(x) for x in ma[1].split(".")], [int(x) for x in mb[1].split(".")]
+    n = max(len(ta), len(tb))
+    ka = (ta + [0] * (n - len(ta)), ma[2] or "")
+    kb = (tb + [0] * (n - len(tb)), mb[2] or "")
+    return (ka > kb) - (ka < kb)
+
+
 # --- Maven (Apache Maven ComparableVersion, 3.9.x) -----------------------------
 # Items: int, str (qualifier) or list (nested "-" sublist), mirroring IntItem/StringItem/ListItem.
 
@@ -541,6 +561,7 @@ _BY_PREFIX: dict[str, Cmp] = {
     "Windows": windows_cmp,
     "Microsoft": windows_cmp,  # MSRC fixed builds, normalised to plain dotted numbers (msproducts.norm)
     "WinApp": appver_cmp,
+    "Apple": apple_cmp,  # macOS and Safari rows from Apple's advisories (feeds.sync_apple)
     "Debian": dpkg_cmp,
     "Ubuntu": dpkg_cmp,
     "Alpine": apk_cmp,

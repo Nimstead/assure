@@ -13,6 +13,7 @@ The package matcher selects a comparator by ecosystem. Comparator support define
 | `Alpine` | `apk_cmp` | Numeric components, optional letter, underscore suffixes, and optional `-rN` revision |
 | `Windows`, `Microsoft` | `windows_cmp` | Dotted numeric builds, padded with zero components for comparison |
 | `WinApp` | `appver_cmp` | Dotted numeric versions, optional lowercase `v`, and optional parenthesised build suffix |
+| `Apple` | `apple_cmp` | macOS and Safari: dotted numeric versions padded with zeros, then an optional Background Security Improvement letter such as `(a)`, which orders after its base version and before the next release |
 | `PyPI` | `pep440_cmp` | `packaging.version.Version` ordering |
 | `npm`, `Go`, `crates.io`, `Hex`, `Pub` | `semver_cmp` | Optional lowercase `v`, omitted minor/patch components, prerelease ordering; build metadata ignored |
 | `Maven` | `maven_cmp` | Case-insensitive qualifiers, aliases, and nested numeric/qualifier segments |

@@ -109,7 +109,9 @@ A fact that couldn't be read is `null`, never empty. If `sw_vers` can't be read,
 
 ## Checkpoint A
 - [ ] Agent and API suites green; `windows-runtime` CI job green.
-- [ ] `macos-proof.yml` `install` job green on both images:
+- [x] `macos-proof.yml` `install` job green on both images (run 48900186402, 2026-12-11: macOS 26.7.3 arm64 and 15.8.3
+  Intel; `sandbox/last_run_macos_install_*.json`). The Command Line Tools fallback refused the runners' Xcode Python
+  (owned by uid 501), as it should:
   - a server (uv, SQLite) started in the job, then `curl …/install.sh | sudo sh` with an enrol token
   - a report arrives, and `launchctl print system/systems.nimstead.agent` shows the daemon
   - the agent runs as root (the server records the report; `ps` shows uid 0)

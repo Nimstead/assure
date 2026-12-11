@@ -1,0 +1,92 @@
+{
+  "ok": true,
+  "arch": "x86_64",
+  "image": "macos15 20261207.0896.2",
+  "sw_vers": "ProductName:\t\tmacOS\nProductVersion:\t\t15.8.3\nBuildVersion:\t\t24H241\n",
+  "date": "2026-12-11",
+  "bundled": {
+    "ok": true,
+    "os_name": "macOS 15.8.3 (24H241)",
+    "program": "/Library/Application Support/Nimstead/runtime/8605476470d3/python/bin/python3",
+    "first_report": "2026-12-11T23:46:08.760750",
+    "second_report": "2026-12-11T23:46:42.637099",
+    "config_owner": "root:wheel 600",
+    "python_in_config": null,
+    "uninstall": {
+      "rc": 0,
+      "out": "removed /Library/LaunchDaemons/systems.nimstead.agent.plist\nremoved /etc/nimstead\nremoved /var/lib/nimstead\nremoved /Library/Application Support/Nimstead\nremoved /usr/local/lib/nimstead/nimstead_agent.py\nNimstead agent uninstalled. Delete this host on the Assets page to remove its findings, inventory, reports and jobs. Ledger events remain.\n",
+      "left_behind": [],
+      "still_loaded": false
+    }
+  },
+  "clt": {
+    "xcode_select": "/Applications/Xcode_16.4.app/Contents/Developer",
+    "python": "/Applications/Xcode_16.4.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/bin/python3.9",
+    "root_only": "/Applications/Xcode_16.4.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/bin/python3.9 is owned by uid 501, not root",
+    "install_rc": 1,
+    "tail": "2bdb5c8473ef8f876; config saved to /etc/nimstead/agent.json\nreported 2 packages\nwarning: plain HTTP server (dev only)\ncurl: (22) The requested URL returned error: 404\nnote: the server has no signed Mac runtime yet; using the Command Line Tools' Python until a signed update brings one\nnimstead-agent: error: won't run /Applications/Xcode_16.4.app/Contents/Developer/usr/bin/python3 as root from launchd: /Applications/Xcode_16.4.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/bin/python3.9 is owned by uid 501, not root (rerun the install command: it brings its own Python)\n",
+    "ok": true,
+    "outcome": "refused, as it must be",
+    "uninstall": {
+      "rc": 0,
+      "out": "removed /etc/nimstead\nremoved /var/lib/nimstead\nremoved /Library/Application Support/Nimstead\nremoved /usr/local/lib/nimstead/nimstead_agent.py\nNimstead agent uninstalled. Delete this host on the Assets page to remove its findings, inventory, reports and jobs. Ledger events remain.\n",
+      "left_behind": [],
+      "still_loaded": false
+    }
+  },
+  "log": [
+    {
+      "step": "install.sh (signed runtime)",
+      "rc": 0,
+      "tail": "runtime sha256: 8605476470d3fedd34330aa4f4180aed2a4202357148b50feb7827382e574c1f\nagent sha256: f848db3d4f5346e9a0dcc8f2da33548654da25651d8a9f716477eb457931b1c5\nenrolled as asset 6ba9b9cd2f4540eda955fae1cdbc0bef; config saved to /etc/nimstead/agent.json\nreported 2 packages\nscheduled: inventory every 6 hours and at startup\nNimstead agent installed.\nwarning: plain HTTP server (dev only)\n"
+    },
+    {
+      "step": "enrolled and reported",
+      "os_name": "macOS 15.8.3 (24H241)",
+      "last_seen": "2026-12-11T23:46:08.760750",
+      "program": "/Library/Application Support/Nimstead/runtime/8605476470d3/python/bin/python3"
+    },
+    {
+      "step": "launchd ran it",
+      "second_report": "2026-12-11T23:46:42.637099",
+      "last_exit": [
+        "0"
+      ]
+    },
+    {
+      "step": "doctor",
+      "rc": 0,
+      "lines": [
+        "ok    schedule: systems.nimstead.agent loaded"
+      ]
+    },
+    {
+      "step": "uninstall",
+      "rc": 0,
+      "out": "removed /Library/LaunchDaemons/systems.nimstead.agent.plist\nremoved /etc/nimstead\nremoved /var/lib/nimstead\nremoved /Library/Application Support/Nimstead\nremoved /usr/local/lib/nimstead/nimstead_agent.py\nNimstead agent uninstalled. Delete this host on the Assets page to remove its findings, inventory, reports and jobs. Ledger events remain.\n",
+      "left_behind": [],
+      "still_loaded": false
+    },
+    {
+      "step": "install.sh (no signed runtime)",
+      "rc": 1,
+      "tail": "agent sha256: f848db3d4f5346e9a0dcc8f2da33548654da25651d8a9f716477eb457931b1c5\nenrolled as asset 7c76c0f53a514d22bdb5c8473ef8f876; config saved to /etc/nimstead/agent.json\nreported 2 packages\nwarning: plain HTTP server (dev only)\ncurl: (22) The requested URL returned error: 404\nnote: the server has no signed Mac runtime yet; using the Command Line Tools' Python until a signed update brings one\nnimstead-agent: error: won't run /Applications/Xcode_16.4.app/Contents/Developer/usr/bin/python3 as root from launchd: /Applications/Xcode_16.4.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/bin/python3.9 is owned by uid 501, not root (rerun the install command: it brings its own Python)\n",
+      "python": "/Applications/Xcode_16.4.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/bin/python3.9"
+    },
+    {
+      "step": "command line tools fallback",
+      "xcode_select": "/Applications/Xcode_16.4.app/Contents/Developer",
+      "python": "/Applications/Xcode_16.4.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/bin/python3.9",
+      "root_only": "/Applications/Xcode_16.4.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/bin/python3.9 is owned by uid 501, not root",
+      "install_rc": 1,
+      "ok": true,
+      "outcome": "refused, as it must be",
+      "uninstall": {
+        "rc": 0,
+        "out": "removed /etc/nimstead\nremoved /var/lib/nimstead\nremoved /Library/Application Support/Nimstead\nremoved /usr/local/lib/nimstead/nimstead_agent.py\nNimstead agent uninstalled. Delete this host on the Assets page to remove its findings, inventory, reports and jobs. Ledger events remain.\n",
+        "left_behind": [],
+        "still_loaded": false
+      }
+    }
+  ]
+}

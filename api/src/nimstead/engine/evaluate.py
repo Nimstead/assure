@@ -392,6 +392,27 @@ def _mac_unread(inv: Inventory, source: str, product: str) -> Verdict:
                    blocker=source, detail=str(detail)[:300])
 
 
+def _mac_end_of_life(inv: Inventory, c: Content, major: str) -> Verdict:
+    """A macOS major past its end of support gets no advisories: one EOL:macos-<major> check, naming the oldest major Apple still
+    supports. Judged as of when the inventory was read."""
+    vid = f"EOL:{lifecycle.MACOS_EOL}-{major}"
+    base = {"check": vid, "family": "macos", "ecosystem": lifecycle.ECOSYSTEM, "product": f"macOS {major}", "vuln_id": vid,
+            "instance": f"macOS {major}", "source": "endoflife.date", "observed": "macOS (sw_vers)"}
+    end, read = (c.eol or {}).get(major), (inv.collected_at or "")[:10]
+    if end is None or (isinstance(end, str) and not read):
+        why = ("no end-of-support data is loaded for it" if c.eol is None else f"endoflife.date lists no macOS {major}" if end is None
+               else "when the inventory was read isn't known")
+        return Verdict(outcome=Outcome.UNDETERMINED, reason="eol-unknown", detail=why, **base)
+    raise_ = "The date is endoflife.date's summary of Apple's support for each macOS major version"
+    if end is True or (isinstance(end, str) and end < read):
+        live = sorted((int(k) for k, e in c.eol.items() if k.isdigit() and (e is False or (isinstance(e, str) and e >= read))))
+        then = f"; the oldest macOS Apple still supports is macOS {live[0]}" if live else ""
+        return Verdict(outcome=Outcome.VULNERABLE, grade=Grade.REASONABLE, detail=raise_,
+                       summary=f"macOS {major}: no security updates" + (f" since {end}" if isinstance(end, str) else "") + then, **base)
+    return Verdict(outcome=Outcome.NOT_VULNERABLE, grade=Grade.REASONABLE, detail=raise_,
+                   summary=f"macOS {major}: supported" + (f" until {end}" if isinstance(end, str) else ", no end date announced"), **base)
+
+
 def _evaluate_macos(inv: Inventory, c: Content, prior) -> list[Verdict]:
     """A Mac (tasks/plan-macos.md): its macOS against its own major's records, Safari against its own line's. A CVE the macOS row
     already has open isn't opened again on Safari's: the same update fixes both."""
@@ -405,6 +426,18 @@ def _evaluate_macos(inv: Inventory, c: Content, prior) -> list[Verdict]:
     on_os = {v.vuln_id for v in out if v.outcome == Outcome.VULNERABLE and v.product.startswith("macOS ")}
     out = [replace(v, outcome=Outcome.UNDETERMINED, reason="on-os-row", grade=None)
            if v.product.startswith("Safari ") and v.outcome == Outcome.VULNERABLE and v.vuln_id in on_os else v for v in out]
+    os_ = next((i for i in found if i.source == "sw_vers"), None)
+    current = None
+    if os_:  # past its end, no advisory isn't evidence: what reads not vulnerable on that major is undetermined
+        eol = _mac_end_of_life(inv, c, os_.keys[0].split(" ")[1])
+        if eol.outcome == Outcome.VULNERABLE:
+            out = [replace(v, outcome=Outcome.UNDETERMINED, reason="end-of-life", grade=None)
+                   if v.product == os_.keys[0] and v.outcome == Outcome.NOT_VULNERABLE else v for v in out]
+        out.append(eol)
+        current = eol.vuln_id
+    if inv.source("sw_vers").state == "ok" and os_:  # an upgrade: the old major's end of support is gone
+        out += [Verdict(vuln, "macos", e, product, Outcome.NOT_APPLICABLE, vuln_id=vuln, reason="removed", instance=product)
+                for e, product, vuln in sorted(set(prior)) if e == lifecycle.ECOSYSTEM and vuln.startswith(f"EOL:{lifecycle.MACOS_EOL}-") and vuln != current]
     out += _carry_forward(out, prior, inv, c)
     return _sorted(out)
 

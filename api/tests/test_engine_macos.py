@@ -73,7 +73,7 @@ def test_each_later_fix_in_its_major_is_vulnerable_and_graded_by_its_source():
 
 def test_the_latest_release_of_a_major_has_nothing_vulnerable():
     vs = evaluate(mac("26.7.3"), CONTENT)
-    os_ = [v for v in vs if v.product == "macOS 26"]
+    os_ = [v for v in vs if v.product == "macOS 26" and v.ecosystem == "Apple"]
     assert os_ and all(v.outcome == Outcome.NOT_VULNERABLE for v in os_)
 
 
@@ -91,7 +91,7 @@ def test_a_background_security_improvement_counts_as_its_fix_only_on_its_own_rel
 
 
 def test_a_major_with_no_records_is_undetermined_with_what_to_do():
-    [v] = [v for v in evaluate(mac("28.0", safari=None), CONTENT) if v.product == "macOS 28"]
+    [v] = [v for v in evaluate(mac("28.0", safari=None), CONTENT) if v.product == "macOS 28" and v.ecosystem == "Apple"]
     assert (v.outcome, v.reason) == (Outcome.UNDETERMINED, "major-not-in-feed") and "major-not-in-feed" in REASONS
 
 
@@ -161,3 +161,58 @@ def test_the_report_speaks_of_a_mac():
     [g] = [g for g in out["vulnerable"] if g["product"] == "macOS 26"]
     assert g["action"] == "Update macOS to 26.7.3 or later" and g["family"] == "macos"
     assert "macos" in out["coverage"]["families"] and report.NOT_YET_MAC in out["coverage"]["statements"]
+
+
+# --- T6: end of support (endoflife.date's macos cycles, recorded 2026-12-11) ---
+
+def eol_content():
+    from nimstead import lifecycle
+    cycles = lifecycle.parse_eol(json.loads((FIX / "endoflife_macos.json").read_text(encoding="utf-8")))
+    return Content.make(RECORDS, kev={"CVE-2026-111497"}, eol=cycles)
+
+
+def test_a_mac_past_its_majors_end_gets_one_finding_naming_the_oldest_supported_major():
+    vs = evaluate(mac("14.8.9", safari="26.6.1"), eol_content())
+    [e] = [v for v in vs if v.vuln_id and v.vuln_id.startswith("EOL:")]
+    assert (e.vuln_id, e.outcome, e.ecosystem, e.family) == ("EOL:macos-14", Outcome.VULNERABLE, "Lifecycle", "macos")
+    assert "since 2026-09-14" in e.summary and "macOS 15" in e.summary
+    # past its end, no advisory isn't evidence: what would read not vulnerable on macOS 14 is undetermined instead
+    os_ = [v for v in vs if v.product == "macOS 14" and v.ecosystem == "Apple"]
+    assert os_ and not [v for v in os_ if v.outcome == Outcome.NOT_VULNERABLE] and {v.reason for v in os_ if v.outcome == Outcome.UNDETERMINED} == {"end-of-life"}
+
+
+def test_a_supported_major_says_so_and_unknown_support_is_undetermined():
+    [e] = [v for v in evaluate(mac("26.7.3"), eol_content()) if v.vuln_id == "EOL:macos-26"]
+    assert e.outcome == Outcome.NOT_VULNERABLE
+    [u] = [v for v in evaluate(mac("26.7.3"), CONTENT) if v.vuln_id == "EOL:macos-26"]  # no endoflife.date data loaded
+    assert (u.outcome, u.reason) == (Outcome.UNDETERMINED, "eol-unknown")
+
+
+def test_upgrading_to_a_supported_major_closes_the_end_of_support_finding():
+    prior = [("Lifecycle", "macOS 14", "EOL:macos-14")]
+    [gone] = [v for v in evaluate(mac("15.8.3"), eol_content(), prior) if v.vuln_id == "EOL:macos-14"]
+    assert (gone.outcome, gone.reason) == (Outcome.NOT_APPLICABLE, "removed")
+    failed = {"sw_vers": {"state": "failed", "count": 0}, "safari": {"state": "ok", "count": 1}}
+    held = [v for v in evaluate(mac(None, sources=failed), eol_content(), prior) if v.vuln_id == "EOL:macos-14"]
+    assert not [v for v in held if v.proves_absent]  # an unread Mac proves no upgrade: rescan keeps the finding open
+
+
+def test_end_of_support_opens_and_closes_through_the_api(env):
+    from test_api import user
+
+    from nimstead import lifecycle
+    s = make_sessionmaker(env)()
+    cycles = lifecycle.parse_eol(json.loads((FIX / "endoflife_macos.json").read_text(encoding="utf-8")))
+    s.merge(Advisory(id="EOL-macos", ecosystem="EOL", package="macos", modified="2026-12-11", record={"id": "EOL-macos", "cycles": cycles}))
+    s.commit()
+    c = user(env)
+    token = c.post("/api/enroll-tokens").json()["token"]
+    a = c.post("/api/agent/enroll", json={"token": token, "hostname": "mac-1", "os_name": "macOS 14.8.9", "ecosystem": "macOS"}).json()
+    h = {"Authorization": f"Bearer {a['agent_key']}"}
+
+    def report(inv):
+        assert c.post("/api/agent/inventory", json=inv.to_doc(), headers=h).status_code == 200
+        return {f["vuln_id"]: st for st in ("open", "resolved") for f in c.get(f"/api/findings?status={st}").json()}
+
+    assert report(mac("14.8.9", safari=None))["EOL:macos-14"] == "open"
+    assert report(mac("15.8.3", safari=None))["EOL:macos-14"] == "resolved"

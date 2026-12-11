@@ -128,7 +128,7 @@ def host_checks(pkgs: list, facts: dict, today, eol: dict | None = None, drivers
 def _linux_eol(key: tuple) -> bool:
     """A Linux release's end of support (`EOL:<distro>-<release>`), which only the engine judges (DECISIONS 85). Windows and app
     end of support share the `EOL:` prefix but come from host_checks, so the distro's name tells them apart."""
-    return key[0] == lifecycle.ECOSYSTEM and key[2].startswith(tuple(f"EOL:{p}-" for p in lifecycle.DISTRO_EOL.values()))
+    return key[0] == lifecycle.ECOSYSTEM and key[2].startswith(tuple(f"EOL:{p}-" for p in (*lifecycle.DISTRO_EOL.values(), lifecycle.MACOS_EOL)))
 
 
 def _closing_index(verdicts: list | None) -> tuple[dict, set] | None:

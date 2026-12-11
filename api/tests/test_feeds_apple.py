@@ -190,3 +190,27 @@ def test_update_all_runs_it_only_when_a_mac_has_reported(monkeypatch, s):
     s.commit()
     out = feeds.update_all(s)
     assert out["apple"] == {"rows": 0} and ran == [1] and "Apple" not in out["osv"]
+
+
+def test_end_of_support_syncs_for_macs_and_a_linux_only_org_syncs_as_before(monkeypatch, s):
+    from nimstead import lifecycle
+    from nimstead.db import Asset, InstalledPackage, Org
+    eol = []
+    monkeypatch.setattr(feeds, "rescan", lambda *a, **k: {})
+    monkeypatch.setattr(feeds, "sync_apple", lambda session, client=None: {"rows": 0})
+    monkeypatch.setattr(feeds, "sync_osv", lambda *a, **k: {})
+    monkeypatch.setattr(feeds, "sync_eol", lambda session, client=None: eol.append(1) or {})
+    for name in ("sync_kev", "sync_epss", "sync_nvd", "sync_metasploit", "sync_exploitdb"):
+        monkeypatch.setattr(feeds, name, lambda *a, **k: 0)
+    monkeypatch.setattr(feeds.updates, "check", lambda session: {})
+    s.add(org := Org(name="o"))
+    s.flush()
+    s.add(host := Asset(org_id=org.id, hostname="deb", agent_key_hash="h"))
+    s.flush()
+    s.add(InstalledPackage(asset_id=host.id, ecosystem="Debian:12", name="openssl", version="3.0.11-1~deb12u2"))
+    s.commit()
+    assert "eol" not in feeds.update_all(s) and not eol  # as before: Linux alone doesn't run it
+    s.add(InstalledPackage(asset_id=host.id, ecosystem="Apple", name="macOS 14", version="14.8.9"))
+    s.commit()
+    assert "eol" in feeds.update_all(s) and eol == [1]
+    assert lifecycle.MACOS_EOL in lifecycle.eol_products()

@@ -126,7 +126,9 @@ def load(s: Session, inv: Inventory, cache: dict | None = None) -> Content:
     loaded = {e for e in (*app_ecos, *mac, *([] if distro else ECOSYSTEMS))
               if _once(cache, ("engine", "loaded", e), lambda e=e: s.scalar(select(Advisory.id).where(Advisory.ecosystem == e).limit(1)) is not None)}
     if not distro:
-        return Content.make(records, kev, cvss, loaded, memo=cache)
+        mac_eol = _once(cache, ("engine", "eol", lifecycle.MACOS_EOL), lambda: s.scalar(
+            select(Advisory.record).where(Advisory.ecosystem == "EOL", Advisory.package == lifecycle.MACOS_EOL))) if mac else None
+        return Content.make(records, kev, cvss, loaded, eol=(mac_eol or {}).get("cycles"), memo=cache)
     universe = _once(cache, ("engine", "universe", distro),
                      lambda: frozenset(s.scalars(select(Advisory.package).where(Advisory.ecosystem == distro).distinct())))
     cycle = lifecycle.distro_cycle(distro)

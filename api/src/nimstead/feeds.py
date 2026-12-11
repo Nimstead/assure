@@ -311,7 +311,7 @@ def sync_eol(session: Session, client=None) -> dict:
     Other errors propagate. Commit all successful merges once, including other
     pending changes. Database errors are not caught or rolled back here."""
     out = {}
-    for product in sorted({p for p, _ in lifecycle.APP_EOL.values()} | set(lifecycle.DISTRO_EOL.values())):
+    for product in lifecycle.eol_products():
         try:
             url = lifecycle.THUNDERBIRD_URL if product == "thunderbird" else lifecycle.EOL_URL.format(product)
             r = _client(client).get(url, headers={"Accept": "application/json"})
@@ -678,8 +678,9 @@ def update_all(session: Session, client=None) -> dict:
     out["neighbours_pruned"] = guarded("neighbour clean-up", prune)
     if session.scalar(select(Neighbour.ip).limit(1)) is not None:  # names for devices agents saw, once there are any
         out["oui"] = guarded("MAC vendors", lambda: oui.sync(session, lambda url, limit: _get(client, url, limit)))
-    if "WinApp" in in_use:
+    if in_use & {"WinApp", apple.ECOSYSTEM}:
         out["eol"] = guarded("endoflife.date", lambda: sync_eol(session, client=client))
+    if "WinApp" in in_use:
         try:
             out["cvelist"] = sync_cvelist(session, client=client)
         except (httpx.HTTPError, ValueError, zipfile.BadZipFile) as e:

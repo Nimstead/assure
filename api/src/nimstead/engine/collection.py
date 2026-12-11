@@ -8,9 +8,10 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-from nimstead import msproducts, sbom, winapps
+from nimstead import apple, msproducts, sbom, winapps
 from nimstead.db import Asset, InstalledPackage
 from nimstead.match import normalize_ecosystem
+from nimstead.versions import apple_cmp
 
 DOC_VERSION = 1
 MAX_DOC_BYTES = 4_000
@@ -27,6 +28,8 @@ MS_READ_DIRECTLY = frozenset((".NET runtime", ".NET SDK", ".NET Framework", "ASP
 _ONE_PER_SOURCE = (".NET runtime", ".NET SDK", "ASP.NET Core", "SQL Server")  # architecture or instance: each is its own install
 WINDOWS_SOURCES = ("windows_build", "uninstall", "user_hives", "microsoft_products", "host_facts", "drivers")
 LINUX_SOURCES = ("os_release", "package_db")
+MAC_SOURCES = ("sw_vers", "safari")
+MACOS = "macOS"  # a Mac agent's ecosystem; its rows are Apple's: "macOS <major>" and "Safari" (tasks/plan-macos.md)
 LINUX = ("Debian", "Ubuntu", "Alpine", "Rocky Linux", "AlmaLinux", "Red Hat", "SUSE", "openSUSE")  # the distros' own advisory feeds
 _MANAGER = {"Debian": "dpkg", "Ubuntu": "dpkg", "Alpine": "apk"}  # the rest are rpm
 # what the agent's opt-in scans read outside the OS package manager: (source, ecosystem, label)
@@ -178,7 +181,12 @@ class Inventory:
     @property
     def is_linux(self) -> bool:
         """A Linux agent's report, even one whose distribution no feed maps (it still says what it read)."""
-        return linux(self.ecosystem) or "os_id" in self.facts
+        return linux(self.ecosystem) or ("os_id" in self.facts and self.ecosystem != MACOS)  # a Mac sends os_id too
+
+    @property
+    def is_mac(self) -> bool:
+        """A Mac agent's report (agent 0.14.0 and later)."""
+        return self.ecosystem == MACOS
 
     @functools.cached_property
     def _counts(self) -> Counter:
@@ -247,7 +255,7 @@ class Inventory:
     def sources(self) -> list[Source]:
         """Return source results for this inventory, including SBOM status when applicable."""
         names = [] if self.kind == "application" else (sorted((self.document or {}).get("sources", {}))
-                                                         or (LINUX_SOURCES if linux(self.ecosystem) else WINDOWS_SOURCES))
+                                                         or (LINUX_SOURCES if linux(self.ecosystem) else MAC_SOURCES if self.is_mac else WINDOWS_SOURCES))
         return [self.source(n) for n in names] + ([self.source("sbom")] if self.kind == "application" or self.sbom_rows else [])
 
 
@@ -361,9 +369,46 @@ def installs(inv: Inventory) -> list[Install]:
     return out
 
 
+_MAC_OS = re.compile(r"macOS (\d{1,3})")
+_BSI = re.compile(r"\([a-z]\)")
+
+
+def _mac_version(v: str) -> bool:
+    try:
+        apple_cmp(v, "0")
+        return True
+    except ValueError:
+        return False
+
+
+def mac_installs(inv: Inventory) -> list[Install]:
+    """A Mac's OS, as `macOS <major>` with its Background Security Improvement letter when one is applied ("26.3.1 (a)"), and
+    its Safari, judged on Safari's own line (`Safari <major>`): both read directly, from sw_vers and Safari's Info.plist."""
+    extra = inv.facts.get("os_version_extra")
+    extra = extra if isinstance(extra, str) and _BSI.fullmatch(extra) else None
+    build = inv.facts.get("os_build") if isinstance(inv.facts.get("os_build"), str) else None
+    out = []
+    for p in inv.packages:
+        if p.get("ecosystem") != apple.ECOSYSTEM:
+            continue
+        name, ver = p["name"], p["version"]
+        if m := _MAC_OS.fullmatch(name):
+            v = f"{ver} {extra}" if extra else ver
+            ok = _mac_version(v) and ver.split(".")[0] == m[1]
+            out.append(Install("macos", apple.ECOSYSTEM, (name,), v, f"macOS {v}" + (f" ({build})" if build else ""), "sw_vers", "sw_vers", True,
+                               comparable=ok))
+        elif name == "Safari":
+            ok = _mac_version(ver)
+            out.append(Install("macos", apple.ECOSYSTEM, (f"Safari {ver.split('.')[0]}" if ok else "Safari",), ver, f"Safari {ver}",
+                               "Safari's Info.plist", "safari", True, comparable=ok))
+    return sorted(out, key=lambda i: (i.keys, i.instance))
+
+
 def _installs(inv: Inventory) -> list[Install]:
     if linux(inv.ecosystem):
         return linux_installs(inv)
+    if inv.is_mac:
+        return mac_installs(inv)
     os_product = next((p["name"] for p in inv.packages if p.get("ecosystem") == "Windows"), None)
     out = {}
     for p in inv.packages:

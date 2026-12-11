@@ -17,16 +17,18 @@ from nimstead.engine.model import REASONS, Outcome, Verdict
 from nimstead.versions import comparator_for, sort_key
 
 FAMILIES = {"os": "Windows itself", "microsoft": "Microsoft products", "app": "Third-party apps", "distro": "Distribution packages",
-            "application": "Applications outside the package manager"}
+            "application": "Applications outside the package manager", "macos": "macOS and Safari"}
 SOURCE_NAMES = {"windows_build": "Windows build", "uninstall": "Uninstall entries", "user_hives": "Signed-out users' apps",
                 "microsoft_products": "Microsoft products", "host_facts": "Host facts", "drivers": "Drivers",
                 "os_release": "Platform (os-release)", "package_db": "Package database",
-                **{src: label for src, _, label in AGENT_APPS}, "sbom": "SBOM"}
+                **{src: label for src, _, label in AGENT_APPS}, "sbom": "SBOM", "sw_vers": "macOS version (sw_vers)", "safari": "Safari"}
 NOT_YET = ("End of support, Windows settings and drivers aren't judged by this report yet: they stay findings in the normal view. "
            "Settings are read here only to show how they combine with vulnerabilities into attack paths.")
 NOT_YET_LINUX = ("Livepatch, services still running replaced libraries, and software outside the package manager other than Python and npm packages "
                  "and Java archives (vendored binaries, self-installed tools) aren't judged by this report yet. "
                  "Kernels installed but not running are judged, and marked so. Containers running on it are judged as images of their own.")
+NOT_YET_MAC = ("Apps other than Safari and Mac settings aren't judged by this report yet. Nimstead doesn't update macOS: "
+               "Software Update or your MDM does, and the next report closes what it fixed.")
 NOT_YET_SBOM = "Only components with a package URL in an ecosystem the advisory feeds cover are judged."
 NOT_YET_IMAGE = ("A container image: its distribution packages are judged, read from the running container's own package database. "
                  "Python, npm and Java packages inside it, and anything installed outside its package manager, aren't read yet.")
@@ -67,7 +69,8 @@ def _vulnerable(verdicts: list[Verdict]) -> list[dict]:
         vs.sort(key=lambda v: (not v.kev, -(v.cvss or 0), v.vuln_id))
         fix = _highest({v.fixed for v in vs if v.fixed}, vs[0].ecosystem)
         kb = next((v.kb for v in vs if v.fixed == fix and v.kb), None)
-        action = ((f"Install KB{kb}, then restart" if kb else f"Update Windows to build {fix} or later") if family == "os" else f"Update to {fix} or later") if fix else "No fix is published yet"
+        action = ((f"Install KB{kb}, then restart" if kb else f"Update Windows to build {fix} or later") if family == "os"
+                  else f"Update {product.split(' ')[0]} to {fix} or later" if family == "macos" else f"Update to {fix} or later") if fix else "No fix is published yet"
         expected = f"at least {fix}" if fix else "no fixed version published"
         if vs[0].ecosystem == lifecycle.ECOSYSTEM:
             action, expected = "Upgrade to a supported release", "a release that still gets security updates"
@@ -138,12 +141,13 @@ def _installs(verdicts: list[Verdict]) -> list[dict]:
 def _subject(inv: Inventory) -> str:
     """What the report is about, as its sentences name it."""
     return ("this image's packages" if inv.kind == "image" else "this application's components" if inv.kind == "application"
-            else f"this host's {'package' if inv.is_linux else 'Windows'} patch state")
+            else "this Mac's patch state" if inv.is_mac else f"this host's {'package' if inv.is_linux else 'Windows'} patch state")
 
 
 def _coverage(inv: Inventory, content: Content, verdicts: list[Verdict]) -> dict:
     families = {}
     main = (("application",) if inv.kind == "application" and not inv.is_linux else ("distro", "application") if inv.is_linux
+            else ("macos",) if inv.is_mac
             else ("os", "microsoft", "app", "application"))
     for fam, label in FAMILIES.items():
         vs = [v for v in verdicts if v.family == fam]
@@ -169,13 +173,13 @@ def _coverage(inv: Inventory, content: Content, verdicts: list[Verdict]) -> dict
     return {"sources": [{"name": s.name, "label": SOURCE_NAMES.get(s.name, s.name), "state": s.state, "count": s.count, "error": s.error} for s in inv.sources()],
             "families": families, "applications": apps,
             "statements": [*stated, *said, NOT_YET_SBOM if inv.kind == "application" else NOT_YET_IMAGE if inv.kind == "image"
-                           else NOT_YET_LINUX if inv.is_linux else NOT_YET]}
+                           else NOT_YET_LINUX if inv.is_linux else NOT_YET_MAC if inv.is_mac else NOT_YET]}
 
 
 def _assessed(verdicts: list[Verdict], inv: Inventory) -> bool:
     """Patch state was judged: an OS or package verdict with evidence (an SBOM's components, for an application; its distribution
     packages too, for an image's SBOM). A release's end-of-support date alone isn't that."""
-    fams = ("application", "distro") if inv.kind == "application" else ("os", "distro")
+    fams = ("application", "distro") if inv.kind == "application" else ("os", "distro", "macos")
     return any(v.outcome in DETERMINED and v.family in fams and v.ecosystem != lifecycle.ECOSYSTEM for v in verdicts)
 
 

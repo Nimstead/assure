@@ -9,10 +9,11 @@ from collections import defaultdict
 from dataclasses import replace
 from operator import attrgetter
 
-from nimstead import lifecycle, msproducts, risk, sbom, winapps
+from nimstead import apple, lifecycle, msproducts, risk, sbom, winapps
 from nimstead.engine.collection import (
     _APP_SOURCE,
     AGENT_APPS,
+    MAC_SOURCES,
     MS_FACTS,
     MS_UNINSTALL,
     Install,
@@ -39,7 +40,8 @@ _RAISE = {"unread": "A source it depends on wasn't fully read: fix that and scan
           "self-reported": "The version is what the product says of itself, and the range is NVD's: not a file reading against the vendor's own statement",
           "self-reported-vendor": "The version is what the product says of itself, not read from its files; the fix is the vendor's own statement",
           "app": "The version is the install's own metadata, read from its files; the fix is an advisory database's, not the maintainer's own statement",
-          "sbom": "An SBOM states what was built, not what's running: an agent reading the deployed files would raise this"}
+          "sbom": "An SBOM states what was built, not what's running: an agent reading the deployed files would raise this",
+          "sofa": "The fix is SOFA's index of Apple's security notes: Apple published no machine-readable advisory (CSAF) for that release"}
 _ADVISORY_DB = {"GHSA": "GitHub Advisory Database", "PYSEC": "PyPA Advisory Database", "MAL": "OpenSSF Malicious Packages"}
 _SKIPPED = {"no_purl": "{n} with no package URL",  # an SBOM's components that weren't judged, by sbom.parse's reason
             "no_distro": "{n} OS packages whose package URL names no distribution release",
@@ -82,6 +84,8 @@ def _fix_source(rec: dict, eco: str) -> str:
     rid = rec["id"]
     if eco in sbom.ECOSYSTEMS:
         return _ADVISORY_DB.get(rid.split("-")[0], "OSV")
+    if rid.startswith("APPLE-"):  # Apple's own CSAF, or SOFA's list where Apple published none (tasks/plan-macos.md)
+        return "Apple" if (rec.get("database_specific") or {}).get("source") == "csaf" else "SOFA"
     if rid.startswith("OFFICE-") or rid.startswith("MSRC-") or eco in ("Windows", msproducts.ECOSYSTEM):
         return "MSRC"
     return "CVE List" if rid.endswith("-v5") else "NVD"
@@ -147,7 +151,8 @@ def _judge_once(inv: Inventory, i: Install, c: Content) -> list[Verdict]:
         return []  # the feed covers the whole ecosystem: nothing to check against. Counted in coverage, never called clean
     if not recs:
         missing = i.ecosystem not in c.feeds
-        return [Verdict(f"product:{key}", outcome=Outcome.NOT_RUN if missing else Outcome.UNDETERMINED, reason="feed-missing" if missing else "no-advisories", **base)]
+        why = "feed-missing" if missing else "major-not-in-feed" if i.ecosystem == apple.ECOSYSTEM else "no-advisories"
+        return [Verdict(f"product:{key}", outcome=Outcome.NOT_RUN if missing else Outcome.UNDETERMINED, reason=why, **base)]
     pending = inv.facts.get("pending_reboot")
     grade = _ceiling(i)
     if read.state != "ok" or (i.family == "os" and pending is None):  # R6.1: the method actually used lowers the ceiling
@@ -172,6 +177,7 @@ def _judge_once(inv: Inventory, i: Install, c: Content) -> list[Verdict]:
         score = risk.cvss_base(rec.get("severity"))
         nvd = max((c.cvss[x] for x in ids if x in c.cvss), default=None)
         v |= {"cvss": score, "cvss_source": v["source"]} if score is not None else {"cvss": nvd, "cvss_source": "NVD" if nvd is not None else None}
+        g, w = (Grade.REASONABLE, _RAISE["sofa"]) if grade == Grade.CONFIRMED and v["source"] == "SOFA" else (grade, why)
         if i.family == "os" and _other_line(i.version, group, key):
             out.append(Verdict(outcome=Outcome.UNDETERMINED, reason="release-line", fixed=fix, **v))
             continue
@@ -186,12 +192,12 @@ def _judge_once(inv: Inventory, i: Install, c: Content) -> list[Verdict]:
             out.append(Verdict(outcome=Outcome.UNDETERMINED, reason="incomparable", fixed=fix, **v))
         elif found:
             status = (_vendor_status(group, key, i.ecosystem) if distro else "no-fix-yet") if found[0].fixed is None else None
-            out.append(Verdict(outcome=Outcome.VULNERABLE, grade=grade, fixed=found[0].fixed, detail=why, pending_reboot=bool(i.family == "os" and pending),
+            out.append(Verdict(outcome=Outcome.VULNERABLE, grade=g, fixed=found[0].fixed, detail=w, pending_reboot=bool(i.family == "os" and pending),
                                vendor_status=status, **v))
         elif i.family == "os" and pending:  # T16: reported as pending, not as fixed
             out.append(Verdict(outcome=Outcome.UNDETERMINED, reason="pending-reboot", fixed=fix, **v))
         else:
-            out.append(Verdict(outcome=Outcome.NOT_VULNERABLE, grade=grade, fixed=fix, detail=why, **v))
+            out.append(Verdict(outcome=Outcome.NOT_VULNERABLE, grade=g, fixed=fix, detail=w, **v))
     return out
 
 
@@ -231,6 +237,8 @@ def _read_in_full(inv: Inventory, eco: str) -> bool:
         names = (*READ_FROM[eco], "user_hives", "windows_build")
     elif eco in READ_FROM:
         names = READ_FROM[eco]
+    elif eco == apple.ECOSYSTEM:  # a macOS upgrade, or Safari's next line: gone once both were read
+        names = MAC_SOURCES
     elif eco in sbom.ECOSYSTEMS:
         agent = eco in _APP_SOURCE and inv.kind != "application"
         names = (*([_APP_SOURCE[eco][0]] if agent else []), *(["package_db"] if agent and inv.is_linux else []),  # a Linux list read short keeps the old app rows too (DECISIONS 83)
@@ -254,8 +262,8 @@ def _carry_forward(verdicts: list[Verdict], prior, inv: Inventory | None = None,
     held, full = None, {}  # each built only when needed: most scans answer every finding, and an old agent's sources are never read in full
     out = []
     for eco, product, vuln in unanswered:
-        if (eco in ("Windows", msproducts.ECOSYSTEM, winapps.ECOSYSTEM, *sbom.ECOSYSTEMS) or linux(eco)) and (eco, product) not in gone:
-            family = {"Windows": "os", msproducts.ECOSYSTEM: "microsoft", winapps.ECOSYSTEM: "app"}.get(eco, "application" if eco in sbom.ECOSYSTEMS else "distro")
+        if (eco in ("Windows", msproducts.ECOSYSTEM, winapps.ECOSYSTEM, apple.ECOSYSTEM, *sbom.ECOSYSTEMS) or linux(eco)) and (eco, product) not in gone:
+            family = {"Windows": "os", msproducts.ECOSYSTEM: "microsoft", winapps.ECOSYSTEM: "app", apple.ECOSYSTEM: "macos"}.get(eco, "application" if eco in sbom.ECOSYSTEMS else "distro")
             if inv and eco not in full:
                 full[eco] = _read_in_full(inv, eco)
             if full.get(eco) and held is None:
@@ -376,6 +384,31 @@ def _evaluate_linux(inv: Inventory, c: Content, prior) -> list[Verdict]:
     return _sorted(out)
 
 
+def _mac_unread(inv: Inventory, source: str, product: str) -> Verdict:
+    """No row from this source: never clean. Failed, partial or missing, it's undetermined, with the read that stopped it."""
+    s = inv.source(source)
+    detail = s.error or (inv.facts.get("os_unmatched") if source == "sw_vers" else None) or f"the agent read {source} but sent no {product} entry"
+    return Verdict(f"product:{product.lower()}", "macos", apple.ECOSYSTEM, product, Outcome.UNDETERMINED, reason=s.reason or "precondition-unknown",
+                   blocker=source, detail=str(detail)[:300])
+
+
+def _evaluate_macos(inv: Inventory, c: Content, prior) -> list[Verdict]:
+    """A Mac (tasks/plan-macos.md): its macOS against its own major's records, Safari against its own line's. A CVE the macOS row
+    already has open isn't opened again on Safari's: the same update fixes both."""
+    found = installs(inv)
+    out: list[Verdict] = []
+    for source, product in (("sw_vers", "macOS"), ("safari", "Safari")):
+        if not any(i.source == source for i in found):
+            out.append(_mac_unread(inv, source, product))
+    for i in found:
+        out += _judge(inv, i, c)
+    on_os = {v.vuln_id for v in out if v.outcome == Outcome.VULNERABLE and v.product.startswith("macOS ")}
+    out = [replace(v, outcome=Outcome.UNDETERMINED, reason="on-os-row", grade=None)
+           if v.product.startswith("Safari ") and v.outcome == Outcome.VULNERABLE and v.vuln_id in on_os else v for v in out]
+    out += _carry_forward(out, prior, inv, c)
+    return _sorted(out)
+
+
 def evaluate(inv: Inventory, content: Content, prior: tuple | list = ()) -> list[Verdict]:
     """`prior`: (ecosystem, package, vuln_id) of findings already open on this host."""
     if inv.kind == "application":  # an SBOM and nothing else
@@ -394,6 +427,8 @@ def evaluate(inv: Inventory, content: Content, prior: tuple | list = ()) -> list
         return _sorted(out + _carry_forward(out, prior, inv, content))
     if linux(inv.ecosystem):
         return _evaluate_linux(inv, content, prior)
+    if inv.is_mac:
+        return _evaluate_macos(inv, content, prior)
     if inv.ecosystem != "Windows":
         why = inv.facts.get("os_unmatched") or f"this host reports {inv.ecosystem or 'nothing'}"
         out = [Verdict("product:platform", "distro" if inv.is_linux else "os", inv.ecosystem, inv.ecosystem or "unknown", Outcome.NOT_RUN,

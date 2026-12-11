@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from nimstead import lifecycle, msproducts, updates, winapps
+from nimstead import apple, lifecycle, msproducts, updates, winapps
 from nimstead.db import Advisory, Cvss, Kev
 from nimstead.engine.collection import Inventory, app_installs, installs, linux
 from nimstead.match import normalize_ecosystem
@@ -96,7 +96,8 @@ def load(s: Session, inv: Inventory, cache: dict | None = None) -> Content:
     wanted |= apps
     distro = normalize_ecosystem(inv.ecosystem) if linux(inv.ecosystem) else None
     app_ecos = sorted({e for e, _ in apps})
-    queried = (*ECOSYSTEMS, *app_ecos, *([distro] if distro else []))
+    mac = (apple.ECOSYSTEM,) if inv.is_mac else ()  # only a Mac's content names Apple's feed: other hosts' versions don't move
+    queried = (*ECOSYSTEMS, *mac, *app_ecos, *([distro] if distro else []))
     for eco in queried:
         names = sorted(k for e, k in wanted if e == eco and (e, k) not in cache)
         got: dict[str, list] = {n: [] for n in names}
@@ -122,7 +123,7 @@ def load(s: Session, inv: Inventory, cache: dict | None = None) -> Content:
         cache["engine", "vec", *k] = {c: vec_found[c] for c in cves_of[k] if c in vec_found}
     kev = set().union(*(cache["engine", "kev", *k] for k in records))
     cvss = {c: v for k in records for c, v in cache["engine", "cvss", *k].items()}
-    loaded = {e for e in (*app_ecos, *([] if distro else ECOSYSTEMS))
+    loaded = {e for e in (*app_ecos, *mac, *([] if distro else ECOSYSTEMS))
               if _once(cache, ("engine", "loaded", e), lambda e=e: s.scalar(select(Advisory.id).where(Advisory.ecosystem == e).limit(1)) is not None)}
     if not distro:
         return Content.make(records, kev, cvss, loaded, memo=cache)

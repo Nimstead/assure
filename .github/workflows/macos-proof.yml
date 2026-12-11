@@ -81,9 +81,9 @@ jobs:
           sleep 5
           sudo launchctl print system/systems.nimstead.spike > "$OUT/launchctl_print.txt" 2>&1; echo "print rc=$?"
           # a second bootstrap of a loaded label: does it fail, and with what?
-          sudo launchctl bootstrap system /Library/LaunchDaemons/systems.nimstead.spike.plist > "$OUT/launchctl_rebootstrap.txt" 2>&1; echo "rc=$?" >> "$OUT/launchctl_rebootstrap.txt"
-          sudo launchctl bootout system/systems.nimstead.spike; echo "bootout rc=$?"
-          sudo launchctl print system/systems.nimstead.spike > "$OUT/launchctl_after_bootout.txt" 2>&1; echo "rc=$?" >> "$OUT/launchctl_after_bootout.txt"
+          sudo launchctl bootstrap system /Library/LaunchDaemons/systems.nimstead.spike.plist > "$OUT/launchctl_rebootstrap.txt" 2>&1 || echo "rc=$?" >> "$OUT/launchctl_rebootstrap.txt"
+          sudo launchctl bootout system/systems.nimstead.spike && echo "bootout ok"
+          sudo launchctl print system/systems.nimstead.spike > "$OUT/launchctl_after_bootout.txt" 2>&1 || echo "rc=$?" >> "$OUT/launchctl_after_bootout.txt"
           sudo cat /tmp/nimstead-spike.out > "$OUT/launchd_run.txt"; cat "$OUT/launchd_run.txt"
           sudo rm -f /Library/LaunchDaemons/systems.nimstead.spike.plist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7

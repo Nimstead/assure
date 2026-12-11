@@ -196,8 +196,8 @@ def main(mode: str) -> int:
             raise SystemExit(f"unknown mode {mode}")
     except Exception as e:  # noqa: BLE001 - recorded in the run file, then re-raised as a failed run
         result["error"] = repr(e)[:3000]
-        log = (TMP / "api.log").read_text(errors="replace")
-        note("FAILED", error=repr(e)[:1500], agent_requests=[ln for ln in log.splitlines() if "/api/agent/" in ln][-20:], api_log=log[-1500:])
+        api_text = (TMP / "api.log").read_text(errors="replace")
+        note("FAILED", error=repr(e)[:1500], agent_requests=[ln for ln in api_text.splitlines() if "/api/agent/" in ln][-20:], api_log=api_text[-1500:])
     finally:
         server.terminate()
         result["log"] = log

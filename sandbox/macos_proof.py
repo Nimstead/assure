@@ -265,7 +265,8 @@ def scenario_proof(api, rel_dir, agent, key, db_url) -> dict:
     rc, out = install(api, token)
     assert rc == 0, out[-2000:]
     a = asset(api)
-    py = json.loads(sh("sudo", "cat", "/etc/nimstead/agent.json")[1])["python"]
+    # the bundled runtime is the LaunchDaemon's program (the config names a python only for the Command Line Tools' one)
+    py = json.loads(sh("sudo", "plutil", "-convert", "json", "-o", "-", f"/Library/LaunchDaemons/{LABEL}.plist")[1])["ProgramArguments"][0]
     cfg = json.loads(sh("sudo", "cat", "/etc/nimstead/agent.json")[1])
     inv = collected(py)
     reported = {p["name"]: p["version"] for p in inv["packages"] if p.get("ecosystem") == "MacApp"}

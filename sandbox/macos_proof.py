@@ -52,7 +52,8 @@ sign_spec = importlib.util.spec_from_file_location("sign_release", ROOT / "scrip
 sign_release = importlib.util.module_from_spec(sign_spec)
 sign_spec.loader.exec_module(sign_release)
 LABEL = "systems.nimstead.agent"
-LEFT_BEHIND = ("/Library/LaunchDaemons/systems.nimstead.agent.plist", "/etc/nimstead", "/var/lib/nimstead", "/usr/local/lib/nimstead",
+AGENT = "/Library/Application Support/Nimstead/agent/nimstead_agent.py"
+LEFT_BEHIND = ("/Library/LaunchDaemons/systems.nimstead.agent.plist", "/etc/nimstead", "/var/lib/nimstead",
                "/Library/Application Support/Nimstead")
 log: list[dict] = []
 # old curated apps for T10, pinned by the SHA-256 their publishers list (Mozilla's SHA256SUMS, VideoLAN's .sha256)
@@ -110,7 +111,7 @@ def install(api, token) -> tuple[int, str]:
 def uninstall() -> dict:
     cfg = json.loads(sh("sudo", "cat", "/etc/nimstead/agent.json")[1] or "{}")
     py = cfg.get("python") or "/usr/bin/python3"
-    rc, out = sh("sudo", py, "-I", "/usr/local/lib/nimstead/nimstead_agent.py", "uninstall", "--yes")
+    rc, out = sh("sudo", py, "-I", AGENT, "uninstall", "--yes")
     left = [p for p in LEFT_BEHIND if os.path.exists(p)]
     loaded = sh("sudo", "launchctl", "print", f"system/{LABEL}")[0] == 0
     return {"rc": rc, "out": out[-600:], "left_behind": left, "still_loaded": loaded}
@@ -141,7 +142,7 @@ def scenario_bundled(api, rel_dir, agent, key) -> dict:
     note("launchd ran it", second_report=second, last_exit=re.findall(r"last exit code = (.*)", printed)[:1])
     assert second != first, "no second report from the LaunchDaemon"
     cfg = json.loads(sh("sudo", "cat", "/etc/nimstead/agent.json")[1])
-    rc, doctor = sh("sudo", args[0], "-I", "/usr/local/lib/nimstead/nimstead_agent.py", "--insecure-http", "doctor")
+    rc, doctor = sh("sudo", args[0], "-I", AGENT, "--insecure-http", "doctor")
     note("doctor", rc=rc, lines=[ln for ln in doctor.splitlines() if "nimstead.agent" in ln or "FAIL" in ln][:6])
     assert f"{LABEL} loaded" in doctor, doctor[-1500:]
     owner = sh("stat", "-f", "%Su:%Sg %Lp", "/etc/nimstead/agent.json")[1].strip()
@@ -171,7 +172,7 @@ def scenario_clt(api, rel_dir, agent, key) -> dict:
         assert rc == 0, out[-1500:]
         result["ok"] = sh("sudo", "launchctl", "print", f"system/{LABEL}")[0] == 0
         result["outcome"] = "installed on the Command Line Tools' Python"
-    result["uninstall"] = uninstall() if os.path.exists("/usr/local/lib/nimstead/nimstead_agent.py") else None
+    result["uninstall"] = uninstall() if os.path.exists(AGENT) else None
     for p in LEFT_BEHIND:  # a refused install leaves its config and runtime folder: clean the runner for the next step
         sh("sudo", "rm", "-rf", p)
     note("command line tools fallback", **{k: v for k, v in result.items() if k != "tail"})
@@ -195,7 +196,7 @@ def install_old_apps() -> list[dict]:
 
 
 def collected(py) -> dict:
-    rc, out = sh("sudo", py, "-I", "/usr/local/lib/nimstead/nimstead_agent.py", "collect")
+    rc, out = sh("sudo", py, "-I", AGENT, "collect")
     assert rc == 0, out[-1500:]
     return json.loads(out[out.index("{"):])
 

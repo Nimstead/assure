@@ -67,7 +67,7 @@ A fact that couldn't be read is `null`, never empty. If `sw_vers` can't be read,
 ## T2 Agent: install, LaunchDaemon, uninstall, doctor
 - Acceptance:
   - `api/src/nimstead/static/install.sh` branches on `uname -s`. On Darwin it:
-    - puts the agent in `/usr/local/lib/nimstead`
+    - puts the agent in `/Library/Application Support/Nimstead/agent` (T13: `/usr/local/lib` is a Homebrew user's on Intel)
     - hashes with `shasum -a 256` (not GNU `sha256sum`)
     - runs the agent under the runtime from T3, or under the CLT fallback when `xcode-select -p` succeeds; otherwise it
       stops and says why

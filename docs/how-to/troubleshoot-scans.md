@@ -13,7 +13,7 @@ sudo python3 /usr/local/lib/nimstead/nimstead_agent.py doctor
 On macOS, run in Terminal:
 
 ```bash
-sudo "/Library/Application Support/Nimstead/runtime/"*/python/bin/python3 -I /usr/local/lib/nimstead/nimstead_agent.py doctor
+sudo "/Library/Application Support/Nimstead/runtime/"*/python/bin/python3 -I "/Library/Application Support/Nimstead/agent/nimstead_agent.py" doctor
 ```
 
 It also says whether the LaunchDaemon `systems.nimstead.agent` is loaded. `sudo launchctl print system/systems.nimstead.agent` shows its last exit code.

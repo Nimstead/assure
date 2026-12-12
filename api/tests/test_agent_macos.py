@@ -232,7 +232,7 @@ def test_schedule_on_a_mac_writes_the_daemon_and_loads_it(mac):
     run = FakeLaunchctl()
     msg = agent.schedule(CFG, run=run, launchd_dir=str(mac / "LaunchDaemons"))
     path = mac / "LaunchDaemons" / "systems.nimstead.agent.plist"
-    assert plistlib.loads(path.read_bytes()) == plistlib.loads(agent.launchd_plist(CFG))
+    assert plistlib.loads(path.read_bytes())["ProgramArguments"][0] == os.path.realpath(sys.executable)
     if sys.platform != "win32":  # the fixture sets os.name to posix
         assert path.stat().st_mode & 0o777 == 0o644
     assert ["launchctl", "bootstrap", "system", str(path)] in run.calls
@@ -258,6 +258,26 @@ def test_schedule_refuses_an_interpreter_a_user_can_change(mac, monkeypatch):
     with pytest.raises(agent.AgentError, match="uid 501"):
         agent.schedule({**CFG, "python": "/opt/homebrew/bin/python3"}, run=FakeLaunchctl(), launchd_dir=str(mac / "LaunchDaemons"))
     assert not list((mac / "LaunchDaemons").iterdir())
+
+
+def test_schedule_refuses_an_agent_script_a_user_can_change(mac, monkeypatch):
+    # review and audit: Homebrew on Intel gives a user /usr/local/lib, so a script there could be swapped and run as root
+    script = os.path.realpath(agent.__file__)
+    monkeypatch.setattr(agent, "_root_only", lambda path: "owned by uid 501" if path == script else None)
+    with pytest.raises(agent.AgentError, match="uid 501"):
+        agent.schedule(CFG, run=FakeLaunchctl(), launchd_dir=str(mac / "LaunchDaemons"))
+    assert not list((mac / "LaunchDaemons").iterdir())
+
+
+def test_schedule_writes_the_paths_it_checked(mac, monkeypatch):
+    # audit: the check judged where a link pointed while launchd ran the link, which a user could repoint
+    real = os.path.realpath
+    monkeypatch.setattr(agent.os.path, "realpath", lambda p: "/opt/py/bin/python3.13" if p == "/usr/local/bin/python3" else real(p))
+    checked = []
+    monkeypatch.setattr(agent, "_root_only", lambda path: checked.append(path))
+    agent.schedule({**CFG, "python": "/usr/local/bin/python3"}, run=FakeLaunchctl(), launchd_dir=str(mac / "LaunchDaemons"))
+    args = plistlib.loads((mac / "LaunchDaemons" / "systems.nimstead.agent.plist").read_bytes())["ProgramArguments"]
+    assert args[0] == "/opt/py/bin/python3.13" and args[0] in checked and args[2] in checked
 
 
 class Stat:
@@ -318,6 +338,15 @@ def test_install_script_on_a_mac_uses_a_root_only_python():
     assert "xcode-select -p" in mac and "PY=/usr/bin/python3" in mac  # never `command -v python3` (Homebrew's) on a Mac
     assert "command -v python3" not in mac
     assert 'agent() { "$PY" ' in text  # the runtime path has a space: quoted, never split
+
+
+def test_install_script_on_a_mac_puts_the_agent_where_only_root_can_change_it():
+    text = (Path(__file__).parents[1] / "src" / "nimstead" / "static" / "install.sh").read_text(encoding="utf-8")
+    mac = text[text.index('if [ "$(uname -s)" = Darwin ]'):text.index("\nelse\n", text.index('if [ "$(uname -s)" = Darwin ]'))]
+    assert 'AGENT_DIR="/Library/Application Support/Nimstead/agent"' in mac
+    assert "install -d -o root -g wheel -m 0755" in mac and "/usr/local/lib" not in mac
+    tail = text[text.index("\nfi\n", text.index('if [ "$(uname -s)" = Darwin ]')):]
+    assert "/usr/local/lib/nimstead" not in tail and '"$AGENT"' in tail  # one quoted path for both platforms
 
 
 # --- T8b: curated apps, read from each bundle's Info.plist as hostile files ---

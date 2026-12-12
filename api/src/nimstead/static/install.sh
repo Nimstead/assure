@@ -32,7 +32,8 @@ if [ "$(uname -s)" = Darwin ]; then
   ARCH="$(uname -m)"
   case "$ARCH" in arm64|x86_64) ;; *) echo "error: unsupported Mac architecture $ARCH" >&2; exit 1 ;; esac
   RTROOT="/Library/Application Support/Nimstead/runtime"
-  install -d -o root -g wheel -m 0755 "/Library/Application Support/Nimstead" "$RTROOT"
+  AGENT_DIR="/Library/Application Support/Nimstead/agent"  # root:wheel all the way up: on Intel, Homebrew gives a user the usual lib folder
+  install -d -o root -g wheel -m 0755 "/Library/Application Support/Nimstead" "$RTROOT" "$AGENT_DIR"
   TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
   if curl -fsSL --proto "$PROTO" --proto-redir "$PROTO" "$SERVER/agent/runtime/darwin-$ARCH.tar.gz" -o "$TMP/rt.tgz"; then
     RTSHA="$($SHA256 "$TMP/rt.tgz" | cut -d' ' -f1)"
@@ -56,15 +57,17 @@ else
   SHA256="sha256sum"
   command -v python3 >/dev/null || { echo "error: python3 is required" >&2; exit 1; }
   PY=python3
+  AGENT_DIR=/usr/local/lib/nimstead
+  install -d -m 0755 "$AGENT_DIR"
 fi
+AGENT="$AGENT_DIR/nimstead_agent.py"
 
-install -d -m 0755 /usr/local/lib/nimstead
-curl -fsSL --proto "$PROTO" --proto-redir "$PROTO" "$SERVER/agent/nimstead_agent.py" -o /usr/local/lib/nimstead/nimstead_agent.py
-chmod 0755 /usr/local/lib/nimstead/nimstead_agent.py
+curl -fsSL --proto "$PROTO" --proto-redir "$PROTO" "$SERVER/agent/nimstead_agent.py" -o "$AGENT"
+chmod 0755 "$AGENT"
 # This first copy is trusted to the server (later updates must be signed): compare it with the release's signed
 # agent_sha256 (docs/install.md, "Install without trusting the server") if you want to be sure.
-echo "agent sha256: $($SHA256 /usr/local/lib/nimstead/nimstead_agent.py | cut -d' ' -f1)"
-agent() { "$PY" /usr/local/lib/nimstead/nimstead_agent.py $INSECURE "$@"; }  # quoted: a Mac's runtime path has a space
+echo "agent sha256: $($SHA256 "$AGENT" | cut -d' ' -f1)"
+agent() { "$PY" "$AGENT" $INSECURE "$@"; }  # quoted: a Mac's paths have a space
 export NIMSTEAD_TOKEN="$TOKEN"  # a prefix assignment on a function call needn't reach its children in POSIX sh
 agent enroll --server "$SERVER" --channel "$CHANNEL" $EXTRA
 unset NIMSTEAD_TOKEN

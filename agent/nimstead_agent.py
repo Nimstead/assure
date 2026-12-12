@@ -7194,10 +7194,10 @@ LAUNCHD_LABEL = "systems.nimstead.agent"
 MAC_ADMIN_GID = 80  # admin: the accounts that may sudo anyway; /Applications ships root:admin 0775
 
 
-def launchd_plist(cfg):
-    """The LaunchDaemon that reports every 6 hours and at load, as root. Never remediate on a Mac: V1 is read only and the
-    server refuses Macs' fixes (tasks/spec-macos.md M8)."""
-    return plistlib.dumps({"Label": LAUNCHD_LABEL, "ProgramArguments": [*_agent_cmd(cfg), "report"], "RunAtLoad": True,
+def launchd_plist(cfg, cmd=None):
+    """The LaunchDaemon that reports every 6 hours and at load, as root, running cmd (default _agent_cmd(cfg)). Never
+    remediate on a Mac: V1 is read only and the server refuses Macs' fixes (tasks/spec-macos.md M8)."""
+    return plistlib.dumps({"Label": LAUNCHD_LABEL, "ProgramArguments": [*(cmd or _agent_cmd(cfg)), "report"], "RunAtLoad": True,
                            "StartInterval": 6 * 3600, "ProcessType": "Background"})
 
 
@@ -7250,12 +7250,15 @@ def schedule(cfg, run=sh, unit_dir=SYSTEMD_DIR, systemd=None, launchd_dir=LAUNCH
     remediation = bool(cfg.get("allow_remediation"))
     poll = ", approved fixes checked every 15 minutes" if remediation else ""
     if MACOS:
-        exe = _agent_cmd(cfg)[0]
-        if why := _root_only(exe):
-            raise AgentError(f"won't run {exe} as root from launchd: {why} (rerun the install command: it brings its own Python)")
+        cmd = _agent_cmd(cfg)
+        cmd[0], cmd[2] = os.path.realpath(cmd[0]), os.path.realpath(cmd[2])  # launchd runs what was checked, not a link
+        for p in (cmd[0], cmd[2]):  # the interpreter and the script: either, changed by a user, would run as root
+            if why := _root_only(p):
+                raise AgentError(f"won't run {p} as root from launchd: {why} (rerun the install command: it brings its own "
+                                 "Python and puts the agent where only root can change it)")
         path = os.path.join(launchd_dir, LAUNCHD_LABEL + ".plist")
         with open(path + ".new", "wb") as f:
-            f.write(launchd_plist(cfg))
+            f.write(launchd_plist(cfg, cmd))
         os.chmod(path + ".new", 0o644)
         os.replace(path + ".new", path)
         run(["launchctl", "bootout", f"system/{LAUNCHD_LABEL}"])  # loaded or not: bootstrapping a loaded label fails (T0)

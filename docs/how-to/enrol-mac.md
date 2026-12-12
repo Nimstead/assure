@@ -20,7 +20,7 @@ unset NIMSTEAD_TOKEN
 The installer:
 
 - downloads the Python runtime pinned in the server's signed release for this Mac's chip (Apple silicon or Intel), checks its SHA-256 and unpacks it to `/Library/Application Support/Nimstead/runtime`, which only root can change;
-- installs the agent to `/usr/local/lib/nimstead/nimstead_agent.py`, its settings to `/etc/nimstead/agent.json` and its state to `/var/lib/nimstead`;
+- installs the agent to `/Library/Application Support/Nimstead/agent/nimstead_agent.py` (a folder only root can change: on an Intel Mac, Homebrew owns `/usr/local/lib`), its settings to `/etc/nimstead/agent.json` and its state to `/var/lib/nimstead`;
 - enrols and sends the first report;
 - loads the LaunchDaemon `systems.nimstead.agent`, which runs as root at startup and every six hours, whether or not anyone is signed in.
 
@@ -42,7 +42,7 @@ Nimstead doesn't update Macs yet. A Mac finding has no **Plan fix** button. It s
 ## Check or remove the agent
 
 ```bash
-sudo "/Library/Application Support/Nimstead/runtime/"*/python/bin/python3 -I /usr/local/lib/nimstead/nimstead_agent.py doctor
+sudo "/Library/Application Support/Nimstead/runtime/"*/python/bin/python3 -I "/Library/Application Support/Nimstead/agent/nimstead_agent.py" doctor
 sudo launchctl print system/systems.nimstead.agent
 ```
 

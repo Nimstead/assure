@@ -18,7 +18,7 @@ The agent's `collect_macos` sends `ecosystem` `macOS`, facts (`os_id` `macos`, `
 
 | Check | Vulnerable | Not vulnerable | Undetermined |
 |---|---|---|---|
-| A macOS CVE | The version is in the CVE's range | Outside it | `sw_vers` failed or wasn't read; the major is past end of support (`end-of-life`) |
+| A macOS CVE | The version is in the CVE's range | Outside it | `sw_vers` failed or wasn't read; the major is past end of support (`end-of-life`); a beta build would read outside it (`beta-build`) |
 | A Safari CVE | In range on Safari's line | Outside it | `safari` failed; the CVE is already open on the macOS row (`on-os-row`: one update fixes both) |
 | End of support (`EOL:macos-<major>`) | endoflife.date says the major ended | It hasn't | No cycle data (`eol-unknown`) |
 | A curated app's CVE | Its normalised version is in range | Outside it, or the app isn't installed and `mac_apps` was read in full | Version unreadable (`comparable=false`); `mac_apps` partial or failed |

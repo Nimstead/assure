@@ -164,6 +164,18 @@ def test_the_report_speaks_of_a_mac():
     assert "macos" in out["coverage"]["families"] and report.NOT_YET_MAC in out["coverage"]["statements"]
 
 
+def test_a_beta_build_doesnt_close_what_the_shipped_release_fixed():
+    # review: a 26.7.3 beta (build ending in a lowercase letter) was judged as the shipped 26.7.3, closing its CVEs as confirmed
+    fixed_in_next = [v.vuln_id for v in evaluate(mac("26.7.2"), CONTENT) if v.product == "macOS 26" and v.outcome == Outcome.VULNERABLE]
+    assert fixed_in_next
+    beta = verdict(evaluate(mac("26.7.3", build="25H5100a"), CONTENT), fixed_in_next[0], "macOS 26")
+    assert (beta.outcome, beta.reason) == (Outcome.UNDETERMINED, "beta-build") and "25H5100a" in beta.detail
+    shipped = verdict(evaluate(mac("26.7.3", build="25H342"), CONTENT), fixed_in_next[0], "macOS 26")
+    assert shipped.outcome == Outcome.NOT_VULNERABLE
+    bsi = verdict(evaluate(mac("26.7.3", build="25H342a", extra="(a)"), CONTENT), fixed_in_next[0], "macOS 26")
+    assert bsi.outcome == Outcome.NOT_VULNERABLE  # a BSI's build ends in a letter too, and says so in its version
+
+
 # --- T6: end of support (endoflife.date's macos cycles, recorded 2026-12-11) ---
 
 def eol_content():

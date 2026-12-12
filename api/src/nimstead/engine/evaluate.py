@@ -396,6 +396,9 @@ def _mac_unread(inv: Inventory, source: str, product: str) -> Verdict:
                    blocker=source, detail=str(detail)[:300])
 
 
+_BETA_BUILD = re.compile(r"\d{2}[A-Z]\d{2,5}[a-z]")  # Apple's beta builds end in a lowercase letter: 25E5223e
+
+
 def _mac_end_of_life(inv: Inventory, c: Content, major: str) -> Verdict:
     """A macOS major past its end of support gets no advisories: one EOL:macos-<major> check, naming the oldest major Apple still
     supports. Judged as of when the inventory was read."""
@@ -433,6 +436,12 @@ def _evaluate_macos(inv: Inventory, c: Content, prior) -> list[Verdict]:
     out = [replace(v, outcome=Outcome.UNDETERMINED, reason="on-os-row", grade=None)
            if v.product.startswith("Safari ") and v.outcome == Outcome.VULNERABLE and v.vuln_id in on_os else v for v in out]
     os_ = next((i for i in found if i.source == "sw_vers"), None)
+    build = inv.facts.get("os_build")
+    if os_ and isinstance(build, str) and _BETA_BUILD.fullmatch(build) and not inv.facts.get("os_version_extra"):
+        # a beta: Apple's notes cover the shipped build (an RSR's or BSI's build ends in a letter too, and has its "(a)")
+        why = f"build {build} is a beta of macOS {os_.version}: Apple's security notes cover the shipped build"
+        out = [replace(v, outcome=Outcome.UNDETERMINED, reason="beta-build", grade=None, detail=why)
+               if v.product == os_.keys[0] and v.outcome == Outcome.NOT_VULNERABLE else v for v in out]
     current = None
     if os_:  # past its end, no advisory isn't evidence: what reads not vulnerable on that major is undetermined
         major = os_.keys[0].split(" ")[1]

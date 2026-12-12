@@ -44,6 +44,7 @@ A grade can be absent. SBOM-derived component verdicts have an unverified ceilin
 | `sbom-unmapped` | Supply supported package URLs for the omitted components |
 | `not-reassessed` | Correct the scan blocker. This scan has no evidence to resolve the prior finding |
 | `major-not-in-feed` | Run the feed update. A macOS or Safari major version that Apple has only just released, or a beta, isn't in Apple's advisories yet |
+| `beta-build` | Update to the shipped release: the Mac runs a beta build (one ending in a lowercase letter, with no Background Security Improvement), and Apple's notes cover the shipped build |
 | `on-os-row` | Update macOS: the same CVE is already open on the Mac's macOS row, and one update fixes both |
 | `removed` | None: the product is no longer installed, and the list that would show it was read in full. The finding resolves |
 | `withdrawn` | None: no live advisory for the product carries this identity any more (withdrawn, or filed again under another ID). The finding resolves |

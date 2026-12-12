@@ -54,6 +54,8 @@ REASONS = {
     "withdrawn": ("no live advisory for this product carries this id any more: withdrawn, or filed again under another id", "Nothing to do; the finding closes"),
     "major-not-in-feed": ("Apple's advisories name no release of this major version, so nothing here can be judged against it",
                           "Run the feed update; a beta or a major Apple has just released isn't in the advisories yet"),
+    "beta-build": ("this Mac runs a beta build, and Apple's security notes cover the shipped release, not its betas",
+                   "Update to the shipped release with Software Update; a beta may lack the fix"),
     "on-os-row": ("this fix is already open on the Mac's macOS row, and the same update fixes both", "Update macOS; the finding there covers this"),
     "removed": ("it's no longer installed: the list that would show it was read in full", "Nothing to do; the finding closes"),
     # network slice (remote prober)

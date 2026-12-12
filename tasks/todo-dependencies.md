@@ -196,7 +196,7 @@ After it's green: `gh api` to turn on `allow_auto_merge` and to add `audit` to m
 **Acceptance criteria:**
 - [x] The workflow passes `test_actions_are_pinned_to_commits_and_ci_is_read_only`
 - [x] A test asserts that it runs only for Dependabot, merges only listed groups, and never uses `pull_request_target`
-- [ ] Repo settings read back `allow_auto_merge: true`, with `audit` among the required checks (at merge)
+- [x] Repo settings read back `allow_auto_merge: true`, with `audit` among the required checks (set 2026-12-12; #120 and #121 auto-merged)
 
 **Verification:** pytest; `gh api repos/{owner}/{repo}` and the branch protection read back. The real proof, the first grouped PR merging itself after its checks pass, comes at Checkpoint C.
 
@@ -216,13 +216,13 @@ After it's green: `gh api` to turn on `allow_auto_merge` and to add `audit` to m
 
 **Dependencies:** T10–T13. **Files:** `CONTRIBUTING.md`, `DECISIONS.md`, `CHANGELOG.md`. **Scope:** S
 
-### T15: Close the leftover Dependabot PRs
+### T15: Close the leftover Dependabot PRs — done (2026-12-12)
 **Description:**
 - Close #106 (postgres 17→19), with a comment pointing to the Postgres policy in DECISIONS.
 - Close any other Dependabot PR still open from before PR 1, with a comment naming the PR that superseded it.
 
 **Acceptance criteria:**
-- [ ] `gh pr list --author app/dependabot` shows no PR created before PR 3 merged
+- [x] `gh pr list --author app/dependabot` shows no PR created before PR 3 merged (0 open)
 
 **Verification:** That list.
 

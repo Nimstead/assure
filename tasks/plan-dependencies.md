@@ -52,10 +52,10 @@ The work ships as three PRs, each on its own branch from `origin/main` and built
 - [x] T12: `dependabot.yml`: groups, cooldown, security group, `pip` entry, Postgres major ignore
 - [x] T13: Auto-merge workflow and the two repo settings
 - [x] T14: CONTRIBUTING upkeep section, DECISIONS entry, CHANGELOG Unreleased
-- [ ] T15: Close the leftover Dependabot PRs
+- [x] T15: Close the leftover Dependabot PRs
 
 ### Checkpoint C: complete
-- [ ] Every spec success criterion checked off, with evidence
+- [x] Every spec success criterion checked off, with evidence (spec, "Evidence"; criterion 2's running-stack check and criterion 4's PR check are still open)
 - [ ] Next Monday's Dependabot run opens grouped PRs; the first minor/patch group merges itself after CI passes. This is checked a week after merging, and it's the one criterion that can't be proven on the day.
 
 ## Risks and mitigations

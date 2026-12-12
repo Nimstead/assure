@@ -1,6 +1,6 @@
 # Spec: Dependency currency and Dependabot upkeep — V1
 
-Status: approved by the owner as recommended (2026-12-12): auto-merge grouped minor/patch PRs with `audit` added to required checks; Python 3.15 server now; Postgres stays on 17 with majors ignored; catch-up in two PRs. Plan: `tasks/plan-dependencies.md`, tasks: `tasks/todo-dependencies.md`. Surveyed against `origin/main` at `abfc21c` (0.18.0).
+Status: implemented 2026-12-12 (#119, #120, #121 and the compose-ignore follow-up); one check waits for Monday's Dependabot run (criterion 4). Approved by the owner as recommended (2026-12-12): auto-merge grouped minor/patch PRs with `audit` added to required checks; Python 3.15 server now; Postgres stays on 17 with majors ignored; catch-up in two PRs. Plan: `tasks/plan-dependencies.md`, tasks: `tasks/todo-dependencies.md`. Surveyed against `origin/main` at `abfc21c` (0.18.0).
 
 ## Objective
 
@@ -161,6 +161,23 @@ As the repo does now:
 5. Every pin in the table above is either tracked by Dependabot or caught by `check_pins.py`, except the agent runtime JSONs, which the CONTRIBUTING routine lists for each agent release.
 6. Python and Node versions each live in one file the workflows read.
 7. CONTRIBUTING.md says how to do the weekly pass in under 10 minutes.
+
+### Evidence (2026-12-12)
+
+1. **Met.** Every package moved to latest in #119; runtimes, images and actions in #120. The only exception is Postgres, which stays on major 17 at the 17.12 digest, with the reason above.
+2. **Met for CI; partly for the running image.**
+   - All six checks passed on #119, #120 and #121, and on main's push runs for `c64b023` and `ccef1e6`.
+   - The CI `docker` job builds the image on Python 3.15 and Node 26 and checks its OpenSSL.
+   - Not run: `/api/health` from a running stack. `sandbox/compose.py` failed twice before reaching our code, because WSL's Debian download reset the connection. Rerun it to close this.
+3. **Met.** No Dependabot PRs are open. Dependabot closed #66–70, #106, #115 and #116 itself. I closed #13, #16, #17, #24 and #40–43 with comments naming #119 or #120, and left a note on #106 explaining the Postgres policy.
+4. **Config met; the PR part waits for Monday.**
+   - Groups, cooldown, security groups, the `pip` entry and the Postgres major ignore are all in `dependabot.yml`.
+   - The first runs on main after #121 succeeded for docker, actions, uv, npm and pip, and opened no PRs (everything is current or inside the cooldown).
+   - The compose run failed. It had failed every week since 2026-10-28, trying to look up Nimstead's own built image on Docker Hub; the follow-up PR ignores that image.
+   - Still to see: grouped PRs opening, and one merging itself (Checkpoint C).
+5. **Met.** The uv image is a `FROM` stage. CI's Postgres is read from compose. Python and Node come from their version files, guarded by `check_pins.py`. pip-audit is in the `audit` group, and `sign-requirements.txt` has a `pip` entry. The agent runtime JSONs are listed in CONTRIBUTING.
+6. **Met.** Python lives in `api/.python-version` and Node in `web/.nvmrc`.
+7. **Met.** See CONTRIBUTING, "Keeping dependencies current".
 
 ## Out of scope (deferred)
 

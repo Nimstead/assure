@@ -97,7 +97,13 @@ APP_EOL = {"nodejs:node.js": ("nodejs", _MAJOR), "python:python": ("python", _MI
 # are a separate Ubuntu Pro feed the agent never reports). Rolling releases (Tumbleweed) have no end and no row.
 DISTRO_EOL = {"Debian": "debian", "Ubuntu": "ubuntu", "AlmaLinux": "almalinux", "Rocky Linux": "rocky-linux", "Alpine": "alpine-linux",
               "openSUSE": "opensuse", "SUSE": "sles"}
+MACOS_EOL = "macos"  # endoflife.date's macOS majors: a Mac past its major's end gets EOL:macos-<major> (tasks/plan-macos.md)
 EOL_URL = "https://endoflife.date/api/{}.json"
+
+
+def eol_products() -> list[str]:
+    """Every endoflife.date product sync_eol reads: the apps', the Linux distributions' and macOS's."""
+    return sorted({p for p, _ in APP_EOL.values()} | set(DISTRO_EOL.values()) | {MACOS_EOL})
 THUNDERBIRD_URL = "https://product-details.mozilla.org/1.0/thunderbird_versions.json"  # endoflife.date has no Thunderbird
 BY_KEY = {r.key: r for r in ROWS}
 

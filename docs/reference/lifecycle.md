@@ -10,6 +10,7 @@ Lifecycle findings identify mapped support deadlines or inferred unsupported rel
 | `APP_EOL` mapping | Selected third-party Windows products mapped to externally supplied endoflife.date cycles |
 | `m365-lines` | Minimum supported Click-to-Run build line by Office channel |
 | `DISTRO_EOL` mapping | Linux ecosystem identities mapped to lifecycle feed products and cycles |
+| `MACOS_EOL` (`macos`) | endoflife.date's macOS cycles, one per major version |
 
 The module does not fetch these external feeds. Callers supply their data. The Microsoft table's review marker is not proof that every external feed is current.
 
@@ -64,7 +65,11 @@ An impossible date such as `2026-99-99`, a nondictionary entry, and any other ro
 | `ended` | True for ended support, false for a warning |
 | `source` | Vendor/feed source URL |
 
-The function deduplicates lifecycle identities across package instances. It checks curated Windows/Microsoft rows and supplied Windows application/Office data. Linux lifecycle verdicts are produced separately by the detection engine.
+The function deduplicates lifecycle identities across package instances. It checks curated Windows/Microsoft rows and supplied Windows application/Office data. Linux and macOS lifecycle verdicts are produced separately by the detection engine.
+
+## macOS end of support
+
+The engine judges a Mac's major version against endoflife.date's `macos` cycles. A major past its date is vulnerable with identity `EOL:macos-<major>` and text "macOS N: no security updates since D; the oldest macOS Apple still supports is macOS M". A supported major is not vulnerable. Without cycle data the check is undetermined (`eol-unknown`), never clean. Past end of support, a macOS CVE check that found nothing is undetermined (`end-of-life`), since Apple publishes no fixes to compare with. When the Mac upgrades to another major, its old `EOL:macos-` finding closes as `removed`.
 
 The function performs no network or persistence operations. Malformed package attributes, nested input values, and dates can raise attribute, type, or value errors.
 

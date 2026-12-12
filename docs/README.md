@@ -18,6 +18,7 @@ Choose the procedure for your task.
 - [Configure HTTPS](how-to/configure-https.md)
 - [Enrol a Linux machine](how-to/enrol-linux.md)
 - [Enrol a Windows machine](how-to/enrol-windows.md)
+- [Enrol a Mac](how-to/enrol-mac.md)
 - [Collect application package metadata](how-to/collect-application-metadata.md)
 - [Deploy through Group Policy](how-to/deploy-group-policy.md)
 - [Review and triage findings](how-to/review-findings.md)

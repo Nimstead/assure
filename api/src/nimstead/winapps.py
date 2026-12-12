@@ -265,13 +265,21 @@ def _events(p: Product, f: list[str], m: dict) -> list[dict] | None:
     return [{"introduced": lo}, {"fixed": vex} if vex else {"last_affected": vei}]
 
 
-def _windows_possible(cfg: dict) -> bool:
-    """False when an AND configuration pins the app to operating systems that don't include Windows."""
+_TARGET_SW = {"windows": ("*", "-", "windows"), "mac": ("*", "-", "macos", "mac_os_x", "mac_os")}
+_MAC_OS = (":apple:macos:", ":apple:mac_os_x:", ":apple:mac_os:")
+
+
+def _windows_possible(cfg: dict, platform: str = "windows") -> bool:
+    """False when an AND configuration pins the app to operating systems that don't include the platform's (Windows, or
+    with platform="mac" macOS)."""
     nodes = [n for n in cfg.get("nodes", []) if not n.get("negate")]
     if cfg.get("operator") != "AND" and not any(n.get("operator") == "AND" for n in nodes):
         return True
     oses = [m["criteria"] for n in nodes for m in n["cpeMatch"] if m["criteria"].startswith("cpe:2.3:o:")]
-    if any(m["criteria"].startswith("cpe:2.3:h:apple:") for n in nodes for m in n["cpeMatch"]):  # Apple silicon only (CVE-2024-11691)
+    apple_hw = any(m["criteria"].startswith("cpe:2.3:h:apple:") for n in nodes for m in n["cpeMatch"])  # Apple silicon only (CVE-2024-11691)
+    if platform == "mac":
+        return apple_hw or not oses or any(x in o for o in oses for x in _MAC_OS)
+    if apple_hw:
         return False
     return not oses or any(":microsoft:windows" in o for o in oses)
 
@@ -342,8 +350,11 @@ def advisories_v5(rec: dict) -> list[tuple[str, dict]]:
             for key, evs in ranges.items() if evs]
 
 
-def advisories(cve: dict) -> list[tuple[str, dict]]:
+def advisories(cve: dict, platform: str = "windows") -> list[tuple[str, dict]]:
     """Return (product key, OSV-shaped record) pairs from an NVD CVE dictionary cve.
+
+    platform "mac" gives MacApp records instead, for macapps' keys only, from what a Mac can run: macOS target software and
+    configurations not pinned to another operating system (tasks/todo-macos.md T8a).
 
     Read vulnerable curated application CPEs in immediate configuration nodes.
     Apply the Windows/Apple, update, target-software and classic-track filters.
@@ -352,9 +363,11 @@ def advisories(cve: dict) -> list[tuple[str, dict]]:
     This helper does not inspect vulnStatus or fully evaluate CPE Boolean logic.
     Malformed fields can raise KeyError, IndexError, TypeError or AttributeError.
     No storage, network I/O or input mutation occurs."""
+    from nimstead import macapps
+    eco, targets = (macapps.ECOSYSTEM, _TARGET_SW["mac"]) if platform == "mac" else (ECOSYSTEM, _TARGET_SW["windows"])
     ranges: dict[str, list[list[dict]]] = {}
     for cfg in cve.get("configurations") or []:
-        if cfg.get("negate") or not _windows_possible(cfg):
+        if cfg.get("negate") or not _windows_possible(cfg, platform):
             continue
         for node in cfg.get("nodes", []):  # NVD has published a configuration with none
             if node.get("negate"):
@@ -362,8 +375,8 @@ def advisories(cve: dict) -> list[tuple[str, dict]]:
             for m in node["cpeMatch"]:
                 f = _fields(m["criteria"])
                 p = _BY_CPE.get(f[3] + ":" + f[4]) if f[2] == "a" else None
-                if (not p or not m.get("vulnerable") or f[6] not in ("*", "-") or f[10] not in ("*", "-", "windows")
-                        or f[9] == "classic"):
+                if (not p or not m.get("vulnerable") or f[6] not in ("*", "-") or f[10] not in targets
+                        or f[9] == "classic" or (eco == macapps.ECOSYSTEM and p.key not in macapps.KEYS)):
                     continue
                 if (ev := _events(p, f, m)) and ev not in ranges.setdefault(p.key, []):
                     ranges[p.key].append(ev)
@@ -374,6 +387,6 @@ def advisories(cve: dict) -> list[tuple[str, dict]]:
            for d in (x["cvssData"] for x in (cve.get("metrics") or {}).get(k, [])) if d.get("vectorString", "").startswith("CVSS:3")][:1]
     return [(key, {"id": cve["id"], "aliases": [], "modified": cve.get("lastModified", ""), "summary": desc[:500],
                    **({"severity": sev} if sev else {}),
-                   "affected": [{"package": {"ecosystem": ECOSYSTEM, "name": key},
+                   "affected": [{"package": {"ecosystem": eco, "name": key},
                                  "ranges": [{"type": "ECOSYSTEM", "events": ev} for ev in evs]}]})
             for key, evs in ranges.items() if evs]

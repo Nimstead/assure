@@ -256,7 +256,7 @@ def test_fix_first_lists_settings_with_the_same_rules_and_never_auto(env):
     ("PyPI", "requests", None, False, False, False),
 ])
 def test_fix_path_agrees_with_plan_and_the_ladder(eco, pkg, fix, plannable, person, forward):
-    assert remediate.fix_path(eco, pkg) == {"fix": fix, "plannable": plannable, "person_only": person, "forward_only": forward}
+    assert remediate.fix_path(eco, pkg) == {"fix": fix, "plannable": plannable, "person_only": person, "forward_only": forward, "refusal": None}
 
 
 def test_evidence_pack_lists_forward_only_changes_apart(env):

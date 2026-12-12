@@ -1,0 +1,4 @@
+productName=macOS
+productVersion=26.7.3
+buildVersion=25G342
+productVersionExtra=

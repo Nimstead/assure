@@ -77,6 +77,8 @@ Linux rows group by source package and source version. Missing source values fal
 
 Application rows deduplicate by ecosystem, instance, and collection source. Agent locations distinguish separate installations. SBOM rows use their component name and version without a runtime-location claim.
 
+On a Mac (`ecosystem` `macOS`), `Apple` rows `macOS <major>` and `Safari` map to the Apple slice, and `MacApp` rows, named by bundle identifier, map through `macapps.identify` to a curated key with its normalised version. An off-list identifier is ignored; an unreadable version maps with `comparable=false`. A Mac's sources are `sw_vers`, `safari` and `mac_apps` ([platforms](platforms.md#macos-collection)).
+
 Unrecognized Windows products remain inventory without an advisory comparison. Recognized products with unreadable versions can map to an install with `comparable=false`.
 
 ## Related

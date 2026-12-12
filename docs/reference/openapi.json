@@ -2219,6 +2219,12 @@
               "null"
             ]
           },
+          "refusal": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "resolved_at": {
             "type": [
               "string",
@@ -2434,6 +2440,7 @@
           "asset_kind",
           "fixed_version",
           "rule_evidence",
+          "refusal",
           "resolved_at",
           "due",
           "setting_fix",
@@ -2604,6 +2611,12 @@
             },
             "type": "array"
           },
+          "refusal": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "resolved_at": {
             "type": [
               "string",
@@ -2661,6 +2674,7 @@
           "asset_kind",
           "fixed_version",
           "rule_evidence",
+          "refusal",
           "resolved_at",
           "due",
           "setting_fix",
@@ -5720,6 +5734,12 @@
           "plannable": {
             "type": "boolean"
           },
+          "refusal": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "runtime": {
             "additionalProperties": false,
             "properties": {
@@ -5789,6 +5809,7 @@
           "fixed_version",
           "summary",
           "fix",
+          "refusal",
           "hosts",
           "asset_ids",
           "busy_asset_ids",
@@ -6850,6 +6871,69 @@
         },
         "security": [],
         "summary": "Agent File",
+        "x-authentication": "No user-session dependency"
+      }
+    },
+    "/agent/runtime/darwin-{arch}.tar.gz": {
+      "get": {
+        "description": "Return the Mac agent's Python for arch (arm64 or x86_64), as signed in the release's mac_runtimes.\n\nNo authentication is required, as for the Windows runtime. Missing, unsigned, unfetched or mismatched runtimes\nreturn 404: the agent checks the same signed SHA-256 itself before installing anything.",
+        "operationId": "agent_runtime_mac_agent_runtime_darwin__arch__tar_gz_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "arch",
+            "required": true,
+            "schema": {
+              "title": "Arch",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/gzip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Distribution file bytes; see the platform-update reference for verification and availability."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            },
+            "description": "Unsupported, unavailable or mismatched signed runtime."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpError"
+                }
+              }
+            },
+            "description": "Declared request body exceeds the shared limit, or a consumed stream crosses it."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [],
+        "summary": "Agent Runtime Mac",
         "x-authentication": "No user-session dependency"
       }
     },

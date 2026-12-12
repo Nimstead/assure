@@ -94,7 +94,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release upload "$TAG" rt/*.zip --clobber
+        run: gh release upload "$TAG" rt/*.zip rt/*.tar.gz --clobber
 
   sbom:
     # Nimstead's own SBOMs (CycloneDX), in a job that never sees the signing key: upload them to an application asset

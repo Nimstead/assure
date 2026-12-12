@@ -1,0 +1,3 @@
+kern.osproductversion: 15.8.3
+kern.osversion: 24H241
+hw.model: Macmini6,2

@@ -1,0 +1,192 @@
+{
+  "ok": true,
+  "arch": "arm64",
+  "image": "macos26 20261207.0551.1",
+  "sw_vers": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.3\nBuildVersion:\t\t25G342\n",
+  "date": "2026-12-12",
+  "proof": {
+    "ok": true,
+    "feeds": "live: SOFA and Apple's CSAF documents",
+    "apple_rows": 6463,
+    "apple_sync": {
+      "csaf_fetched": 13,
+      "csaf_failed": 0,
+      "csaf_releases": 13,
+      "sofa_releases": 132,
+      "dropped": 0,
+      "bsi_only": 0,
+      "rows": 6463,
+      "inserted": 6463,
+      "updated": 0,
+      "withdrawn": 0
+    },
+    "os_row": {
+      "ecosystem": "Apple",
+      "name": "macOS 26",
+      "version": "26.7.3"
+    },
+    "apps": {
+      "org.mozilla.firefox": "128.0",
+      "org.videolan.vlc": "3.0.18"
+    },
+    "real": {
+      "macOS 26": {
+        "version": "26.7.3",
+        "open": 0,
+        "expected": 0,
+        "missing": [],
+        "extra": []
+      },
+      "Safari": {
+        "version": "27.2",
+        "open": 0,
+        "expected": 0,
+        "missing": [],
+        "extra": []
+      }
+    },
+    "planted_release": "26.0",
+    "planted": {
+      "macOS 26": {
+        "version": "26.0",
+        "open": 1050,
+        "expected": 1050,
+        "missing": [],
+        "extra": []
+      },
+      "Safari": {
+        "version": "27.2",
+        "open": 0,
+        "expected": 0,
+        "missing": [],
+        "extra": []
+      }
+    },
+    "opened_by_planted": 1050,
+    "closed_by_real": 1050,
+    "real_again": {
+      "macOS 26": {
+        "version": "26.7.3",
+        "open": 0,
+        "expected": 0,
+        "missing": [],
+        "extra": []
+      },
+      "Safari": {
+        "version": "27.2",
+        "open": 0,
+        "expected": 0,
+        "missing": [],
+        "extra": []
+      }
+    },
+    "uninstall": {
+      "rc": 0,
+      "out": "removed /Library/LaunchDaemons/systems.nimstead.agent.plist\nremoved /etc/nimstead\nremoved /var/lib/nimstead\nremoved /Library/Application Support/Nimstead\nremoved /usr/local/lib/nimstead/nimstead_agent.py\nNimstead agent uninstalled. Delete this host on the Assets page to remove its findings, inventory, reports and jobs. Ledger events remain.\n",
+      "left_behind": [],
+      "still_loaded": false
+    }
+  },
+  "log": [
+    {
+      "step": "feeds synced",
+      "source": "live: SOFA and Apple's CSAF documents",
+      "apple": {
+        "csaf_fetched": 13,
+        "csaf_failed": 0,
+        "csaf_releases": 13,
+        "sofa_releases": 132,
+        "dropped": 0,
+        "bsi_only": 0,
+        "rows": 6463,
+        "inserted": 6463,
+        "updated": 0,
+        "withdrawn": 0
+      },
+      "eol": {
+        "macos": 23
+      }
+    },
+    {
+      "step": "old apps installed",
+      "apps": [
+        {
+          "bundle": "org.mozilla.firefox",
+          "version": "128.0",
+          "at": "/Users/runner/Applications/Firefox.app",
+          "sha256": "d0341bae660b826fdf6a352355f462495b9a64a3a7b0f953ab85025d6ddbda05"
+        },
+        {
+          "bundle": "org.videolan.vlc",
+          "version": "3.0.18",
+          "at": "/Users/runner/Applications/VLC.app",
+          "sha256": "0e66accce5381f3e671e19fe102631c006b5f0b2cc7909fabc511d597b76c0c0"
+        }
+      ]
+    },
+    {
+      "step": "apps reported",
+      "found": {
+        "org.mozilla.firefox": "128.0",
+        "org.videolan.vlc": "3.0.18"
+      },
+      "mac_app_source": {
+        "state": "partial",
+        "count": 4,
+        "error": "8 app bundles skipped: links out of the folder or not folders"
+      }
+    },
+    {
+      "step": "real build",
+      "macOS 26": {
+        "version": "26.7.3",
+        "open": 0,
+        "expected": 0,
+        "missing": [],
+        "extra": []
+      },
+      "Safari": {
+        "version": "27.2",
+        "open": 0,
+        "expected": 0,
+        "missing": [],
+        "extra": []
+      }
+    },
+    {
+      "step": "planted older release",
+      "release": "26.0",
+      "macOS 26": {
+        "version": "26.0",
+        "open": 1050,
+        "expected": 1050,
+        "missing": []
+      },
+      "Safari": {
+        "version": "27.2",
+        "open": 0,
+        "expected": 0,
+        "missing": []
+      }
+    },
+    {
+      "step": "real build again",
+      "closed": 1050,
+      "still_open": 0,
+      "macOS 26": {
+        "version": "26.7.3",
+        "open": 0,
+        "expected": 0,
+        "missing": [],
+        "extra": []
+      },
+      "Safari": {
+        "version": "27.2",
+        "open": 0,
+        "expected": 0,
+        "missing": [],
+        "extra": []
+      }
+    }
+  ]
+}

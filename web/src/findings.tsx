@@ -332,6 +332,11 @@ const RULE_EVIDENCE = {
   "real name": "This app's rule was checked against a real install's registry entry, but no upgrade was seen yet.",
   pattern: "This app's rule matches by its installer's name only; it hasn't been seen on a real install yet.",
 } as const;
+const MAC_RULE_EVIDENCE = {
+  proven: "This app's rule was proven on a real Mac: an old version found by its bundle identifier, then the upgrade seen.",
+  "real name": "This app was seen on a real Mac by its bundle identifier, with its version; no upgrade was seen yet.",
+  pattern: "This app is matched by its published bundle identifier only; it hasn't been seen on a real Mac yet.",
+} as const;
 
 const COLS = ["prio", "vuln", "pkg", "ver", "host", "score", "reason"] as const;
 const HEADS = ["Priority", "Vulnerability", "Package", "Installed → fixed", "Asset", "Score", "Why"];
@@ -550,7 +555,7 @@ export function FindingDetail({ f }: { f: Finding }) {
           {job && <FixInProgress job={job} />}
           {f.asset_kind === "image" ? <RebuildImage f={f} />
             : f.runtime === "restart" ? <p className="mb-3 max-w-prose text-sm">The fix is installed. Restart the programs that still run the old copy (or the machine), below, and this closes on the next report.</p>
-            : f.fixed_version && f.plannable === false && <p className="mb-3 text-sm text-muted">Nimstead can't plan this one: update it with its own updater or by policy.</p>}
+            : f.fixed_version && f.plannable === false && <p className="mb-3 text-sm text-muted">{f.refusal ?? "Nimstead can't plan this one: update it with its own updater or by policy."}</p>}
           {refused && f.plannable !== false && <p className="mb-3 text-sm text-muted">This is a production machine, and production remediation is off on this server, so a fix can't be planned here yet. <Link to="/settings" hash="remediation" className="font-medium text-ink underline">How to turn it on</Link></p>}
           <div className="flex flex-wrap items-start gap-2">
             {(f.fixed_version || f.setting_fix) && !job && f.plannable !== false && !refused && <span data-act="plan"><PlanFixButton ecosystem={f.ecosystem} pkg={f.package} assetIds={[f.asset_id]} /></span>}
@@ -575,7 +580,7 @@ export function FindingDetail({ f }: { f: Finding }) {
         ? <p className="mt-2 text-sm text-muted">Fix: upgrade {f.package} to {f.package_fix.version} or later. That clears all {f.package_fix.open} open findings for {f.package} on this host; {f.fixed_version} fixes only this one.</p>
         : <p className="mt-2 text-sm text-muted">Fix: upgrade {f.package} to {f.fixed_version} or later.</p>)}
       <TicketLinks tickets={f.ticket ? [f.ticket] : null} className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted" />
-      {f.rule_evidence && <p className="mt-2 text-sm text-muted">{RULE_EVIDENCE[f.rule_evidence]}</p>}
+      {f.rule_evidence && <p className="mt-2 text-sm text-muted">{(f.ecosystem === "MacApp" ? MAC_RULE_EVIDENCE : RULE_EVIDENCE)[f.rule_evidence]}</p>}
 
       {f.running && <Running r={f.running} pkg={f.package} />}
 

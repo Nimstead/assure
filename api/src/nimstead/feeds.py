@@ -12,6 +12,7 @@ import logging
 import re
 import sys
 import tempfile
+import time
 import zipfile
 from datetime import timedelta
 from urllib.parse import quote
@@ -21,10 +22,12 @@ from sqlalchemy import delete, insert, select, update
 from sqlalchemy.orm import Session
 
 from nimstead import (
+    apple,
     containers,
     evidence,
     external,
     lifecycle,
+    macapps,
     msproducts,
     neighbours,
     notify,
@@ -202,7 +205,7 @@ def sync_nvd(session: Session, feeds: list[str], client=None) -> int:
 
 
 def sync_winapps(session: Session, cves: list[dict]) -> int:
-    """Replace supplied NVD CVEs' WinApp rows and return inserted row count.
+    """Replace supplied NVD CVEs' WinApp rows (and their MacApp rows, from what a Mac can run) and return inserted WinApp row count.
 
     session is caller-owned. cves contains NVD CVE dictionaries. Commit each batch
     of at most 5000 CVEs. Rejected CVEs produce no new rows. A translated NVD row
@@ -212,9 +215,12 @@ def sync_winapps(session: Session, cves: list[dict]) -> int:
     n = 0
     for i in range(0, len(cves), 5000):
         batch = cves[i:i + 5000]
-        session.execute(delete(Advisory).where(Advisory.ecosystem == winapps.ECOSYSTEM, Advisory.id.in_([c["id"] for c in batch])))
+        session.execute(delete(Advisory).where(Advisory.ecosystem.in_((winapps.ECOSYSTEM, macapps.ECOSYSTEM)), Advisory.id.in_([c["id"] for c in batch])))
         rows = [{"id": rec["id"], "ecosystem": winapps.ECOSYSTEM, "package": key, "modified": rec["modified"], "record": rec}
                 for c in batch if c.get("vulnStatus") != "Rejected" for key, rec in winapps.advisories(c)]
+        if mac := [{"id": rec["id"], "ecosystem": macapps.ECOSYSTEM, "package": key, "modified": rec["modified"], "record": rec}
+                   for c in batch if c.get("vulnStatus") != "Rejected" for key, rec in winapps.advisories(c, platform="mac")]:
+            session.execute(insert(Advisory), mac)  # shortcut: no CVE List v5 second source for Macs yet; add it when a Mac app lacks NVD data
         if rows:
             session.execute(insert(Advisory), rows)
             # NVD wins over CVE List v5 data once it has a configuration for the CVE (sync_cvelist)
@@ -309,7 +315,7 @@ def sync_eol(session: Session, client=None) -> dict:
     Other errors propagate. Commit all successful merges once, including other
     pending changes. Database errors are not caught or rolled back here."""
     out = {}
-    for product in sorted({p for p, _ in lifecycle.APP_EOL.values()} | set(lifecycle.DISTRO_EOL.values())):
+    for product in lifecycle.eol_products():
         try:
             url = lifecycle.THUNDERBIRD_URL if product == "thunderbird" else lifecycle.EOL_URL.format(product)
             r = _client(client).get(url, headers={"Accept": "application/json"})
@@ -543,6 +549,95 @@ def sync_msrc(session: Session, months: int = 12, client=None, month: str | None
     return n
 
 
+APPLE_CSAF_STATE = ("APPLE-CSAF-STATE", "State", "apple-csaf")  # advisory number -> {rev, version, cves} already read
+APPLE_CSAF_PER_RUN = 200  # Apple publishes a few a month: past this, the rest wait for the next run (a hostile index can't stall it)
+
+
+def sync_apple(session: Session, client=None, sleep=time.sleep) -> dict:
+    """Store macOS and Safari advisories (apple.py) in session; return counts.
+
+    SOFA's two v2 feeds are read whole first: a schema it doesn't promise raises ValueError and nothing is written. Each
+    release's CSAF document is fetched only when SOFA's revision for it is newer than the one read before, at most one a
+    second, with an identifying User-Agent and backoff on 429 (Apple's CDN refused a request without one). A CSAF that can't
+    be fetched or read, or that lacks most of SOFA's CVEs for its release, isn't kept (nor read past APPLE_CSAF_PER_RUN a run): the list read before stands (SOFA's
+    if none), and it's tried again next run. Rows no release names any more are kept, marked withdrawn, unless SOFA no
+    longer lists their line at all; a run that would withdraw more than a quarter of them raises ValueError. One commit at
+    the end."""
+    http = _client(client)
+    ua = {"User-Agent": f"Nimstead-Assure/{updates.current_version()} (+https://nimstead.systems)", "Accept": "application/json"}
+
+    def get(url, limit):
+        for attempt in range(4):
+            r = http.get(url, headers=ua)
+            if r.status_code != 429 or attempt == 3:
+                break
+            wait = r.headers.get("Retry-After", "")
+            sleep(min(float(wait) if wait.isdigit() else 2.0 ** (attempt + 1), 60.0))
+        r.raise_for_status()
+        if len(r.content) > limit:
+            raise ValueError(f"{url}: larger than {limit} bytes")
+        return r.json()
+
+    macos, safari = get(apple.SOFA_MACOS, 64 << 20), get(apple.SOFA_SAFARI, 16 << 20)
+    line_list = apple.lines(macos, "macOS") + apple.lines(safari, "Safari")
+    details = {cve: d.get("Apple") or {} for feed in (macos, safari) for cve, d in (feed.get("CVEDetails") or {}).items() if isinstance(d, dict)}
+    state = session.get(Advisory, APPLE_CSAF_STATE)
+    seen = dict(state.record) if state else {}
+    csaf: dict[str, set[str] | None] = {}
+    n = {"csaf_fetched": 0, "csaf_failed": 0, "csaf_deferred": 0}
+    last = None
+    for ln in line_list:
+        for r in ln["releases"]:
+            num, url = r["advisory"], r["csaf"]
+            if not (num and url and url.startswith(apple.CSAF_PREFIX)):
+                continue
+            before = seen.get(num)
+            if before and before.get("version") == r["version"] and (not r["revision"].isdigit() or int(r["revision"]) <= int(before.get("rev") or 0)):
+                csaf[num] = None if before["cves"] is None else set(before["cves"])
+                continue
+            if n["csaf_fetched"] + n["csaf_failed"] >= APPLE_CSAF_PER_RUN:
+                n["csaf_deferred"] += 1
+                if before and before.get("version") == r["version"]:
+                    csaf[num] = None if before["cves"] is None else set(before["cves"])
+                continue
+            if last is not None:
+                sleep(max(0.0, 1.0 - (time.monotonic() - last)))
+            try:
+                got = apple.csaf_cves(get(url, 16 << 20), ln["product"], r["version"])
+                if got is not None and r["cves"] and len(set(r["cves"]) - got) * 2 > len(r["cves"]):
+                    raise ValueError(f"names {len(got)} CVEs and lacks most of SOFA's {len(r['cves'])}: served cut short?")
+            except (httpx.HTTPError, ValueError, AttributeError, TypeError) as e:
+                n["csaf_failed"] += 1
+                if before and before.get("version") == r["version"]:  # read before: that list stands, not SOFA's
+                    csaf[num] = None if before["cves"] is None else set(before["cves"])
+                log.warning("Apple CSAF %s not read, %s stands for it this run: %s", num, "the last one read" if num in csaf else "SOFA's list", e)
+                continue
+            finally:
+                last = time.monotonic()
+            seen[num] = {"rev": r["revision"] if r["revision"].isdigit() else "0", "version": r["version"], "cves": None if got is None else sorted(got)}
+            csaf[num] = got
+            n["csaf_fetched"] += 1
+    rows, counts = apple.records(line_list, csaf, details)
+    have = {(i, p): rec for i, p, rec in session.execute(select(Advisory.id, Advisory.package, Advisory.record).where(Advisory.ecosystem == apple.ECOSYSTEM))}
+    ins, upd = [], []
+    for (rid, pkg), rec in rows.items():
+        row = {"id": rid, "ecosystem": apple.ECOSYSTEM, "package": pkg, "modified": rec["modified"], "record": rec}
+        if (rid, pkg) not in have:
+            ins.append(row)
+        elif have[(rid, pkg)] != rec:
+            upd.append(row)
+    listed = {ln["package"] for ln in line_list}  # a major SOFA stops listing (end of support) keeps its rows: still true
+    gone = [{"id": rid, "ecosystem": apple.ECOSYSTEM, "package": pkg, "modified": rec.get("modified", ""), "record": {**rec, "withdrawn": True}}
+            for (rid, pkg), rec in have.items() if (rid, pkg) not in rows and not rec.get("withdrawn") and pkg in listed]
+    live = sum(not rec.get("withdrawn") for rec in have.values())
+    if len(gone) > max(50, live // 4):  # Apple pulls a release now and then, never most of them: a feed cut short
+        raise ValueError(f"this run would withdraw {len(gone)} of {live} Apple rows: refused, the last good rows stay")
+    session.merge(Advisory(id=APPLE_CSAF_STATE[0], ecosystem=APPLE_CSAF_STATE[1], package=APPLE_CSAF_STATE[2], modified=now().isoformat(), record=seen))
+    out = {**n, **counts, "rows": len(rows), "inserted": len(ins), "updated": len(upd), "withdrawn": len(gone)}
+    _flush(session, ins, upd + gone)  # empties the lists
+    return out
+
+
 def update_all(session: Session, client=None) -> dict:
     """Refresh selected feeds, rescan assets and run upkeep in session. Return run counts.
 
@@ -556,7 +651,7 @@ def update_all(session: Session, client=None) -> dict:
     and unhandled optional-feed errors can propagate after earlier commits.
     This is not one atomic transaction. External scans can contact verified targets."""
     in_use = {normalize_ecosystem(e) for e in session.scalars(select(InstalledPackage.ecosystem).distinct())}
-    used = sorted({e.split(":", 1)[0] for e in in_use} - {"Windows", "WinApp", msproducts.ECOSYSTEM, windrivers.ECOSYSTEM})  # MSRC and NVD, not OSV
+    used = sorted({e.split(":", 1)[0] for e in in_use} - {"Windows", "WinApp", macapps.ECOSYSTEM, msproducts.ECOSYSTEM, windrivers.ECOSYSTEM, apple.ECOSYSTEM})  # MSRC, NVD, Apple, not OSV
     def guarded(name, fn):  # one feed's outage or schema change keeps its stored rows and must not stop every org's re-match
         try:
             return fn()
@@ -584,6 +679,8 @@ def update_all(session: Session, client=None) -> dict:
             session.rollback()
             log.warning("OSV sync skipped for %r: %s", eco, e)
             out["osv"][eco] = {"error": f"{type(e).__name__}: {e}"[:200]}
+    if apple.ECOSYSTEM in in_use:  # a Mac has reported
+        out["apple"] = guarded("Apple", lambda: sync_apple(session, client))
     if in_use & {"Windows", msproducts.ECOSYSTEM}:
         out["msrc"] = guarded("MSRC", lambda: sync_msrc(session, client=client, apps_months=MSRC_APPS_MONTHS))
         out["office"] = guarded("OfficeReleases", lambda: sync_office(session, client=client))
@@ -600,8 +697,9 @@ def update_all(session: Session, client=None) -> dict:
     out["neighbours_pruned"] = guarded("neighbour clean-up", prune)
     if session.scalar(select(Neighbour.ip).limit(1)) is not None:  # names for devices agents saw, once there are any
         out["oui"] = guarded("MAC vendors", lambda: oui.sync(session, lambda url, limit: _get(client, url, limit)))
-    if "WinApp" in in_use:
+    if in_use & {"WinApp", apple.ECOSYSTEM}:
         out["eol"] = guarded("endoflife.date", lambda: sync_eol(session, client=client))
+    if "WinApp" in in_use:
         try:
             out["cvelist"] = sync_cvelist(session, client=client)
         except (httpx.HTTPError, ValueError, zipfile.BadZipFile) as e:
@@ -659,12 +757,13 @@ def main(argv: list[str]) -> int:
     scan external targets and send alerts. Invalid msrc integer text raises ValueError.
     Extra arguments are ignored by commands that do not use them. Other sync/database
     errors propagate after any earlier commits. Output is Python repr, not JSON."""
-    if not argv or argv[0] not in ("osv", "kev", "epss", "nvd", "msrc", "update") or (argv[0] in ("osv", "nvd") and len(argv) < 2):
-        print("usage: python -m nimstead.feeds [update|osv ECOSYSTEM...|nvd YEAR...|modified|kev|epss|msrc [MONTHS]]", file=sys.stderr)
+    if not argv or argv[0] not in ("osv", "kev", "epss", "nvd", "msrc", "apple", "update") or (argv[0] in ("osv", "nvd") and len(argv) < 2):
+        print("usage: python -m nimstead.feeds [update|osv ECOSYSTEM...|nvd YEAR...|modified|kev|epss|msrc [MONTHS]|apple]", file=sys.stderr)
         return 2
     with make_sessionmaker()() as s:
         print({"osv": lambda: sync_osv(s, argv[1:]), "kev": lambda: sync_kev(s), "epss": lambda: sync_epss(s),
-               "nvd": lambda: sync_nvd(s, argv[1:]), "msrc": lambda: sync_msrc(s, int(argv[1]) if len(argv) > 1 else 12), "update": lambda: update_all(s)}[argv[0]]())
+               "nvd": lambda: sync_nvd(s, argv[1:]), "msrc": lambda: sync_msrc(s, int(argv[1]) if len(argv) > 1 else 12),
+               "apple": lambda: sync_apple(s), "update": lambda: update_all(s)}[argv[0]]())
     return 0
 
 

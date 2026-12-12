@@ -41,6 +41,9 @@ WINGET_KEYS = frozenset({
     "devolutions:remote_desktop_manager", "uvnc:ultravnc", "anysphere:cursor"})
 CONFIG_FIXES = frozenset({"wdigest", "ntlmv1", "llmnr", "smb-signing", "smb1", "cert-padding-check", "anonymous-sam", "lm-hash", "autorun",
                           "insecure-guest-auth", "winrm-basic", "winrm-unencrypted", "script-block-logging"})
+MAC_ECOSYSTEMS = ("Apple", "MacApp")  # a Mac's own rows: V1 never changes a Mac (tasks/spec-macos.md)
+MAC_REFUSAL = "Nimstead doesn't update macOS yet. Update with Software Update or your MDM; the next report closes these findings."
+MAC_APP_REFUSAL = "Nimstead doesn't update Mac apps yet. Update with the app's own updater or your MDM; the next report closes these findings."
 FORWARD_ONLY = ("winget",)  # can't be undone: a person approves it as such, never the trust ladder (plan T22)
 MANUAL_ONLY = ("winget", "winconfig")  # setting changes can break old clients: a person decides (plan decision 11)
 LINUX_MANAGERS = ("apt", "apk", "dnf", "zypper")  # the agent's Job: package managers whose fixes restart what ran the old copy
@@ -306,12 +309,16 @@ def kb_fleet(s: Session, org_id: str) -> list[dict]:
 
 
 def fix_path(ecosystem: str, package: str) -> dict:
-    """Return fix/plannable/person_only/forward_only for ecosystem and package strings.
+    """Return fix/plannable/person_only/forward_only/refusal for ecosystem and package strings (refusal: why it never plans,
+    or None).
 
     Use the top-level manager and closed product/setting maps. This classifies an
     action without checking findings, permissions, asset state or rollback artifacts.
     Invalid string types propagate errors. No I/O occurs."""
     from nimstead.office import PREFIX as OFFICE
+    if ecosystem in MAC_ECOSYSTEMS:
+        return {"fix": None, "plannable": False, "person_only": False, "forward_only": False,
+                "refusal": MAC_APP_REFUSAL if ecosystem == "MacApp" else MAC_REFUSAL}
     base = MANAGERS.get(ecosystem.split(":", 1)[0])
     fix, plannable = base, base is not None
     if base == "winconfig":
@@ -319,7 +326,7 @@ def fix_path(ecosystem: str, package: str) -> dict:
     elif base == "winget":
         fix = "office" if package.startswith(OFFICE) else "windows" if package.startswith(".NET Framework") else "winget"
         plannable = fix != "winget" or package in WINGET_KEYS
-    return {"fix": fix, "plannable": plannable, "person_only": base in MANUAL_ONLY, "forward_only": fix in FORWARD_ONLY}
+    return {"fix": fix, "plannable": plannable, "person_only": base in MANUAL_ONLY, "forward_only": fix in FORWARD_ONLY, "refusal": None}
 
 
 def plan(s: Session, asset: Asset, ecosystem: str, package: str, created_by: str, include: list[str] | None = None,
@@ -336,6 +343,8 @@ def plan(s: Session, asset: Asset, ecosystem: str, package: str, created_by: str
     planned on: an image or an SBOM is fixed in its build (DECISIONS 141)."""
     if asset.kind != "host":
         raise RemediationError(REBUILD if asset.kind == "image" else "Automatic remediation runs only on machines with an agent; fix this in its build")
+    if asset.ecosystem == "macOS" or ecosystem in MAC_ECOSYSTEMS:  # before anything is read or written: no job, nothing sent
+        raise RemediationError(MAC_APP_REFUSAL if ecosystem == "MacApp" else MAC_REFUSAL)
     manager = MANAGERS.get(ecosystem.split(":", 1)[0])
     if not manager:
         raise RemediationError(f"Automatic remediation is not supported for {ecosystem} packages")

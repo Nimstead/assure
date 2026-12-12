@@ -17,9 +17,11 @@ it("priority pill carries a text label, not just colour", () => {
   expect(screen.getByText("3")).toBeInTheDocument();
 });
 
-it("onboarding shows the Linux, Windows and Python commands", () => {
+it("onboarding shows the Linux, macOS, Windows and Python commands", () => {
   render(<InstallCommands origin="http://localhost:5173" token="nme_t0k" />);
+  // install.sh serves Linux and macOS alike: one line, named for both
   expect(screen.getByText(/export NIMSTEAD_TOKEN=nme_t0k; curl -fsSL http:\/\/localhost:5173\/install\.sh \| sudo --preserve-env=NIMSTEAD_TOKEN sh/)).toBeInTheDocument();
+  expect(screen.getByText("Linux or macOS, one line in a terminal")).toBeInTheDocument();
   expect(screen.getByText(/export NIMSTEAD_TOKEN=nme_t0k; python3 nimstead_agent\.py enroll --server http:\/\/localhost:5173 &&/)).toBeInTheDocument();
   expect(screen.getAllByRole("button", { name: "Copy" })).toHaveLength(3);
 });

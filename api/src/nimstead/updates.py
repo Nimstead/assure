@@ -221,6 +221,11 @@ def runtime_file(arch: str) -> Path:
     return release_dir() / f"python-embed-{arch}.zip"
 
 
+def mac_runtime_file(arch: str) -> Path:
+    """The release-directory Path for the Mac runtime tarball named by arch (arm64, x86_64); not validated or read here."""
+    return release_dir() / f"python-darwin-{arch}.tar.gz"
+
+
 def fetch_runtimes(client: httpx.Client) -> list[str]:
     """Return architecture names fetched now from the cached manifest through HTTP client.
 
@@ -232,8 +237,9 @@ def fetch_runtimes(client: httpx.Client) -> list[str]:
     errors can propagate. Does not validate or unpack archive contents."""
     rel = _verified_cache()
     got = []
-    for arch, r in (rel.get("runtimes") or {}).items():
-        f = runtime_file(arch)
+    wanted = [(arch, r, runtime_file(arch)) for arch, r in (rel.get("runtimes") or {}).items()]
+    wanted += [(f"darwin-{arch}", r, mac_runtime_file(arch)) for arch, r in (rel.get("mac_runtimes") or {}).items()]
+    for arch, r, f in wanted:
         if f.exists() and hashlib.sha256(f.read_bytes()).hexdigest() == r["sha256"]:
             continue
         try:

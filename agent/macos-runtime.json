@@ -1,0 +1,9 @@
+{
+  "version": "3.15.3",
+  "build": "20261211",
+  "note": "Standalone CPython for the macOS agent (tasks/plan-macos.md): python-build-standalone's install_only builds, relocatable, not signed by the PSF, so trust rests on these SHA-256s in the signed release manifest. Hashes from the GitHub release's asset digests, re-checked on download.",
+  "runtimes": {
+    "arm64": {"url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.15.3+20261211-aarch64-apple-darwin-install_only.tar.gz", "sha256": "6481800a99099ac2ec9fb995eb5ac4e44fd978d810219dfcce38a44e1cf20927"},
+    "x86_64": {"url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.15.3+20261211-x86_64-apple-darwin-install_only.tar.gz", "sha256": "8605476470d3fedd34330aa4f4180aed2a4202357148b50feb7827382e574c1f"}
+  }
+}

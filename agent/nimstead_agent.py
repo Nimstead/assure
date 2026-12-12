@@ -25,7 +25,10 @@ import json
 import ntpath
 import os
 import platform
+import plistlib
+import posixpath
 import re
+import shlex
 import shutil
 import socket
 import ssl
@@ -36,13 +39,14 @@ import tarfile
 import tempfile
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 import warnings
 import zipfile
 
-AGENT_VERSION = "0.13.1"  # the server reads this line to flag outdated agents; bump on every agent change
+AGENT_VERSION = "0.14.0"  # the server reads this line to flag outdated agents; bump on every agent change
 # Ed25519 public keys (hex) allowed to sign releases (DECISIONS 31): primary (GitHub Actions) and offline backup.
 # The server only relays signed releases, so it can withhold an update but never forge one. Empty = never self-update.
 RELEASE_KEYS = ["a91fa6539c6c2593009fc71b1c1fba341b5685ba7bc97c127c068b1d732b21d2", "2438f2ccebab5bf26edf9e21a8aa8f09abd1861f52fbe0d6641b28b90f8b0e5a"]  # noqa: E501
@@ -291,6 +295,340 @@ def collect_linux(query=_query, files=OS_RELEASE, apk_db=APK_DB, which=shutil.wh
             "collection": {"v": 1, "sources": {"os_release": _source(1 if text else 0, problem), "package_db": db}},
             "packages": [dict(p, ecosystem=eco) for p in pkgs]}
 
+
+
+# ---- macOS (tasks/spec-macos.md) ---------------------------------------------
+# A Mac reports its OS from `sw_vers` and Safari from Safari's own Info.plist; both are judged against Apple's advisories on
+# the server. Nothing here changes the Mac. An Info.plist is read like any file a local user could plant: no link, no FIFO,
+# capped, parsed as data.
+
+MACOS = sys.platform == "darwin"
+# Safari lives in the sealed system volume's cryptex since macOS 13; /Applications/Safari.app is a link to it there, and the
+# real folder before that. The fixed system path comes first, so no link is followed.
+SAFARI_PLISTS = ("/System/Cryptexes/App/System/Applications/Safari.app/Contents/Info.plist",
+                 "/Applications/Safari.app/Contents/Info.plist")
+PLIST_MAX = 1024 * 1024  # an app's Info.plist is a few KB; anything this big isn't one
+_MAC_VERSION = re.compile(r"\d{1,3}(\.\d{1,4}){0,3}")
+_MAC_BUILD = re.compile(r"[0-9A-Za-z]{1,24}")
+_BUNDLE_VERSION = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+_ ()-]{0,63}")
+
+
+def parse_sw_vers(text):
+    """{name, version, build, extra} from `sw_vers` output, or None without a clean ProductVersion: a Mac whose version we
+    couldn't read is undetermined, never clean. A malformed build or ProductVersionExtra (a Rapid Security Response's
+    "(a)") is dropped, not guessed."""
+    d = {}
+    for line in (text or "").splitlines():
+        k, sep, v = line.partition(":")
+        if sep:
+            d.setdefault(k.strip(), v.strip())
+    version, build, extra = d.get("ProductVersion", ""), d.get("BuildVersion", ""), d.get("ProductVersionExtra", "")
+    if not _MAC_VERSION.fullmatch(version):
+        return None
+    return {"name": "macOS", "version": version, "build": build if _MAC_BUILD.fullmatch(build) else None,
+            "extra": extra if re.fullmatch(r"\([a-z]\)", extra) else None}
+
+
+def read_plist(path, cap=PLIST_MAX):
+    """The dict a property list file holds (XML or binary), or None: not a regular file (a link, a FIFO), over cap bytes,
+    or not a plist of a dict."""
+    return _read_plist_file(_open_regular(path), cap)
+
+
+def _read_plist_file(f, cap=PLIST_MAX):
+    """read_plist's answer for f, an open file it closes, or None for None."""
+    if f is None:
+        return None
+    try:
+        with f:
+            data = f.read(cap + 1)
+        if len(data) > cap:
+            return None
+        d = plistlib.loads(data)
+    except Exception:  # noqa: BLE001 - any parse failure of a hostile file is "unread", never a crash of the report
+        return None
+    return d if isinstance(d, dict) else None
+
+
+def bundle_version(plist):
+    """An app's CFBundleShortVersionString if it is a short, printable version, else None."""
+    v = plist.get("CFBundleShortVersionString") if isinstance(plist, dict) else None
+    return v if isinstance(v, str) and _BUNDLE_VERSION.fullmatch(v) else None
+
+
+MAC_APP_ROOTS = ("/Applications",)
+MAC_USERS = "/Users"  # and each user's own ~/Applications
+MAC_APPS_MAX = 2000  # .app bundles looked at per Mac: past this the read stops and says so
+MAC_APP_ENTRIES = 50000  # folder entries listed per Mac, apps or not: a folder of millions of files can't exhaust memory
+# the curated Mac apps' exact bundle identifiers (the server's macapps.BUNDLES; a test keeps the two equal). Nothing else is sent
+MAC_APPS = frozenset({
+    "com.adobe.Acrobat.Pro",
+    "com.adobe.Reader",
+    "com.docker.docker",
+    "com.google.Chrome",
+    "com.hnc.Discord",
+    "com.jetbrains.CLion",
+    "com.jetbrains.PhpStorm",
+    "com.jetbrains.WebStorm",
+    "com.jetbrains.datagrip",
+    "com.jetbrains.goland",
+    "com.jetbrains.intellij",
+    "com.jetbrains.intellij.ce",
+    "com.jetbrains.pycharm",
+    "com.jetbrains.pycharm.ce",
+    "com.jetbrains.rider",
+    "com.mattermost.desktop",
+    "com.nextcloud.desktopclient",
+    "com.operasoftware.Opera",
+    "com.paloaltonetworks.GlobalProtect.client",
+    "com.philandro.anydesk",
+    "com.postmanlabs.mac",
+    "com.teamviewer.TeamViewer",
+    "com.todesktop.230313mzl4w4u92",
+    "com.torusknot.SourceTreeNotMAS",
+    "de.filezilla",
+    "net.cozic.joplin-desktop",
+    "net.kovidgoyal.calibre",
+    "org.inkscape.Inkscape",
+    "org.libreoffice.script",
+    "org.mozilla.firefox",
+    "org.mozilla.thunderbird",
+    "org.qbittorrent.qBittorrent",
+    "org.videolan.vlc",
+    "org.virtualbox.app.VirtualBox",
+    "org.wireshark.Wireshark",
+    "us.zoom.xos",
+})
+
+
+def _real_dir(path):
+    try:
+        return stat.S_ISDIR(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def _dev(path):
+    try:
+        return os.lstat(path).st_dev
+    except OSError:
+        return None
+
+
+_DIR_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+_BY_FD = os.open in os.supports_dir_fd and os.scandir in os.supports_fd  # POSIX; Windows runs the Mac code only in tests
+
+
+def _mac_dir(anchor, parts, dev):
+    """A descriptor for folder anchor/parts, the caller's to close, or None: each part opened from the last by descriptor,
+    never through a link (a user's /net/<host> link mounts that host) and only on volume dev (a share a user mounted is
+    theirs), so nothing swapped in after a check is followed. anchor's own parents are root's: /Applications, /Users/<name>."""
+    try:
+        fd = os.open(anchor, _DIR_FLAGS)
+    except OSError:
+        return None
+    for part in (*parts, None):
+        try:
+            if os.fstat(fd).st_dev != dev:
+                raise OSError(errno.EXDEV, "on another volume")
+            if part is None:
+                return fd
+            nxt = os.open(part, _DIR_FLAGS, dir_fd=fd)
+        except OSError:
+            os.close(fd)
+            return None
+        os.close(fd)
+        fd = nxt
+
+
+def _mac_checked(anchor, parts, dev):
+    """Without descriptor-relative opens (Windows, in tests): anchor/parts as a path if each part is a real folder on dev."""
+    path = anchor
+    for part in ("", *parts):
+        path = os.path.join(path, part) if part else path
+        if not _real_dir(path) or _dev(path) != dev:
+            return None
+    return path
+
+
+def _mac_listing(anchor, parts, dev):
+    """os.scandir of folder anchor/parts, opened as _mac_dir opens it; OSError if it can't be (it changed under the read)."""
+    if not _BY_FD:
+        path = _mac_checked(anchor, parts, dev)
+        if path is None:
+            raise OSError(errno.ENOTDIR, "changed while being read")
+        return os.scandir(path)
+    fd = _mac_dir(anchor, parts, dev)
+    if fd is None:
+        raise OSError(errno.ENOTDIR, "changed while being read")
+    try:
+        return os.scandir(fd)  # scandir reads its own copy of the descriptor
+    finally:
+        os.close(fd)
+
+
+def _mac_at(anchor, parts, dev, call):
+    """call(name, dir_fd) on the last of parts, from its folder opened as _mac_dir opens it (by checked path on Windows, in
+    tests), or None if that folder can't be opened or call raises OSError: no check or open resolves a user's folder by path."""
+    if not _BY_FD:
+        path = _mac_checked(anchor, parts[:-1], dev)
+        try:
+            return call(os.path.join(path, parts[-1]), None) if path else None
+        except OSError:
+            return None
+    fd = _mac_dir(anchor, parts[:-1], dev)
+    if fd is None:
+        return None
+    try:
+        return call(parts[-1], fd)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def _mac_lstat(anchor, parts, dev):
+    return _mac_at(anchor, parts, dev, lambda name, fd: os.stat(name, dir_fd=fd, follow_symlinks=False))
+
+
+def _mac_open(anchor, parts, name, dev):
+    """File name in folder anchor/parts opened as _open_regular opens it, every folder on the way as _mac_dir opens it; or
+    None."""
+    return _mac_at(anchor, (*parts, name), dev, lambda n, fd: _open_regular(n, dir_fd=fd))
+
+
+def _esr_channel(anchor, bundle, dev):
+    """Whether a Firefox bundle updates on the ESR channel: its Info.plist version doesn't say."""
+    f = _mac_open(anchor, (*bundle, "Contents", "Resources"), "update-settings.ini", dev)
+    if f is None:
+        return False
+    try:
+        with f:
+            return b"-esr" in f.read(4096)
+    except OSError:  # a user's share can fail any read: not ESR, and the report goes on
+        return False
+
+
+def collect_mac_apps(roots=MAC_APP_ROOTS, users=MAC_USERS, cap=MAC_APPS_MAX, entries=MAC_APP_ENTRIES):
+    """(rows, source) for the curated apps in /Applications and each user's ~/Applications, and in a vendor folder one level
+    down (Acrobat Pro's "Adobe Acrobat DC"): a MacApp row of bundle identifier and CFBundleShortVersionString ("" when that
+    isn't a clean version: the server calls it undetermined). Each bundle is hostile: a bundle or Contents folder that's a
+    link is skipped and counted, never resolved (Safari's link into the sealed system volume aside: Safari is read on its
+    own), a user's folder, bundle or Contents on another volume (a share they mounted) isn't read, and every folder and
+    file is opened by descriptor from /Applications or the user's home (_mac_dir), the plist read as read_plist reads it.
+    Past cap bundles or `entries` folder entries the read stops and says so."""
+    if not any(_real_dir(r) for r in roots):
+        return [], _source(0, "no /Applications folder")
+    try:
+        homes = sorted(os.listdir(users))
+    except OSError:
+        homes = []
+    # (anchor, its volume, the parts below it that are the app folder); a user's folder must be on their home's volume
+    dirs = [(r, _dev(r), ()) for r in roots]
+    dirs += [(os.path.join(users, h), _dev(os.path.join(users, h)), ("Applications",)) for h in homes if _real_dir(os.path.join(users, h))]
+    rows, problems, skipped, looked, listed, stopped, mounted, unread = [], [], 0, 0, 0, None, 0, 0
+
+    def listing(anchor, dev, parts):
+        nonlocal listed, stopped
+        out = []
+        with _mac_listing(anchor, parts, dev) as it:  # one entry at a time: never the whole folder in memory
+            for e in it:
+                listed += 1
+                if listed > entries:
+                    stopped = f"more than {entries} entries in the app folders: the rest weren't read"
+                    break
+                out.append(e.name)
+        return sorted(out)
+
+    queue = []
+    for anchor, dev, parts in dirs:
+        d = os.path.join(anchor, *parts)
+        if not _real_dir(d):
+            continue
+        if _dev(d) != dev:
+            mounted += 1
+            continue
+        try:
+            names = listing(anchor, dev, parts)
+        except OSError as e:
+            problems.append(f"{d}: {e.strerror}")
+            continue
+        for n in names:
+            p = os.path.join(d, n)
+            if n.endswith(".app"):
+                queue.append((anchor, dev, (*parts, n)))
+            elif not stopped and (st := _mac_lstat(anchor, (*parts, n), dev)) and stat.S_ISDIR(st.st_mode) and st.st_dev == dev:
+                # a vendor folder: its own .app bundles, one level
+                try:
+                    queue += [(anchor, dev, (*parts, n, m)) for m in listing(anchor, dev, (*parts, n)) if m.endswith(".app")]
+                except OSError as e:
+                    problems.append(f"{p}: {e.strerror}")
+        if stopped:
+            break
+    for anchor, dev, bundle in queue:
+        if looked >= cap:
+            stopped = f"more than {cap} apps: the rest weren't read"
+            break
+        looked += 1
+        st = _mac_lstat(anchor, bundle, dev)  # every check from its folder's descriptor: a folder swapped for a link isn't followed
+        if st is None or not stat.S_ISDIR(st.st_mode):
+            # a link: read where it points as text, never follow it (a user's /net/<host> link mounts that host)
+            to = _mac_at(anchor, bundle, dev, lambda name, fd: os.readlink(name, dir_fd=fd)) if st and stat.S_ISLNK(st.st_mode) else None
+            skipped += not (to or "").startswith("/System/")
+            continue
+        contents = _mac_lstat(anchor, (*bundle, "Contents"), dev)
+        if st.st_dev != dev or (contents and stat.S_ISDIR(contents.st_mode) and contents.st_dev != dev):
+            mounted += 1
+            continue
+        if not contents or not stat.S_ISDIR(contents.st_mode):
+            skipped += 1
+            continue
+        plist = _read_plist_file(_mac_open(anchor, (*bundle, "Contents"), "Info.plist", dev))
+        bundle_id = plist.get("CFBundleIdentifier") if plist else None
+        if not isinstance(bundle_id, str):  # can't tell which app it is: not read in full, so nothing closes as uninstalled
+            unread += 1
+            continue
+        if bundle_id not in MAC_APPS:
+            continue
+        v = bundle_version(plist) or ""
+        if v and bundle_id == "org.mozilla.firefox" and not v.lower().endswith("esr") and _esr_channel(anchor, bundle, dev):
+            v += "esr"
+        rows.append({"ecosystem": "MacApp", "name": bundle_id, "version": v})
+    if stopped:
+        problems.append(stopped)
+    if mounted:
+        problems.append(f"{mounted} app folders on another volume not read")
+    if skipped:
+        problems.append(f"{skipped} app bundles skipped: links out of the folder or not folders")
+    if unread:
+        problems.append(f"{unread} app bundles unread: no readable Info.plist with a bundle identifier")
+    return rows, _source(len(rows), "; ".join(problems) or None)
+
+
+def collect_macos(run=None, safari=SAFARI_PLISTS, kernel=None, machine=None, apps=None):
+    """A Mac's base inventory: the OS from `sw_vers` as one Apple row ("macOS <major>"), Safari's version as another, and the
+    build, any Rapid Security Response and the architecture as facts. A part that couldn't be read is a failed source with
+    its reason, never an empty answer. Runs nothing that changes the Mac."""
+    rc, out = (run or sh)(["sw_vers"], timeout=30)
+    sv = parse_sw_vers(out) if rc == 0 else None
+    problem = None if sv else (f"sw_vers: exit {rc}" if rc else "sw_vers: no ProductVersion")
+    facts = {"os_id": "macos", "os_version_id": sv["version"] if sv else "", "os_build": sv and sv["build"],
+             "os_version_extra": sv and sv["extra"], "arch": machine or os.uname().machine, "kernel_release": kernel or os.uname().release}
+    pkgs = []
+    if sv:
+        pkgs.append({"ecosystem": "Apple", "name": f"macOS {sv['version'].split('.')[0]}", "version": sv["version"]})
+    else:
+        facts["os_unmatched"] = f"macOS version unreadable ({problem})"
+    found = next((v for v in (bundle_version(read_plist(p)) for p in safari) if v), None)
+    if found:
+        pkgs.append({"ecosystem": "Apple", "name": "Safari", "version": found})
+    app_rows, app_source = collect_mac_apps(**(apps or {}))
+    name = f"macOS {sv['version']}" + (f" {sv['extra']}" if sv and sv["extra"] else "") + (f" ({sv['build']})" if sv and sv["build"] else "") if sv else "macOS"
+    return {"os_name": name, "ecosystem": "macOS", "agent_version": AGENT_VERSION, "facts": facts,
+            "collection": {"v": 1, "sources": {"sw_vers": _source(1 if sv else 0, problem),
+                                               "safari": _source(1 if found else 0, None if found else "Safari's Info.plist not readable"),
+                                               "mac_apps": app_source}},
+            "packages": pkgs + app_rows}
 
 # ---- containers (DECISIONS 138) ---------------------------------------------
 # A running container's files are read through /proc/<pid>/root as hostile input: every path is resolved one component at a
@@ -1687,6 +2025,10 @@ def safe_runtime(read=None):
 def with_runtime(inv, cfg):
     """Add the runtime read and its collection line to inventory inv on Linux; "runtime": false in the local configuration
     leaves it out (the server can't turn it back on). Windows sends neither (V2). Returns inv."""
+    if MACOS:  # read from /proc: Linux only (tasks/spec-macos.md, V1)
+        if isinstance((inv.get("collection") or {}).get("sources"), dict):
+            inv["collection"]["sources"]["runtime"] = {"state": "off", "count": 0, "error": "not read on macOS"}
+        return inv
     if os.name == "nt":
         return inv
     rt = safe_runtime() if cfg.get("runtime", True) else None
@@ -2562,6 +2904,10 @@ def with_access(inv, cfg, read=None, addresses=None, peers=None):
     """Add the access read, this machine's addresses and its private-range peers, and the `access` collection line, to
     inventory inv on Linux. "paths": false in the local configuration leaves all three out (the server can't turn them back
     on). Windows sends its own addresses and peers already. Returns inv."""
+    if MACOS:  # read from /proc: Linux only (tasks/spec-macos.md, V1)
+        if isinstance((inv.get("collection") or {}).get("sources"), dict):
+            inv["collection"]["sources"]["access"] = {"state": "off", "count": 0, "error": "not read on macOS"}
+        return inv
     if os.name == "nt":
         return inv
     on = cfg.get("paths", True)
@@ -4139,6 +4485,8 @@ def collect():
     Uses platform files/commands. Does not enable optional application scans or upload data.
     The selected collector determines partial results and propagated errors.
     """
+    if MACOS:
+        return collect_macos()
     return collect_windows() if os.name == "nt" else collect_linux()
 
 
@@ -6192,6 +6540,7 @@ def version_tuple(v):
 
 
 RUNTIME_ARCH = {"AMD64": "amd64", "ARM64": "arm64", "X86": "win32"}  # platform.machine() -> the release's runtime name
+MAC_RUNTIME_ARCH = ("arm64", "x86_64")  # platform.machine() on a Mac, as the signed mac_runtimes names them
 
 
 # --- slh-dsa verify (copied from api/src/nimstead/slhdsa.py: change it there, a test keeps the copies identical) ---
@@ -6388,6 +6737,11 @@ def verify_release(manifest, sig_b64, keys=None, slh_sig_b64=None, slh_keys=None
             a in RUNTIME_ARCH.values() and isinstance(r, dict) and version_tuple(r.get("version"))
             and _hex(r.get("sha256"), 64) for a, r in rt.items())):
         raise AgentError("signed release manifest has a malformed runtimes entry")
+    mrt = rel.get("mac_runtimes")  # the Mac agent's Python: its own key, which agents before 0.14.0 never look at
+    if mrt is not None and not (isinstance(mrt, dict) and mrt and all(
+            a in MAC_RUNTIME_ARCH and isinstance(r, dict) and version_tuple(r.get("version"))
+            and _hex(r.get("sha256"), 64) for a, r in mrt.items())):
+        raise AgentError("signed release manifest has a malformed mac_runtimes entry")
     return rel
 
 
@@ -6458,7 +6812,8 @@ def self_update(cfg, insecure_http, path=None, keys=None, smoke=None, memo=None,
             return None, None
         rel = verify_release(str(m["release"]).encode(), m["sig"], keys, m.get("slh_sig"), slh_keys)
         # never from a release older than this agent: a replayed old manifest can't move a host to an older runtime
-        runtime_problem = runtime_update(cfg, rel, insecure_http)             if channel_ok(rel, cfg) and version_tuple(rel["agent_version"]) >= version_tuple(AGENT_VERSION) else None
+        runtime_problem = (runtime_update_mac if MACOS else runtime_update)(cfg, rel, insecure_http) \
+            if channel_ok(rel, cfg) and version_tuple(rel["agent_version"]) >= version_tuple(AGENT_VERSION) else None
         if version_tuple(rel["agent_version"]) <= version_tuple(AGENT_VERSION):  # anti-rollback: only strictly newer
             return None, runtime_problem
         if not channel_ok(rel, cfg):  # the channel is signed: a server can't hand a stable host a preview build
@@ -6561,6 +6916,105 @@ def runtime_update(cfg, rel, insecure_http, run=None, root=None, executable=None
     except Exception as e:  # the host keeps its runtime and tasks exactly as they were
         shutil.rmtree(tmp, ignore_errors=True)
         if cfg.get("python") != os.path.join(target, "python.exe"):
+            shutil.rmtree(target, ignore_errors=True)
+        return f"runtime update failed: {e}"[:500]
+
+
+MAC_APP_SUPPORT = "/Library/Application Support/Nimstead"  # the bundled runtime lives in runtime/ below it
+MAC_RUNTIME_ROOT = MAC_APP_SUPPORT + "/runtime"
+
+
+def _unsafe_tar(t):
+    """Why tar archive t isn't safe to extract, or None: every member must stay inside the folder (no absolute path, no
+    .., no link pointing out of it, nothing below a link, no link whose target passes through a link, no name used twice
+    but a folder's) and be a file, a folder or a link. A hard link, device or FIFO is refused outright. Links each staying
+    inside can still place a file above the folder when chained (a -> ., a/b -> .., or z -> d/L/../.. with d/L -> .), and
+    a file named as a link is written through it: hence the last rules, with every link known before any member is judged."""
+    def fold(name):  # a Mac's disk ignores case and Unicode normalisation: A is a, and é is e + accent, there
+        return unicodedata.normalize("NFD", "/".join(p for p in name.replace("\\", "/").split("/") if p not in ("", "."))).casefold()
+    named = [(m, fold(m.name)) for m in t.getmembers()]
+    links = {c for m, c in named if m.issym()}
+    seen = {}
+    for m, c in named:
+        parts = m.name.replace("\\", "/").split("/")
+        if m.name.startswith(("/", "\\")) or ".." in parts:
+            return f"unsafe member {m.name!r}"
+        if c in seen and not (m.isdir() and seen[c]):
+            return f"unsafe member {m.name!r}: named twice"
+        seen[c] = m.isdir()
+        steps = c.split("/")
+        if any("/".join(steps[:i]) in links for i in range(1, len(steps))):
+            return f"unsafe member {m.name!r}: extracted through a link"
+        if not (m.isfile() or m.isdir() or m.issym()):
+            return f"unsafe member {m.name!r}: not a file, folder or link"
+        if m.issym():
+            to = posixpath.normpath(posixpath.join(posixpath.dirname(m.name), m.linkname))
+            if m.linkname.startswith("/") or to == ".." or to.startswith("../"):
+                return f"unsafe member {m.name!r}: links out to {m.linkname!r}"
+            hops = [p for p in posixpath.join(posixpath.dirname(c), fold(m.linkname)).split("/") if p not in ("", ".")]
+            walk = []
+            for i, hop in enumerate(hops):  # .. after a link goes up from where the link points, not from its name
+                if hop == "..":
+                    walk = walk[:-1]
+                else:
+                    walk.append(hop)
+                if i < len(hops) - 1 and "/".join(walk) in links:
+                    return f"unsafe member {m.name!r}: links through a link"
+    return None
+
+
+def runtime_update_mac(cfg, rel, insecure_http, run=None, root=None, executable=None, smoke=None, machine=None):
+    """The Mac agent's bundled Python, as runtime_update does it on Windows: the signed mac_runtimes entry for this Mac's
+    architecture, downloaded from the server, its SHA-256 checked against the signed release, every archive member checked
+    (_unsafe_tar), extracted root-owned and not writable by others, self-tested, then the LaunchDaemon re-pointed. There is
+    no PSF signature to check on these builds: trust is the signed hash (DECISIONS, macOS phase). Returns None or a problem;
+    any failure leaves the runtime and the daemon as they were."""
+    arch = machine or platform.machine()
+    want = (rel.get("mac_runtimes") or {}).get(arch)
+    if not want:
+        return None
+    root, exe = root or MAC_RUNTIME_ROOT, executable or sys.executable
+    target = os.path.join(root, want["sha256"][:12])
+    rel_exe = os.path.relpath(exe, root)
+    running = os.path.join(root, rel_exe.split(os.sep)[0]) if not rel_exe.startswith("..") else None  # <root>/<sha12>
+    for d in _runtime_dirs(root):  # what an earlier switch left behind; never the one running
+        if d not in (running, target):
+            shutil.rmtree(d, ignore_errors=True)
+    if running == target:
+        return None
+    if running and version_tuple(want["version"]) < version_tuple(platform.python_version()):
+        return f"skipping runtime {want['version']}: older than the Python {platform.python_version()} this agent runs on"
+    tmp = target + ".new"
+    new_exe = os.path.join(target, "python", "bin", "python3")
+    try:
+        body = post(cfg["server"], f"/agent/runtime/darwin-{arch}.tar.gz", None, insecure_http, raw=True, limit=MAX_RUNTIME_BYTES)
+        if hashlib.sha256(body).hexdigest() != want["sha256"]:
+            raise AgentError("downloaded runtime doesn't match the signed release")
+        shutil.rmtree(tmp, ignore_errors=True)
+        with tarfile.open(fileobj=io.BytesIO(body), mode="r:gz") as t:
+            if why := _unsafe_tar(t):
+                raise AgentError(f"runtime archive is unsafe: {why}")
+            if "python/bin/python3" not in t.getnames():
+                raise AgentError("runtime archive has no python/bin/python3")
+            os.makedirs(tmp)
+            t.extractall(tmp, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))  # noqa: S202 - checked above
+        for d, dirs, files in os.walk(tmp):  # root-owned, nobody else may write: launchd runs it as root
+            for n in [d, *(os.path.join(d, f) for f in dirs + files)]:
+                if not os.path.islink(n):
+                    if hasattr(os, "geteuid") and os.geteuid() == 0:
+                        os.chown(n, 0, 0)
+                    os.chmod(n, stat.S_IMODE(os.lstat(n).st_mode) & ~(0o022 | stat.S_ISUID | stat.S_ISGID))  # nothing setuid
+        shutil.rmtree(target, ignore_errors=True)
+        os.replace(tmp, target)
+        problem = (smoke or _smoke_test)(os.path.abspath(__file__), new_exe)
+        if problem:
+            raise AgentError(f"agent failed on runtime {want['version']}: {problem}")
+        cfg.update(python=new_exe)  # first: a schedule() that fails after re-pointing the daemon must not have this folder deleted
+        schedule(cfg, run=run or sh)
+        return None
+    except Exception as e:  # noqa: BLE001 - the Mac keeps its runtime and daemon exactly as they were
+        shutil.rmtree(tmp, ignore_errors=True)
+        if cfg.get("python") != new_exe:
             shutil.rmtree(target, ignore_errors=True)
         return f"runtime update failed: {e}"[:500]
 
@@ -6856,7 +7310,52 @@ def _in_program_files(exe):
     return any(os.path.normcase(exe).startswith(os.path.normcase(t.rstrip("\\") + "\\")) for t in trusted)
 
 
-def schedule(cfg, run=sh, unit_dir=SYSTEMD_DIR, systemd=None):
+LAUNCHD_DIR = "/Library/LaunchDaemons"
+LAUNCHD_LABEL = "systems.nimstead.agent"
+MAC_ADMIN_GID = 80  # admin: the accounts that may sudo anyway; /Applications ships root:admin 0775
+
+
+def launchd_plist(cfg, cmd=None):
+    """The LaunchDaemon that reports every 6 hours and at load, as root, running cmd (default _agent_cmd(cfg)). Never
+    remediate on a Mac: V1 is read only and the server refuses Macs' fixes (tasks/spec-macos.md M8)."""
+    return plistlib.dumps({"Label": LAUNCHD_LABEL, "ProgramArguments": [*(cmd or _agent_cmd(cfg)), "report"], "RunAtLoad": True,
+                           "StartInterval": 6 * 3600, "ProcessType": "Background"})
+
+
+def _root_only(path, lstat=os.lstat, realpath=os.path.realpath):
+    """None if only root (or admin, by group) can change path and every folder above it, else why not. launchd runs the
+    agent's interpreter as root, so a Python a user can replace (Homebrew's, under /opt/homebrew) would be a way to root."""
+    p = realpath(path)
+    while True:
+        try:
+            st = lstat(p)
+        except OSError as e:
+            return f"{p}: {e}"
+        if st.st_uid != 0:
+            return f"{p} is owned by uid {st.st_uid}, not root"
+        if st.st_mode & 0o002:
+            return f"{p} is writable by everyone"
+        if st.st_mode & 0o020 and st.st_gid not in (0, MAC_ADMIN_GID):
+            return f"{p} is writable by group {st.st_gid}"
+        parent = posixpath.dirname(p)
+        if parent == p:
+            return None
+        p = parent
+
+
+def _state_dirs():
+    """The folders an uninstall removes by default: the configuration and state, and on a Mac the bundled runtime's."""
+    return [os.path.dirname(config_path()), "/var/lib/nimstead", *([MAC_APP_SUPPORT] if MACOS else [])]
+
+
+def mac_schedule_check(run=sh):
+    """doctor's schedule line on a Mac: the LaunchDaemon is loaded in the system domain."""
+    if run(["launchctl", "print", f"system/{LAUNCHD_LABEL}"])[0] != 0:
+        raise _DoctorFail(f"{LAUNCHD_LABEL} is not loaded", "Run `nimstead_agent.py schedule` as root.")
+    return f"{LAUNCHD_LABEL} loaded"
+
+
+def schedule(cfg, run=sh, unit_dir=SYSTEMD_DIR, systemd=None, launchd_dir=LAUNCHD_DIR):
     """Install a schedule from cfg and return a status/instruction string.
 
     run accepts argv/runner keywords. unit_dir defaults to SYSTEMD_DIR and must exist for unit
@@ -6871,7 +7370,37 @@ def schedule(cfg, run=sh, unit_dir=SYSTEMD_DIR, systemd=None):
     """
     remediation = bool(cfg.get("allow_remediation"))
     poll = ", approved fixes checked every 15 minutes" if remediation else ""
-    if os.name == "nt":
+    if MACOS:
+        cmd = _agent_cmd(cfg)
+        cmd[0], cmd[2] = os.path.realpath(cmd[0]), os.path.realpath(cmd[2])  # launchd runs what was checked, not a link
+        for p in (cmd[0], cmd[2]):  # the interpreter and the script: either, changed by a user, would run as root
+            if why := _root_only(p):
+                raise AgentError(f"won't run {p} as root from launchd: {why} (rerun the install command: it brings its own "
+                                 "Python and puts the agent where only root can change it)")
+        path = os.path.join(launchd_dir, LAUNCHD_LABEL + ".plist")
+        with open(path + ".new", "wb") as f:
+            f.write(launchd_plist(cfg, cmd))
+        os.chmod(path + ".new", 0o644)
+        os.replace(path + ".new", path)
+        if os.environ.get("XPC_SERVICE_NAME") == LAUNCHD_LABEL:
+            # inside the LaunchDaemon's own run (a runtime update, a new SCHEDULE_VERSION): bootout would stop this very
+            # run before bootstrap. A helper in its own session waits for the job (its process group leader) to end, then
+            # reloads; the 31 seconds keep the reload's RunAtLoad report clear of the server's inventory rate limit.
+            leader, label = os.getpgid(0), shlex.quote(f"system/{LAUNCHD_LABEL}")
+            leader = leader if leader > 1 else os.getpid()  # never wait on launchd itself; at most an hour either way
+            subprocess.Popen(["/bin/sh", "-c", f"i=0; while kill -0 {leader} 2>/dev/null && [ $i -lt 3600 ]; do sleep 1; "
+                              "i=$((i+1)); done; sleep 31; "
+                              f"launchctl bootout {label}; launchctl bootstrap system {shlex.quote(path)}"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             close_fds=True, start_new_session=True)
+            msg = "scheduled: inventory every 6 hours and at startup (the LaunchDaemon reloads once this run ends)"
+        else:
+            run(["launchctl", "bootout", f"system/{LAUNCHD_LABEL}"])  # loaded or not: bootstrapping a loaded label fails (T0)
+            rc, out = run(["launchctl", "bootstrap", "system", path])
+            if rc != 0:
+                raise AgentError(f"launchctl bootstrap failed (exit {rc}): {out.strip()[-300:]}")
+            msg = "scheduled: inventory every 6 hours and at startup"
+    elif os.name == "nt":
         exe = _agent_cmd(cfg)[0]
         if not _in_program_files(exe):
             raise AgentError(f"{exe} is not a Python under Program Files; the SYSTEM task must not run an interpreter "
@@ -6907,7 +7436,7 @@ def schedule(cfg, run=sh, unit_dir=SYSTEMD_DIR, systemd=None):
     return msg
 
 
-def uninstall(run=sh, unit_dir=SYSTEMD_DIR, state_dirs=None, agent_path=None):
+def uninstall(run=sh, unit_dir=SYSTEMD_DIR, state_dirs=None, agent_path=None, launchd_dir=LAUNCHD_DIR):
     """Attempt local agent/schedule/state cleanup and return recorded removed/deferred paths.
 
     run accepts argv/runner keywords. unit_dir selects systemd units. state_dirs and agent_path
@@ -6922,7 +7451,15 @@ def uninstall(run=sh, unit_dir=SYSTEMD_DIR, state_dirs=None, agent_path=None):
     """
     if os.name == "nt" and os.path.exists(WIN_STATE):
         raise AgentError("a Windows update is waiting for its restart; uninstall after it has finished and reported")
-    if os.name == "nt":
+    removed = []
+    if MACOS:
+        run(["launchctl", "bootout", f"system/{LAUNCHD_LABEL}"])
+        state_dirs = state_dirs or _state_dirs()
+        plist = os.path.join(launchd_dir, LAUNCHD_LABEL + ".plist")
+        if os.path.exists(plist):
+            os.remove(plist)
+            removed.append(plist)
+    elif os.name == "nt":
         ps(run, "foreach ($t in 'Nimstead agent', 'Nimstead jobs') { Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue }")
         state_dirs = state_dirs or [os.path.dirname(config_path())]
     else:
@@ -6935,7 +7472,6 @@ def uninstall(run=sh, unit_dir=SYSTEMD_DIR, state_dirs=None, agent_path=None):
                     os.remove(u)
             run(["systemctl", "daemon-reload"])
     agent_path = agent_path or os.path.abspath(__file__)
-    removed = []
     try:
         for d in state_dirs:
             if os.path.isdir(d) and not is_link(d):
@@ -7238,14 +7774,15 @@ def package_owned(dpkg_info=DPKG_INFO, apk_db=APK_DB, which=shutil.which, nt=os.
     return (lambda p: p in owned or p + "/package.json" in owned), None
 
 
-def _open_regular(path, mode="rb", **kw):
-    """path opened for reading if it is a regular file at open time, else None: never through a link and never blocking
-    on a FIFO, which a local user can rename over a file between a check and the open (as _is_elf)."""
+def _open_regular(path, mode="rb", dir_fd=None, **kw):
+    """path (relative to folder descriptor dir_fd, if given) opened for reading if it is a regular file at open time, else
+    None: never through a link and never blocking on a FIFO, which a local user can rename over a file between a check and
+    the open (as _is_elf)."""
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0)
     if os.name == "nt" and not regular(path):  # Windows has no O_NOFOLLOW: refuse a link before opening, as before
         return None
     try:
-        fd = os.open(path, flags)
+        fd = os.open(path, flags, dir_fd=dir_fd)
     except OSError:
         return None
     try:
@@ -7584,12 +8121,14 @@ def doctor(insecure_http=False, run=sh, read=_read_config, fetch=_server_reply, 
             raise _DoctorFail("not checked: no usable Date header from the server", "Fix the server check first; a reverse proxy must not remove Date.")
         skew = now() - email.utils.mktime_tz(parsed)
         if abs(skew) > MAX_CLOCK_SKEW:
-            sync = "w32tm /resync" if windows else "timedatectl set-ntp true"
+            sync = "w32tm /resync" if windows else "sntp -sS time.apple.com" if MACOS else "timedatectl set-ntp true"
             raise _DoctorFail(f"this machine is {int(abs(skew))} seconds {'ahead of' if skew > 0 else 'behind'} the server", f"Set the time: {sync}.")
         return f"within {int(abs(skew))} seconds of the server"
 
     def tasks():
         jobs = bool(cfg and cfg.get("allow_remediation"))
+        if MACOS and not windows:
+            return mac_schedule_check(run)
         if windows:
             rc, out = ps(run, PS_DOCTOR_TASKS)
             if rc != 0:
@@ -7738,6 +8277,8 @@ def app_roots(a):
 
 def _main(argv):
     global _log_on
+    if MACOS:  # sudo on a Mac keeps the caller's PATH (/usr/local/bin first, a Homebrew user's): only the system's tools as root
+        os.environ["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
     ap = argparse.ArgumentParser(prog="nimstead-agent")
     ap.add_argument("--insecure-http", action="store_true", help="allow plain http (local dev only)")
     ap.add_argument("--no-self-update", action="store_true", help="skip the signed self-update check for this run")
@@ -7809,7 +8350,7 @@ def _main(argv):
             log_event(f"run start: {a.cmd}, agent {AGENT_VERSION}")
         if a.cmd == "collect":
             print(json.dumps({**with_access(with_runtime(with_apps(collect(), {"scan_jars": a.scan_jars, "scan_apps": a.scan_apps, "app_roots": app_roots(a)}), {}), {}),
-                              "neighbours": network_view(), **({"containers": safe_containers()} if os.name != "nt" else {})}, indent=2))
+                              "neighbours": network_view(), **({"containers": safe_containers()} if os.name != "nt" and not MACOS else {})}, indent=2))
         elif a.cmd == "doctor":
             return doctor(a.insecure_http)
         elif a.cmd == "scan-remote":
@@ -7897,7 +8438,9 @@ def _main(argv):
             cfg = load_config()
             inv = inventory(cfg)
             ctr = None
-            if os.name != "nt":  # read before the inventory goes, so its collection document can say how far the read got
+            if MACOS and isinstance((inv.get("collection") or {}).get("sources"), dict):  # Linux only (V1)
+                inv["collection"]["sources"]["containers"] = {"state": "off", "count": 0, "error": "not read on macOS"}
+            elif os.name != "nt":  # read before the inventory goes, so its collection document can say how far the read got
                 ctr = safe_containers(apps=cfg.get("container_apps", True)) if cfg.get("containers", True) else None
                 if isinstance((inv.get("collection") or {}).get("sources"), dict):
                     inv["collection"]["sources"]["containers"] = ctr.pop("line") if ctr else {"state": "off", "count": 0}

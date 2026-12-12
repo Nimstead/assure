@@ -25,5 +25,15 @@ s.merge(Advisory(id="MSRC-CVE-2026-100201-1", ecosystem="Windows", package=W11, 
     "database_specific": {"kb": "5127648", "hotpatch": False, "released": "2026-10-14"},
     "affected": [{"package": {"ecosystem": "Windows", "name": W11},
                   "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "10.0.26200.9711"}]}]}]}))
+# a Mac (tasks/todo-macos.md T9): one macOS 26 fix as feeds.sync_apple stores Apple's CSAF, and one Chrome fix as a MacApp row
+s.merge(Advisory(id="APPLE-149719-CVE-2026-111497", ecosystem="Apple", package="macOS 26", record={
+    "id": "APPLE-149719-CVE-2026-111497", "aliases": ["CVE-2026-111497"], "modified": "2026-12-01", "summary": "Brotli: processing a file may lead to memory corruption",
+    "database_specific": {"advisory": "149719", "source": "csaf", "released": "2026-12-01", "url": "https://support.apple.com/en-us/149719"},
+    "affected": [{"package": {"ecosystem": "Apple", "name": "macOS 26"},
+                  "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "26.7.3"}]}]}]}))
+s.merge(Advisory(id="CVE-2026-150001", ecosystem="MacApp", package="google:chrome", record={
+    "id": "CVE-2026-150001", "aliases": [], "modified": "2026-12-01", "summary": "Chrome: use after free in V8",
+    "affected": [{"package": {"ecosystem": "MacApp", "name": "google:chrome"},
+                  "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "158.0.8127.110"}]}]}]}))
 s.commit()
 print("seeded")

@@ -57,7 +57,7 @@ def render() -> dict[str, str]:
     finding_fields = {name: {"type": "string"} for name in (
         "id", "asset_id", "hostname", "ecosystem", "package", "installed_version", "vuln_id", "summary", "priority", "status", "first_seen", "last_seen")}
     finding_fields["asset_kind"] = {"enum": ["host", "application", "external", "device", "image"], "type": "string"}
-    finding_fields |= {name: {"type": ["string", "null"]} for name in ("fixed_version", "rule_evidence", "resolved_at", "due")}
+    finding_fields |= {name: {"type": ["string", "null"]} for name in ("fixed_version", "rule_evidence", "refusal", "resolved_at", "due")}
     finding_fields |= {name: {"type": "boolean"} for name in ("setting_fix", "plannable", "kev")}
     finding_fields |= {name: {"type": ["number", "null"]} for name in ("cvss", "epss")}
     finding_fields |= {name: {"type": "array", "items": {"type": "string"}} for name in ("advisory_ids", "reasons")}
@@ -195,7 +195,7 @@ def render() -> dict[str, str]:
         "name": {"type": "string"}, "publisher": {"type": ["string", "null"]}, "hosts": {"type": "integer", "minimum": 0}},
         "required": ["name", "publisher", "hosts"], "additionalProperties": False}}
     action_fields = {name: {"type": "string"} for name in ("ecosystem", "package")}
-    action_fields |= {name: {"type": ["string", "null"]} for name in ("fixed_version", "summary", "fix")}
+    action_fields |= {name: {"type": ["string", "null"]} for name in ("fixed_version", "summary", "fix", "refusal")}
     action_fields |= {name: {"type": "array", "items": {"type": "string"}} for name in ("hosts", "asset_ids", "busy_asset_ids", "vulns")}
     action_fields |= {name: {"type": "boolean"} for name in ("kev", "plannable", "person_only", "forward_only")}
     action_fields["max_score"] = {"type": "integer"}
@@ -480,7 +480,7 @@ def render() -> dict[str, str]:
             if route.path in {"/install.sh", "/install.ps1"}:
                 operation["responses"]["400"] = {"description": "Unsafe public-origin text cannot be embedded into the installer.",
                     "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HttpError"}}}}
-            if route.path == "/agent/runtime/{arch}.zip":
+            if route.path in ("/agent/runtime/{arch}.zip", "/agent/runtime/darwin-{arch}.tar.gz"):
                 operation["responses"]["404"] = {"description": "Unsupported, unavailable or mismatched signed runtime.",
                     "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HttpError"}}}}
             if route.path == "/api/auth/signup/confirm":
@@ -606,9 +606,10 @@ def render() -> dict[str, str]:
                                                  "headers": {"Content-Disposition": {"schema": {"type": "string"},
                                                                                      "description": "attachment; filename=nimstead-findings-STATUS.csv"}}}
             media = {"/install.sh": "text/x-shellscript", "/install.ps1": "text/plain",
-                     "/agent/nimstead_agent.py": "text/x-python", "/agent/runtime/{arch}.zip": "application/zip"}.get(route.path)
+                     "/agent/nimstead_agent.py": "text/x-python", "/agent/runtime/{arch}.zip": "application/zip",
+                     "/agent/runtime/darwin-{arch}.tar.gz": "application/gzip"}.get(route.path)
             if media:
-                body_schema = {"type": "string", **({"format": "binary"} if media == "application/zip" else {})}
+                body_schema = {"type": "string", **({"format": "binary"} if media in ("application/zip", "application/gzip") else {})}
                 operation["responses"]["200"] = {"description": "Distribution file bytes; see the platform-update reference for verification and availability.",
                                                  "content": {media: {"schema": body_schema}}}
             if route.path == "/api/agent/manifest":

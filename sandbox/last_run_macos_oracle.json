@@ -1,0 +1,1119 @@
+{
+ "date": "2026-12-12",
+ "fixtures": "api/tests/fixtures/macos (SOFA v2, 7 Apple CSAF documents)",
+ "releases": 101,
+ "differences": 0,
+ "by_release": [
+  {
+   "line": "macOS 27",
+   "release": "27.0",
+   "open": 281,
+   "expected": 281,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 27",
+   "release": "27.0.1",
+   "open": 281,
+   "expected": 281,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 27",
+   "release": "27.2",
+   "open": 8,
+   "expected": 8,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 27",
+   "release": "27.2.1",
+   "open": 0,
+   "expected": 0,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.0",
+   "open": 1050,
+   "expected": 1050,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.0.1",
+   "open": 1049,
+   "expected": 1049,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.1",
+   "open": 935,
+   "expected": 935,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.2",
+   "open": 876,
+   "expected": 876,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.3",
+   "open": 811,
+   "expected": 811,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.3.1",
+   "open": 811,
+   "expected": 811,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.3.2",
+   "open": 811,
+   "expected": 811,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.4",
+   "open": 727,
+   "expected": 727,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.4.1",
+   "open": 727,
+   "expected": 727,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.5",
+   "open": 640,
+   "expected": 640,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.5.1",
+   "open": 640,
+   "expected": 640,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.5.2",
+   "open": 602,
+   "expected": 602,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.6",
+   "open": 432,
+   "expected": 432,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.6.1",
+   "open": 431,
+   "expected": 431,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.6.2",
+   "open": 397,
+   "expected": 397,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.7",
+   "open": 227,
+   "expected": 227,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.7.1",
+   "open": 226,
+   "expected": 226,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.7.2",
+   "open": 8,
+   "expected": 8,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.7.3",
+   "open": 0,
+   "expected": 0,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.0",
+   "open": 1377,
+   "expected": 1377,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.0.1",
+   "open": 1377,
+   "expected": 1377,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.1",
+   "open": 1295,
+   "expected": 1295,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.1.1",
+   "open": 1293,
+   "expected": 1293,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.2",
+   "open": 1210,
+   "expected": 1210,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.3",
+   "open": 1138,
+   "expected": 1138,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.3.1",
+   "open": 1137,
+   "expected": 1137,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.3.2",
+   "open": 1136,
+   "expected": 1136,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.4",
+   "open": 973,
+   "expected": 973,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.4.1",
+   "open": 971,
+   "expected": 971,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.5",
+   "open": 918,
+   "expected": 918,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.6",
+   "open": 826,
+   "expected": 826,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.6.1",
+   "open": 825,
+   "expected": 825,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.7",
+   "open": 780,
+   "expected": 780,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.7.1",
+   "open": 779,
+   "expected": 779,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.7.2",
+   "open": 720,
+   "expected": 720,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.7.3",
+   "open": 694,
+   "expected": 694,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.7.4",
+   "open": 643,
+   "expected": 643,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.7.5",
+   "open": 584,
+   "expected": 584,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.7.7",
+   "open": 537,
+   "expected": 537,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.7.8",
+   "open": 389,
+   "expected": 389,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.7.9",
+   "open": 388,
+   "expected": 388,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.8",
+   "open": 210,
+   "expected": 210,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.8.1",
+   "open": 209,
+   "expected": 209,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.8.2",
+   "open": 8,
+   "expected": 8,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.8.3",
+   "open": 0,
+   "expected": 0,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.0",
+   "open": 1144,
+   "expected": 1144,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.1",
+   "open": 1074,
+   "expected": 1074,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.1.1",
+   "open": 1074,
+   "expected": 1074,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.1.2",
+   "open": 1072,
+   "expected": 1072,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.2",
+   "open": 1013,
+   "expected": 1013,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.2.1",
+   "open": 1012,
+   "expected": 1012,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.3",
+   "open": 992,
+   "expected": 992,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.3.1",
+   "open": 992,
+   "expected": 992,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.4",
+   "open": 914,
+   "expected": 914,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.4.1",
+   "open": 913,
+   "expected": 913,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.5",
+   "open": 863,
+   "expected": 863,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.6",
+   "open": 783,
+   "expected": 783,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.6.1",
+   "open": 783,
+   "expected": 783,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.7",
+   "open": 744,
+   "expected": 744,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.7.1",
+   "open": 692,
+   "expected": 692,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.7.2",
+   "open": 652,
+   "expected": 652,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.7.3",
+   "open": 605,
+   "expected": 605,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.7.4",
+   "open": 604,
+   "expected": 604,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.7.5",
+   "open": 489,
+   "expected": 489,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.7.6",
+   "open": 457,
+   "expected": 457,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.7.7",
+   "open": 405,
+   "expected": 405,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.7.8",
+   "open": 404,
+   "expected": 404,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.8",
+   "open": 357,
+   "expected": 357,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.8.1",
+   "open": 356,
+   "expected": 356,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.8.2",
+   "open": 306,
+   "expected": 306,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.8.3",
+   "open": 285,
+   "expected": 285,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.8.4",
+   "open": 236,
+   "expected": 236,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.8.5",
+   "open": 181,
+   "expected": 181,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.8.7",
+   "open": 137,
+   "expected": 137,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.8.8",
+   "open": 1,
+   "expected": 1,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.8.9",
+   "open": 0,
+   "expected": 0,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 27",
+   "release": "27.0",
+   "open": 33,
+   "expected": 33,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 27",
+   "release": "27.2",
+   "open": 0,
+   "expected": 0,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 26",
+   "release": "26.0",
+   "open": 137,
+   "expected": 137,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 26",
+   "release": "26.1",
+   "open": 116,
+   "expected": 116,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 26",
+   "release": "26.2",
+   "open": 103,
+   "expected": 103,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 26",
+   "release": "26.3",
+   "open": 95,
+   "expected": 95,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 26",
+   "release": "26.4",
+   "open": 87,
+   "expected": 87,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 26",
+   "release": "26.5",
+   "open": 64,
+   "expected": 64,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 26",
+   "release": "26.5.2",
+   "open": 33,
+   "expected": 33,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 26",
+   "release": "26.6",
+   "open": 23,
+   "expected": 23,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 26",
+   "release": "26.6.1",
+   "open": 0,
+   "expected": 0,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 18",
+   "release": "18.0",
+   "open": 65,
+   "expected": 65,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 18",
+   "release": "18.0.1",
+   "open": 65,
+   "expected": 65,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 18",
+   "release": "18.1",
+   "open": 60,
+   "expected": 60,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 18",
+   "release": "18.1.1",
+   "open": 58,
+   "expected": 58,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 18",
+   "release": "18.2",
+   "open": 50,
+   "expected": 50,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 18",
+   "release": "18.3",
+   "open": 42,
+   "expected": 42,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 18",
+   "release": "18.3.1",
+   "open": 41,
+   "expected": 41,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 18",
+   "release": "18.4",
+   "open": 28,
+   "expected": 28,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 18",
+   "release": "18.5",
+   "open": 17,
+   "expected": 17,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  },
+  {
+   "line": "Safari 18",
+   "release": "18.6",
+   "open": 0,
+   "expected": 0,
+   "missing": [],
+   "extra": [],
+   "undetermined": []
+  }
+ ],
+ "apple_pages": [
+  {
+   "line": "macOS 27",
+   "release": "27.2.1",
+   "url": "https://support.apple.com/en-us/149718",
+   "status": 200,
+   "source": "csaf",
+   "agree": true,
+   "only_apple_page": [],
+   "only_ours": []
+  },
+  {
+   "line": "macOS 27",
+   "release": "27.2",
+   "url": "https://support.apple.com/en-us/149521",
+   "status": 200,
+   "source": "csaf",
+   "agree": true,
+   "only_apple_page": [],
+   "only_ours": []
+  },
+  {
+   "line": "macOS 27",
+   "release": "27.0",
+   "url": "https://support.apple.com/en-us/149035",
+   "status": 200,
+   "source": "csaf",
+   "agree": true,
+   "only_apple_page": [],
+   "only_ours": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.7.3",
+   "url": "https://support.apple.com/en-us/149719",
+   "status": 200,
+   "source": "csaf",
+   "agree": true,
+   "only_apple_page": [],
+   "only_ours": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.7.2",
+   "url": "https://support.apple.com/en-us/149522",
+   "status": 200,
+   "source": "sofa",
+   "agree": true,
+   "only_apple_page": [],
+   "only_ours": []
+  },
+  {
+   "line": "macOS 26",
+   "release": "26.7.1",
+   "url": "https://support.apple.com/en-us/149228",
+   "status": 200,
+   "source": "sofa",
+   "agree": true,
+   "only_apple_page": [],
+   "only_ours": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.8.3",
+   "url": "https://support.apple.com/en-us/149720",
+   "status": 200,
+   "source": "csaf",
+   "agree": true,
+   "only_apple_page": [],
+   "only_ours": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.8.2",
+   "url": "https://support.apple.com/en-us/149523",
+   "status": 200,
+   "source": "sofa",
+   "agree": true,
+   "only_apple_page": [],
+   "only_ours": []
+  },
+  {
+   "line": "macOS 15",
+   "release": "15.8.1",
+   "url": "https://support.apple.com/en-us/149229",
+   "status": 200,
+   "source": "sofa",
+   "agree": true,
+   "only_apple_page": [],
+   "only_ours": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.8.9",
+   "url": "https://support.apple.com/en-us/148172",
+   "status": 200,
+   "source": "sofa",
+   "agree": true,
+   "only_apple_page": [],
+   "only_ours": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.8.8",
+   "url": "https://support.apple.com/en-us/128072",
+   "status": 200,
+   "source": "sofa",
+   "agree": true,
+   "only_apple_page": [],
+   "only_ours": []
+  },
+  {
+   "line": "macOS 14",
+   "release": "14.8.7",
+   "url": "https://support.apple.com/en-us/127117",
+   "status": 200,
+   "source": "sofa",
+   "agree": true,
+   "only_apple_page": [],
+   "only_ours": []
+  },
+  {
+   "line": "Safari 27",
+   "release": "27.2",
+   "url": "https://support.apple.com/en-us/149527",
+   "status": 200,
+   "source": "csaf",
+   "agree": true,
+   "only_apple_page": [],
+   "only_ours": []
+  },
+  {
+   "line": "Safari 27",
+   "release": "27.0",
+   "url": "https://support.apple.com/en-us/149039",
+   "status": 200,
+   "source": "csaf",
+   "agree": true,
+   "only_apple_page": [],
+   "only_ours": []
+  },
+  {
+   "line": "Safari 26",
+   "release": "26.6.1",
+   "url": "https://support.apple.com/en-us/148286",
+   "status": 200,
+   "source": "sofa",
+   "agree": true,
+   "only_apple_page": [],
+   "only_ours": []
+  },
+  {
+   "line": "Safari 26",
+   "release": "26.6",
+   "url": "https://support.apple.com/en-us/128073",
+   "status": 200,
+   "source": "sofa",
+   "agree": true,
+   "only_apple_page": [],
+   "only_ours": []
+  },
+  {
+   "line": "Safari 26",
+   "release": "26.5.2",
+   "url": "https://support.apple.com/en-us/127685",
+   "status": 200,
+   "source": "sofa",
+   "agree": true,
+   "only_apple_page": [],
+   "only_ours": []
+  },
+  {
+   "line": "Safari 18",
+   "release": "18.6",
+   "url": "https://support.apple.com/en-us/124152",
+   "status": 200,
+   "source": "sofa",
+   "agree": true,
+   "only_apple_page": [],
+   "only_ours": []
+  },
+  {
+   "line": "Safari 18",
+   "release": "18.5",
+   "url": "https://support.apple.com/en-us/122719",
+   "status": 200,
+   "source": "sofa",
+   "agree": true,
+   "only_apple_page": [],
+   "only_ours": []
+  },
+  {
+   "line": "Safari 18",
+   "release": "18.4",
+   "url": "https://support.apple.com/en-us/122379",
+   "status": 200,
+   "source": "sofa",
+   "agree": true,
+   "only_apple_page": [],
+   "only_ours": []
+  }
+ ]
+}

@@ -1,0 +1,36 @@
+/Applications/Firefox.app	{"CFBundleIdentifier": "org.mozilla.firefox", "CFBundleShortVersionString": "161.0.1", "CFBundleVersion": "16126.11.30", "CFBundleName": "Firefox"}
+/Applications/Google Chrome for Testing.app	{"CFBundleIdentifier": "com.google.chrome.for.testing", "CFBundleShortVersionString": "158.0.8127.107", "CFBundleVersion": "8127.107", "CFBundleName": "Google Chrome for Testing"}
+/Applications/Google Chrome.app	{"CFBundleIdentifier": "com.google.Chrome", "CFBundleShortVersionString": "158.0.8127.108", "CFBundleVersion": "8127.108", "CFBundleName": "Chrome"}
+/Applications/Microsoft Edge.app	{"CFBundleIdentifier": "com.microsoft.edgemac", "CFBundleShortVersionString": "158.0.4370.61", "CFBundleVersion": "158.0.4370.61", "CFBundleName": "Edge"}
+/Applications/PowerShell.app	{"CFBundleIdentifier": "com.microsoft.powershell", "CFBundleShortVersionString": "7.6.10", "CFBundleVersion": "7.6.10", "CFBundleName": "PowerShell"}
+/Applications/Safari.app	{"CFBundleIdentifier": "com.apple.Safari", "CFBundleShortVersionString": "27.2", "CFBundleVersion": "20625.2.8.18.4", "CFBundleName": "Safari"}
+/Applications/Xcode_16.0.0.app	{"CFBundleIdentifier": "com.apple.dt.Xcode", "CFBundleShortVersionString": "16.0", "CFBundleVersion": "23051", "CFBundleName": "Xcode"}
+/Applications/Xcode_16.0.app	{"CFBundleIdentifier": "com.apple.dt.Xcode", "CFBundleShortVersionString": "16.0", "CFBundleVersion": "23051", "CFBundleName": "Xcode"}
+/Applications/Xcode_16.1.0.app	{"CFBundleIdentifier": "com.apple.dt.Xcode", "CFBundleShortVersionString": "16.1", "CFBundleVersion": "23503", "CFBundleName": "Xcode"}
+/Applications/Xcode_16.1.app	{"CFBundleIdentifier": "com.apple.dt.Xcode", "CFBundleShortVersionString": "16.1", "CFBundleVersion": "23503", "CFBundleName": "Xcode"}
+/Applications/Xcode_16.2.0.app	{"CFBundleIdentifier": "com.apple.dt.Xcode", "CFBundleShortVersionString": "16.2", "CFBundleVersion": "23507", "CFBundleName": "Xcode"}
+/Applications/Xcode_16.2.app	{"CFBundleIdentifier": "com.apple.dt.Xcode", "CFBundleShortVersionString": "16.2", "CFBundleVersion": "23507", "CFBundleName": "Xcode"}
+/Applications/Xcode_16.3.0.app	{"CFBundleIdentifier": "com.apple.dt.Xcode", "CFBundleShortVersionString": "16.3", "CFBundleVersion": "23785", "CFBundleName": "Xcode"}
+/Applications/Xcode_16.3.app	{"CFBundleIdentifier": "com.apple.dt.Xcode", "CFBundleShortVersionString": "16.3", "CFBundleVersion": "23785", "CFBundleName": "Xcode"}
+/Applications/Xcode_16.4.0.app	{"CFBundleIdentifier": "com.apple.dt.Xcode", "CFBundleShortVersionString": "16.4", "CFBundleVersion": "23792", "CFBundleName": "Xcode"}
+/Applications/Xcode_16.4.app	{"CFBundleIdentifier": "com.apple.dt.Xcode", "CFBundleShortVersionString": "16.4", "CFBundleVersion": "23792", "CFBundleName": "Xcode"}
+/Applications/Xcode_16.app	{"CFBundleIdentifier": "com.apple.dt.Xcode", "CFBundleShortVersionString": "16.0", "CFBundleVersion": "23051", "CFBundleName": "Xcode"}
+/Applications/Xcode_26.0.1.app	{"CFBundleIdentifier": "com.apple.dt.Xcode", "CFBundleShortVersionString": "26.0.1", "CFBundleVersion": "24229", "CFBundleName": "Xcode"}
+/Applications/Xcode_26.0.app	{"CFBundleIdentifier": "com.apple.dt.Xcode", "CFBundleShortVersionString": "26.0.1", "CFBundleVersion": "24229", "CFBundleName": "Xcode"}
+/Applications/Xcode_26.1.1.app	{"CFBundleIdentifier": "com.apple.dt.Xcode", "CFBundleShortVersionString": "26.1.1", "CFBundleVersion": "24455", "CFBundleName": "Xcode"}
+/Applications/Xcode_26.1.app	{"CFBundleIdentifier": "com.apple.dt.Xcode", "CFBundleShortVersionString": "26.1.1", "CFBundleVersion": "24455", "CFBundleName": "Xcode"}
+/Applications/Xcode_26.2.0.app	{"CFBundleIdentifier": "com.apple.dt.Xcode", "CFBundleShortVersionString": "26.2", "CFBundleVersion": "24553", "CFBundleName": "Xcode"}
+/Applications/Xcode_26.2.app	{"CFBundleIdentifier": "com.apple.dt.Xcode", "CFBundleShortVersionString": "26.2", "CFBundleVersion": "24553", "CFBundleName": "Xcode"}
+/Applications/Xcode_26.3.0.app	{"CFBundleIdentifier": "com.apple.dt.Xcode", "CFBundleShortVersionString": "26.3", "CFBundleVersion": "24587", "CFBundleName": "Xcode"}
+/Applications/Xcode_26.3.app	{"CFBundleIdentifier": "com.apple.dt.Xcode", "CFBundleShortVersionString": "26.3", "CFBundleVersion": "24587", "CFBundleName": "Xcode"}
+/Applications/Xcode.app	{"CFBundleIdentifier": "com.apple.dt.Xcode", "CFBundleShortVersionString": "16.4", "CFBundleVersion": "23792", "CFBundleName": "Xcode"}
+/Applications/Python 3.11/IDLE.app	{"CFBundleIdentifier": "org.python.IDLE", "CFBundleShortVersionString": "3.11.9", "CFBundleVersion": "3.11.9", "CFBundleName": "IDLE"}
+/Applications/Python 3.11/Python Launcher.app	{"CFBundleIdentifier": "org.python.PythonLauncher", "CFBundleShortVersionString": "3.11.9", "CFBundleVersion": "3.11.9", "CFBundleName": "Python Launcher"}
+/Applications/Python 3.12/IDLE.app	{"CFBundleIdentifier": "org.python.IDLE", "CFBundleShortVersionString": "3.12.10", "CFBundleVersion": "3.12.10", "CFBundleName": "IDLE"}
+/Applications/Python 3.12/Python Launcher.app	{"CFBundleIdentifier": "org.python.PythonLauncher", "CFBundleShortVersionString": "3.12.10", "CFBundleVersion": "3.12.10", "CFBundleName": "Python Launcher"}
+/Applications/Python 3.13/IDLE.app	{"CFBundleIdentifier": "org.python.IDLE", "CFBundleShortVersionString": "3.13.17", "CFBundleVersion": "3.13.17", "CFBundleName": "IDLE"}
+/Applications/Python 3.13/Python Launcher.app	{"CFBundleIdentifier": "org.python.PythonLauncher", "CFBundleShortVersionString": "3.13.17", "CFBundleVersion": "3.13.17", "CFBundleName": "Python Launcher"}
+/Applications/Python 3.14/IDLE.app	{"CFBundleIdentifier": "org.python.IDLE", "CFBundleShortVersionString": "3.14.10", "CFBundleVersion": "3.14.10", "CFBundleName": "IDLE"}
+/Applications/Python 3.14/Python Launcher.app	{"CFBundleIdentifier": "org.python.PythonLauncher", "CFBundleShortVersionString": "3.14.10", "CFBundleVersion": "3.14.10", "CFBundleName": "Python Launcher"}
+/Applications/Python 3.15/IDLE.app	{"CFBundleIdentifier": "org.python.IDLE", "CFBundleShortVersionString": "3.15.2", "CFBundleVersion": "3.15.2", "CFBundleName": "IDLE"}
+/Applications/Python 3.15/Python Launcher.app	{"CFBundleIdentifier": "org.python.PythonLauncher", "CFBundleShortVersionString": "3.15.2", "CFBundleVersion": "3.15.2", "CFBundleName": "Python Launcher"}

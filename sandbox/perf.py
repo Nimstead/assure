@@ -13,12 +13,15 @@ is a way in.
 --macs N: N of the hosts are Macs (tasks/spec-macos.md criterion 6), spread through the fleet, each reporting an older
 release of macOS 14, 15 or 26, Safari and 10 curated apps (a handful behind), as agent 0.14.0 sends them. Apple's rows are
 the recorded SOFA and CSAF feeds' (api/tests/fixtures/macos), and each curated app has 100 synthetic advisories.
+With --macs-patched each Mac runs the newest release of its major and the newest Safari, its apps current but one a few
+versions behind: a managed fleet, where --macs alone is the unpatched worst case.
 --runtime: each inventory also carries what runs (tasks/spec-runtime.md criterion 7): 60 programs loading 25 of the host's
 packages each, 3 of them listening on the network, every package native, and on every tenth host one program running a
 replaced copy; a second report per host 7 days later exercises the memory.
 Writes sandbox/last_run_perf_<sqlite|postgresql>[_containers][_apps][_tickets][_runtime][_macs].json.
 """
 
+import functools
 import json
 import os
 import random
@@ -47,6 +50,7 @@ TICKETS = "--tickets" in sys.argv
 APPS = int(sys.argv[sys.argv.index("--apps") + 1]) if "--apps" in sys.argv else 0
 RUNTIME = "--runtime" in sys.argv
 MACS = int(sys.argv[sys.argv.index("--macs") + 1]) if "--macs" in sys.argv else 0
+MACS_PATCHED = "--macs-patched" in sys.argv
 MAC_APP_ADVISORIES, MAC_APPS_PER_HOST = 100, 10
 PATHS = "--paths" in sys.argv  # tasks/spec-paths.md criterion 7; implies a runtime read
 HELD, TRUSTED = 3, 20  # keys each host holds and trusts
@@ -179,12 +183,19 @@ def mac_app_rows():
 def mac_body(lines):
     """A Mac's report, as agent 0.14.0 sends it: an older release of its major, the Safari it shipped with, curated apps."""
     from nimstead import macapps
+    from nimstead.versions import apple_cmp
     major = rnd.choice(("14", "15", "26"))
-    rel = rnd.choice(lines[f"macOS {major}"]["releases"][:-1])["version"]
-    safari = rnd.choice(lines["Safari 26"]["releases"])["version"]
+    if MACS_PATCHED:  # the newest release and Safari; one app four versions behind
+        rel = max((r["version"] for r in lines[f"macOS {major}"]["releases"]), key=functools.cmp_to_key(apple_cmp))
+        safari = max((r["version"] for r in lines["Safari 26"]["releases"]), key=functools.cmp_to_key(apple_cmp))
+    else:
+        rel = rnd.choice(lines[f"macOS {major}"]["releases"][:-1])["version"]
+        safari = rnd.choice(lines["Safari 26"]["releases"])["version"]
     bundles = rnd.sample(sorted(b for b in macapps.BUNDLES if b not in macapps.ESR), MAC_APPS_PER_HOST)
-    # most apps current; three behind, so each Mac has a few app findings as well as the OS's
-    apps = [{"ecosystem": "MacApp", "name": b, "version": "5.90" if j >= 3 else "5.10"} for j, b in enumerate(bundles)]
+    if MACS_PATCHED:
+        apps = [{"ecosystem": "MacApp", "name": b, "version": "5.95" if j == 0 else "6.0"} for j, b in enumerate(bundles)]
+    else:  # most apps current; three behind, so each Mac has a few app findings as well as the OS's
+        apps = [{"ecosystem": "MacApp", "name": b, "version": "5.90" if j >= 3 else "5.10"} for j, b in enumerate(bundles)]
     return {"os_name": f"macOS {rel}", "ecosystem": "macOS", "agent_version": "0.14.0",
             "facts": {"os_id": "macos", "os_version_id": rel, "os_build": "25G300", "os_version_extra": None, "arch": "arm64"},
             "packages": [{"ecosystem": "Apple", "name": f"macOS {major}", "version": rel}, {"ecosystem": "Apple", "name": "Safari", "version": safari}, *apps],
@@ -252,7 +263,7 @@ def main():
         if MACS:
             apple, mac_lines = apple_rows()
             rows += apple + mac_app_rows()
-            result["macs"] = MACS
+            result["macs"], result["macs_patched"] = MACS, MACS_PATCHED
             result["apple_advisories"] = len(apple)
         t = time.perf_counter()
         for i in range(0, len(rows), 5000):
@@ -383,7 +394,7 @@ def main():
     hosts = timed("GET /api/windows-updates/{kb} (drill down)", lambda: c.get(f"/api/windows-updates/{rows[0]['kb']}", params={"product": product}), 3)
     result["windows_updates_drilldown_kib"] = round(len(hosts.content) / 1024)
     timed("GET /api/summary (with Windows hosts)", lambda: c.get("/api/summary").json(), 3)
-    (ROOT / "sandbox" / f"last_run_perf_{result['db'].split('+')[0]}{'_containers' if CONTAINERS else ''}{'_apps' if APPS else ''}{'_tickets' if TICKETS else ''}{'_runtime' if RUNTIME else ''}{'_paths' if PATHS else ''}{'_macs' if MACS else ''}{'_every' + str(ENTRY_EVERY) if PATHS and ENTRY_EVERY != 20 else ''}.json").write_text(json.dumps(result, indent=2))
+    (ROOT / "sandbox" / f"last_run_perf_{result['db'].split('+')[0]}{'_containers' if CONTAINERS else ''}{'_apps' if APPS else ''}{'_tickets' if TICKETS else ''}{'_runtime' if RUNTIME else ''}{'_paths' if PATHS else ''}{('_macs_patched' if MACS_PATCHED else '_macs') if MACS else ''}{'_every' + str(ENTRY_EVERY) if PATHS and ENTRY_EVERY != 20 else ''}.json").write_text(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

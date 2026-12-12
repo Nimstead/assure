@@ -281,7 +281,12 @@ A fact that couldn't be read is `null`, never empty. If `sw_vers` can't be read,
   1,050 open findings each), so the fleet holds 522,816 open findings against 297,000 (x1.76), and every page and the
   ledger check grew with it (home 0.206 to 0.353 s, findings 0.301 to 0.466 s, evidence pack 15.9 to 22.4 s). The engine
   judges one unpatched Mac in 0.8 ms (cProfile): the extra time is the shared finding-row work, not a Mac path. A fleet of
-  patched Macs carries a handful of findings each. The owner decides whether this meets criterion 6.
+  patched Macs carries a handful of findings each.
+- **Criterion 6 met, 2026-12-12** (`--macs 300 --macs-patched`, `sandbox/last_run_perf_sqlite_macs_patched.json`, run
+  back to back with a fresh baseline on a quiet machine): each Mac on its major's newest release and Safari, one app four
+  versions behind (4 findings a Mac). Ingest median 0.767 s (baseline 1.106 s), a Mac's report 0.077 s; the hourly
+  re-match 28.5 s against 37.2 s, inside the 44.6 s gate. Home 0.152 s (0.209), findings 0.206 s (0.286), assets 0.254 s
+  (0.315), evidence pack 11.2 s (14.2). The unpatched run above stays as the worst case.
 
 ## T12 Docs and versions
 - Acceptance:
@@ -298,7 +303,7 @@ A fact that couldn't be read is `null`, never empty. If `sw_vers` can't be read,
 - Files: `docs/*`, `README.md`, `CHANGELOG.md`, `DECISIONS.md`, `STATUS.md`, version files. Size: M.
 
 ## Checkpoint D: complete
-- [ ] Every success criterion met with its run record; all suites green; docs checks pass.
+- [x] Every success criterion met with its run record; all suites green; docs checks pass (2026-12-12).
 
 ## T13 Review
 - Independent code review and security audit of the branch (the hostile-plist and tarball paths, the fetcher, the

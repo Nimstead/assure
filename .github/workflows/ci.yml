@@ -24,11 +24,14 @@ jobs:
     steps:
       # actions pinned to commit SHAs (Dependabot proposes bumps), as in release.yml
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      # same settings as sandbox/pg.py (each test gets its own database and pool); same image digest as compose.yaml
-      - name: Start PostgreSQL 17
+      # same settings as sandbox/pg.py (each test gets its own database and pool); the image compose.yaml runs, read from
+      # it so the digest Dependabot bumps there is the one tested here
+      - name: Start PostgreSQL (compose.yaml's image)
         if: matrix.db == 'postgres'
         run: |
-          docker run -d --name pg -p 5432:5432 -e POSTGRES_USER=nimstead -e POSTGRES_PASSWORD=ci postgres:17@sha256:31ba9c94a03ada9988f2bb493a22a75eef3a185884533e5cdbcd498ea835b08f -c max_connections=500
+          img=$(sed -n 's/^ *image: \(postgres:[^ ]*\).*/\1/p' ../compose.yaml)
+          [ -n "$img" ] || { echo "no postgres image in compose.yaml"; exit 1; }
+          docker run -d --name pg -p 5432:5432 -e POSTGRES_USER=nimstead -e POSTGRES_PASSWORD=ci "$img" -c max_connections=500
           until docker exec pg pg_isready -h 127.0.0.1 -U nimstead; do sleep 1; done  # TCP: not the init-time socket server
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       - run: uv python install

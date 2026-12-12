@@ -4,6 +4,12 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+### Changed
+- **The server runs on Python 3.15**, the same version the agents ship, and the web UI is built on Node 26 LTS. Every Python and web dependency is at its latest release: cryptography 51, FastAPI 0.168, SQLAlchemy 2.1.10, anthropic 2.20, Vite 8.4, jsdom 31. The image's uv is 0.13, and the bundled PostgreSQL 17 is at its current build (17.12).
+- The Windows agent's bundled Python is 3.15.3, from the next agent release.
+- Dependabot opens one grouped PR per ecosystem for minor and patch updates, waits a week after each release, and keeps security fixes in their own group. Grouped minor and patch PRs merge themselves once CI passes. Majors still wait for a person. The release signing environment's dependencies are tracked now too.
+- CI tests the PostgreSQL image `compose.yaml` runs, read from it, rather than a copy of its digest. Python and Node each come from one file (`api/.python-version`, `web/.nvmrc`), and `scripts/check_pins.py` fails CI if the Dockerfile disagrees. pip-audit is locked, and Dependabot updates it.
+
 ## [0.18.0] - 2026-12-12 (preview)
 
 Agent 0.14.0. No database migration.

@@ -425,3 +425,33 @@ Short log; newest last. Why, not what.
 183. **Safari is judged on its own line, and a CVE is counted once per Mac (2026-12-11; plan risk "double counting").** Safari has its own release lines and advisories, and Apple often fixes the same WebKit CVE in both the macOS update and the Safari one. Safari's row is judged against `Safari <major>`. A CVE already open on the Mac's macOS row is undetermined (`on-os-row`) on Safari's, since installing the macOS update fixes both. Apple patches only the newest Safari line, so an older line is in effect unsupported. That isn't reported as end of support yet (a follow-up).
 184. **Curated Mac apps are `MacApp` rows, matched by bundle identifier (2026-12-11; spec question 4).** The Windows catalogue matches NVD CPEs to registry names. On a Mac the bundle identifier (`org.mozilla.firefox`) is the stable name, so the agent reads `Info.plist` from `/Applications` and each user's `~/Applications` only for bundles on the curated list. It skips links out of the folder, caps the count at 2,000, and sends the identifier as the row's name. The server maps it (`macapps.identify`) to a curated key and its version normaliser, so that logic lives in one place. NVD records are translated a second time for Macs (`winapps.advisories(platform="mac")`): a record whose configuration pins it to Windows never judges a Mac, and the reverse. The `WinApp` rows are unchanged, which keeps every Windows finding identical. `sandbox/macapps_candidates.py` kept 35 products and dropped Vivaldi (no NVD data). Each finding says how its rule was proven: `real name` when seen on a real Mac (Chrome and Firefox on the runners), else `pattern` (bundle identifier only). CVE List v5 isn't a second source for Mac apps yet.
 185. **Nimstead doesn't update Macs (2026-12-11; spec boundary).** macOS updates need a signed-in user's approval or an MDM's authority (Apple silicon requires a volume owner), and app updates come through each app's own updater or the MDM. Remediation refuses every Mac and every `Apple` or `MacApp` row with one sentence: "Nimstead doesn't update macOS yet. Update with Software Update or your MDM; the next report closes these findings." Findings and fix actions carry it as `refusal`, the drawer shows it instead of a Plan button, and Fix first names Mac updates with the other fixes it can't plan. Findings close from the next report, like any update made outside Nimstead.
+186. **Dependabot's grouped minor and patch PRs merge themselves; majors wait for a person; each version lives in one file (2026-12-12, the owner's decisions; `tasks/spec-dependencies.md`).**
+
+    **What went wrong.** Dependabot opened one PR per package and nobody merged them. 18 piled up, the oldest seven weeks old. Meanwhile some pins were somewhere Dependabot couldn't see and quietly fell behind:
+    - the uv image, in a `COPY --from=` line, sat four minors back;
+    - CI's copy of the PostgreSQL digest;
+    - Python and Node versions written into workflow steps;
+    - pip-audit, pinned in a `run:` line;
+    - the signing job's hashed requirements.
+
+    **The new setup.** Each ecosystem gets one grouped minor/patch PR and a separate group for security fixes, on Mondays, with a 7-day cooldown. The cooldown is a guard against a hijacked release reaching a product that signs its own releases, and it never delays a security update.
+
+    `dependabot-automerge.yml` turns on auto-merge only for the six minor/patch groups:
+    - It runs on `pull_request`, not `pull_request_target`, and only for `dependabot[bot]`.
+    - It gets write access in one job only.
+    - fetch-metadata checks that the commits are Dependabot's own.
+
+    Required checks decide every merge, and `audit` joins them. Every release is still signed by hand. Majors, and security groups (which can hold majors), stay manual.
+
+    **One file per version.** Python comes from `api/.python-version` and Node from `web/.nvmrc`. `scripts/check_pins.py` fails CI when the Dockerfile disagrees. So a runtime image bump (which Dependabot labels minor for Python) can't merge alone, and it can't drift. CI reads its PostgreSQL image from `compose.yaml`.
+
+    **What's left out on purpose.**
+    - **PostgreSQL majors are ignored.** A new major can't start on the old data volume, so it needs its own upgrade path (`pg_upgrade` or dump and restore in `deploy/update.sh`, proven in a sandbox, with a rollback; decision 32). 17 is supported until 2029-11.
+    - **The agent runtime JSONs stay a release-checklist item** (CONTRIBUTING). They change at most monthly and ship only in signed agent releases.
+
+    **Known limit.** A merge made with the workflow's own token doesn't start new workflow runs, so CI doesn't run again on `main` for an auto-merged commit. The PR's required checks are what vouch for it.
+
+    **Rejected:**
+    - Renovate, which could track the custom pins but is a new third-party app with write access;
+    - auto-merging majors;
+    - auto-merging security groups.

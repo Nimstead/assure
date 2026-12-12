@@ -382,7 +382,8 @@ def test_install_script_checks_the_command_line_tools_python_before_running_it()
 def test_install_scripts_rootonly_walks_every_folder(tmp_path):
     text = (Path(__file__).parents[1] / "src" / "nimstead" / "static" / "install.sh").read_text(encoding="utf-8")
     fn = text[text.index("rootonly() {"):text.index("\n}\n", text.index("rootonly() {")) + 3]
-    gnu = "stat() { shift 2; command stat -c '%u %g %a' \"$@\"; }\n"  # Linux CI: GNU stat spells BSD's -f '%u %g %Lp' this way
+    # GNU stat (Linux CI) spells BSD's -f '%u %g %Lp' this way; a real Mac runs the script's own BSD stat
+    gnu = "if stat --version >/dev/null 2>&1; then stat() { shift 2; command stat -c '%u %g %a' \"$@\"; }; fi\n"
 
     def run(p):
         return subprocess.run(["sh", "-c", gnu + fn + 'rootonly "$1"', "sh", str(p)]).returncode

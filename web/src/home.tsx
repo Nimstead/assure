@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, CheckCircle2, RotateCw, TriangleAlert } from "lucide-react";
-import { api, APP_ECOSYSTEMS, assetsQ, dependenciesNeeded, filtersToApi, coverageQ, settingsQ, filtersToSearch, jobAnchor, JOB_STATUS_LABEL, parseFilters, plural, PRIORITIES, PRIORITY_LABEL, priorityOf, summaryQ, useTitle, type Action, type ImageToRebuild, type RestartToFinish } from "./lib";
+import { api, APP_ECOSYSTEMS, assetsQ, dependenciesNeeded, filtersToApi, coverageQ, settingsQ, filtersToSearch, isMac, jobAnchor, JOB_STATUS_LABEL, parseFilters, plural, PRIORITIES, PRIORITY_LABEL, priorityOf, summaryQ, useTitle, type Action, type ImageToRebuild, type RestartToFinish } from "./lib";
 import { PlanFixButton } from "./planfix";
 import { TicketLinks } from "./tickets";
 import { ActionRow, btnQuiet, ErrorState, KevBadge, Loading, PriorityPill, StatusPill } from "./ui";
@@ -42,9 +42,10 @@ export function Home() {
   const rank = (a: Action) => PRIORITIES.indexOf(priorityOf(a.max_score, a.kev)), lowest = Math.max(-1, ...now.map(rank));
   // with no card at all there's nothing to come before: the one line under the empty list names them, in risk order
   const ahead = now.length ? later.filter((a) => rank(a) < lowest) : [], behind = later.filter((a) => !ahead.includes(a));
-  const why = "Their own updater, a policy, or production machines while production remediation is off";
+  const why = "Their own updater, a policy, Software Update or an MDM on a Mac, or production machines while production remediation is off";
   const named = (xs: Action[]) => xs.map((a, i) => <Fragment key={a.ecosystem + a.package}>
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap align-middle"><PriorityPill priority={priorityOf(a.max_score, a.kev)} />{a.kev && <KevBadge />}
+    {/* nowrap, not flex: a flex item stops being an inline link in a sentence (WCAG 2.5.8's exemption for small targets) */}
+    <span className="whitespace-nowrap"><span className="align-middle"><PriorityPill priority={priorityOf(a.max_score, a.kev)} /></span>{a.kev && <span className="ml-1.5 align-middle"><KevBadge /></span>}{" "}
     <Link to="/findings" search={filtersToSearch({ ...parseFilters({}), q: a.package, ecosystem: a.ecosystem })} className="font-medium text-ink underline">{a.package.split(":").at(-1)}</Link></span>{i < xs.length - 1 ? ", " : "."}{" "}
   </Fragment>);
   const devices = s.devices_with_issues ?? 0;
@@ -125,6 +126,7 @@ export function Home() {
                 {/* named, each a link: a fix that can't be planned here is still the work to do */}
                 {named(behind)}
               </>}{" "}
+              {later.some((a) => isMac(a.ecosystem)) && <>Nimstead doesn't update Macs yet: Software Update or your MDM does, and the next report closes their findings.{" "}</>}
               <Link to="/findings" search={filtersToSearch({ ...parseFilters({}), fixable: true, group: "package" })} className="font-medium text-ink underline">Every fix, by package</Link></p>
           </>
         )}

@@ -553,6 +553,55 @@ test("container images: one row wherever an image runs, rebuilt not planned, unr
   }
 });
 
+test("a Mac: on Assets with its build, its findings, Fix first's update with who does it, and it passes axe", async ({ browser }) => {
+  const MAC_REFUSAL = "Nimstead doesn't update macOS yet. Update with Software Update or your MDM; the next report closes these findings.";
+  const setup = await browser.newContext({ storageState: STATE });
+  const api = (await setup.newPage()).request;
+  const tok = await (await api.post("/api/enroll-tokens", { data: { sandbox: true } })).json();
+  const a = await (await api.post("/api/agent/enroll", { data: { token: tok.token, hostname: "mac-studio-1", ecosystem: "macOS" } })).json();
+  // as agent 0.14.0 sends it (collect_macos): the OS and Safari as Apple rows, curated apps by bundle identifier
+  const inv = { os_name: "macOS 26.7.2 (25G300)", ecosystem: "macOS", agent_version: "0.14.0",
+    facts: { os_id: "macos", os_version_id: "26.7.2", os_build: "25G300", os_version_extra: null, arch: "arm64", kernel_release: "25.6.0" },
+    packages: [{ ecosystem: "Apple", name: "macOS 26", version: "26.7.2" }, { ecosystem: "Apple", name: "Safari", version: "27.2" },
+      { ecosystem: "MacApp", name: "com.google.Chrome", version: "158.0.8127.108" }],
+    collection: { v: 1, sources: { sw_vers: { state: "ok", count: 1 }, safari: { state: "ok", count: 1 }, mac_apps: { state: "ok", count: 1 } } } };
+  const r = await api.post("/api/agent/inventory", { data: inv, headers: { Authorization: `Bearer ${a.agent_key}` } });
+  expect(r.ok(), await r.text()).toBe(true);
+  const findings = await (await api.get(`/api/findings?asset_id=${a.asset_id}`)).json();
+  const os = findings.find((f: { package: string }) => f.package === "macOS 26");
+  const chrome = findings.find((f: { package: string }) => f.package === "google:chrome");
+  expect(os && chrome, JSON.stringify(findings.map((f: { package: string }) => f.package))).toBeTruthy();
+  await setup.close();
+  for (const width of [1440, 375] as const) {
+    for (const scheme of ["light", "dark"] as const) {
+      const { context, page } = await ctx(browser, width, scheme);
+      await page.goto("/assets");
+      await page.getByRole("button", { name: /mac-studio-1/ }).first().click();
+      const drawer = page.getByRole("dialog", { name: "mac-studio-1" });
+      await expect(drawer).toContainText("macOS 26.7.2 (25G300)");
+      await axe(page, `mac drawer @${width} ${scheme}`);
+      await page.goto(`/findings?f=${os.id}`);
+      await expect(page.getByRole("dialog").getByText(MAC_REFUSAL)).toBeVisible();
+      await expect(page.getByRole("dialog").getByRole("button", { name: /Plan fix/ })).toHaveCount(0);
+      await axe(page, `mac finding @${width} ${scheme}`);
+      await page.goto(`/findings?f=${chrome.id}`);
+      await expect(page.getByRole("dialog").getByText(/seen on a real Mac/)).toBeVisible();
+      await page.goto("/");
+      // a Mac's update is never a card (nothing to plan): it is named with the others, and the line says who updates Macs
+      const line = page.getByRole("link", { name: "macOS 26" }).locator("xpath=ancestor::p[1]");
+      await expect(line).toContainText("Nimstead doesn't update Macs yet: Software Update or your MDM does");
+      await expect(page.getByRole("listitem").filter({ hasText: /macOS 26 to/ })).toHaveCount(0);
+      await axe(page, `fix first with a Mac @${width} ${scheme}`);
+      if (width === 1440 && scheme === "light") {
+        mkdirSync(SHOTS, { recursive: true });
+        await line.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${SHOTS}/home-mac-1440.png` });
+      }
+      await context.close();
+    }
+  }
+});
+
 test("what runs: a listening service ranks its library, a fix still running says restart, and it passes axe", async ({ browser }) => {
   test.setTimeout(180_000);  // the server takes one inventory per host every 30 s, and this host reports twice
   const setup = await browser.newContext({ storageState: STATE });

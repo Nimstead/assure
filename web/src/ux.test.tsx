@@ -1036,3 +1036,39 @@ it("a first authenticator added while signed in asks for the password, and sends
   await userEvent.click(screen.getByRole("button", { name: "Turn on" }));
   expect(sent).toEqual([["123456", undefined, "a long pass phrase"]]);
 });
+
+// ---- macOS (tasks/todo-macos.md T9) ----
+const MAC_REFUSAL = "Nimstead doesn't update macOS yet. Update with Software Update or your MDM; the next report closes these findings.";
+
+it("Fix first names a Mac's update among those it can't plan, and says who updates Macs", async () => {
+  serve({ "GET /api/summary": { assets: 2, open_by_priority: { next: 2 }, attention: [], hosts_not_reporting: 0, agents_need_attention: 0,
+    top_actions: [{ ...ACTION, package: "curl", max_score: 60 }, { ...ACTION, ecosystem: "Apple", package: "macOS 26", fixed_version: "26.7.3", plannable: false, max_score: 40 }] },
+    "GET /api/settings": { production_remediation_allowed: true }, "GET /api/assets": [], "GET /api/coverage": { assessed: 0, inventory_only: 0, not_assessed: [] } });
+  wrap(<Home />);
+  const mac = await screen.findByRole("link", { name: "macOS 26" });
+  expect(mac.closest("p")).toHaveTextContent(/One more can't be planned here: .*macOS 26\. Nimstead doesn't update Macs yet: Software Update or your MDM does/);
+  expect(screen.queryByRole("button", { name: /Plan fix.*macOS/ })).not.toBeInTheDocument();
+});
+
+it("Fix first says nothing about Macs when no fix is a Mac's", async () => {
+  serve({ "GET /api/summary": { assets: 2, open_by_priority: { next: 1 }, attention: [], hosts_not_reporting: 0, agents_need_attention: 0,
+    top_actions: [{ ...ACTION, package: "curl", plannable: false, max_score: 10 }] },
+    "GET /api/settings": { production_remediation_allowed: true }, "GET /api/assets": [], "GET /api/coverage": { assessed: 0, inventory_only: 0, not_assessed: [] } });
+  wrap(<Home />);
+  await screen.findByRole("link", { name: "curl" });
+  expect(screen.queryByText(/update Macs/)).toBeNull();
+});
+
+it("Findings: a Mac finding gives the refusal words and says how its app rule was proven", () => {
+  serve({});
+  const f = { id: "f1", asset_id: "a1", hostname: "mac-1", ecosystem: "MacApp", package: "google:chrome", installed_version: "158.0.8127.108", fixed_version: "158.0.8127.110",
+    vuln_id: "CVE-1", advisory_ids: [], summary: "", cvss: null, epss: null, kev: false, score: 50, priority: "next", reasons: [], status: "open",
+    first_seen: "2026-11-01T00:00:00", last_seen: "2026-11-08T00:00:00", resolved_at: null, due: null, setting_fix: false, plannable: false,
+    refusal: MAC_REFUSAL, rule_evidence: "real name" } as unknown as Finding;
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(meQ.queryKey, ME);
+  render(<QueryClientProvider client={qc}><FindingDetail f={f} /></QueryClientProvider>);
+  expect(screen.getByText(MAC_REFUSAL)).toBeInTheDocument();
+  expect(screen.getByText(/seen on a real Mac/)).toBeInTheDocument();
+  expect(screen.queryByText(/registry/)).not.toBeInTheDocument();
+});

@@ -12,7 +12,8 @@ export function InstallCommands({ origin, token }: { origin: string; token: stri
   const c = installCommands(origin, token);
   return (
     <div className="flex flex-col gap-5">
-      <CopyBlock label="Linux, one line" text={c.curl} />
+      {/* install.sh serves both: on a Mac it installs the LaunchDaemon and its own signed Python */}
+      <CopyBlock label="Linux or macOS, one line in a terminal" text={c.curl} />
       <div className="flex flex-col gap-1.5">
         <CopyBlock label="Windows, in an Administrator PowerShell" text={c.windows} />
         <p className="text-xs text-muted [overflow-wrap:anywhere]">Needs Python 3 installed for all users first: <code className="font-mono">winget install Python.Python.3.13 --scope machine</code></p>

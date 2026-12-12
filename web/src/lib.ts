@@ -78,6 +78,8 @@ export interface Finding {
   /** Drawer only: where an application package sits (a jar inside a jar, a venv, a binary); empty for a distribution's packages. */
   locations?: string[];
   installed_version: string; fixed_version: string | null; setting_fix: boolean; plannable?: boolean;
+  /** Why its fix is never planned, in the server's words (a Mac's), or null. */
+  refusal?: string | null;
   /** Drawer only: the upgrade that clears every open finding for this package on this host. */
   package_fix?: { version: string; open: number } | null; vuln_id: string; advisory_ids: string[];
   rule_evidence?: "proven" | "real name" | "pattern" | null;
@@ -350,6 +352,10 @@ export function whyMatched(f: Pick<Finding, "installed_version" | "fixed_version
 
 /** Return Linux, direct-Python, and PowerShell enrolment commands for origin and token.
  * Inputs must be the trusted server origin and generated token; this helper does not escape arbitrary shell input. */
+export const MAC_ECOSYSTEMS = ["Apple", "MacApp"];
+/** A fix only a Mac's own updates make: counted in Macs, never in machines. */
+export const isMac = (ecosystem: string) => MAC_ECOSYSTEMS.includes(ecosystem);
+
 export function installCommands(origin: string, token: string) {
   return {
     // the token goes in the environment (export is a shell builtin), never argv: ps and sudo logs show every argument

@@ -4,7 +4,7 @@
 
 Run each command below from the repository root. Parentheses keep directory changes inside that command.
 
-You need [uv](https://docs.astral.sh/uv/) (it installs Python 3.15, from `api/.python-version`) and Node.js 22.22.2 or later in the Node 22 release line (required by the locked web test dependencies).
+You need [uv](https://docs.astral.sh/uv/) (it installs Python 3.15, from `api/.python-version`) and Node.js 26, the LTS line `web/.nvmrc` names (the locked web test dependencies need 22.22.2, 24.15 or 26+).
 
 ```bash
 (cd api && uv sync --locked)

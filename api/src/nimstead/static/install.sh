@@ -4,7 +4,7 @@
 # Installs the agent, enrols this host, and adds systemd timers: inventory every 6 hours, and on hosts that allow
 # remediation a check for approved fixes every 15 minutes. The agent updates itself from signed releases.
 # On a Mac: the agent runs on its own Python, downloaded from your server into /Library/Application Support/Nimstead
-# (the Command Line Tools' /usr/bin/python3 if the server has none yet), from a LaunchDaemon every 6 hours and at startup.
+# (the Command Line Tools' own python3 if the server has none yet), from a LaunchDaemon every 6 hours and at startup.
 set -eu
 if [ -x /usr/bin/sw_vers ]; then  # a Mac: its sudo keeps the caller's PATH, where /usr/local/bin can be a Homebrew user's
   PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH

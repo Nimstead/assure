@@ -826,3 +826,10 @@ def test_named_private_hosts_never_reach_metadata_even_wrapped_and_may_be_loopba
     for a, want in (("::1", True), ("127.0.0.1", True), ("10.1.2.3", True), ("fd00:ec2::254", False), ("100.100.100.200", False),
                     ("::ffff:169.254.169.254", False), ("2002:a9fe:a9fe::1", False), ("169.254.169.254", False), ("fe80::1", False)):
         assert ok(ipaddress.ip_address(a)) is want, a
+
+
+def test_a_mac_apps_ticket_says_update_as_its_description_does():
+    # second review (macOS): a Mac app's title said "Upgrade" while its description said to update it with its own updater
+    g = {"machines": ["m1", "m2"], "kinds": {"host"}, "action": {"package": "google:chrome"}, "image": None, "ecosystem": "MacApp",
+         "fixes": {"google:chrome": "158.0.8127.110"}, "owner": None}
+    assert tickets.title(g, tickets.Style()) == "Update google:chrome to 158.0.8127.110 on 2 machines"

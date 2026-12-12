@@ -188,7 +188,7 @@ def title(g: dict, st: Style) -> str:
     elif g["ecosystem"] == "Lifecycle":
         t = f"Upgrade or replace {st.code(pkg)} (end of support) {where}"
     elif g["fixes"].get(pkg):
-        t = f"{'Update' if g['ecosystem'] == 'Apple' else 'Upgrade'} {st.code(pkg)} to {st.code(g['fixes'][pkg])} {where}"
+        t = f"{'Update' if g['ecosystem'] in ('Apple', 'MacApp') else 'Upgrade'} {st.code(pkg)} to {st.code(g['fixes'][pkg])} {where}"
     else:
         t = f"Fix {st.code(pkg)} {where}"
     if g["owner"]:

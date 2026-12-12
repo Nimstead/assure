@@ -591,14 +591,14 @@ def sync_apple(session: Session, client=None, sleep=time.sleep) -> dict:
             num, url = r["advisory"], r["csaf"]
             if not (num and url and url.startswith(apple.CSAF_PREFIX)):
                 continue
-            have = seen.get(num)
-            if have and have.get("version") == r["version"] and (not r["revision"].isdigit() or int(r["revision"]) <= int(have.get("rev") or 0)):
-                csaf[num] = None if have["cves"] is None else set(have["cves"])
+            before = seen.get(num)
+            if before and before.get("version") == r["version"] and (not r["revision"].isdigit() or int(r["revision"]) <= int(before.get("rev") or 0)):
+                csaf[num] = None if before["cves"] is None else set(before["cves"])
                 continue
             if n["csaf_fetched"] + n["csaf_failed"] >= APPLE_CSAF_PER_RUN:
                 n["csaf_deferred"] += 1
-                if have and have.get("version") == r["version"]:
-                    csaf[num] = None if have["cves"] is None else set(have["cves"])
+                if before and before.get("version") == r["version"]:
+                    csaf[num] = None if before["cves"] is None else set(before["cves"])
                 continue
             if last is not None:
                 sleep(max(0.0, 1.0 - (time.monotonic() - last)))
@@ -608,8 +608,8 @@ def sync_apple(session: Session, client=None, sleep=time.sleep) -> dict:
                     raise ValueError(f"names {len(got)} CVEs and lacks most of SOFA's {len(r['cves'])}: served cut short?")
             except (httpx.HTTPError, ValueError, AttributeError, TypeError) as e:
                 n["csaf_failed"] += 1
-                if have and have.get("version") == r["version"]:  # read before: that list stands, not SOFA's
-                    csaf[num] = None if have["cves"] is None else set(have["cves"])
+                if before and before.get("version") == r["version"]:  # read before: that list stands, not SOFA's
+                    csaf[num] = None if before["cves"] is None else set(before["cves"])
                 log.warning("Apple CSAF %s not read, %s stands for it this run: %s", num, "the last one read" if num in csaf else "SOFA's list", e)
                 continue
             finally:

@@ -125,9 +125,10 @@ def host_checks(pkgs: list, facts: dict, today, eol: dict | None = None, drivers
     return out
 
 
-def _linux_eol(key: tuple) -> bool:
-    """A Linux release's end of support (`EOL:<distro>-<release>`), which only the engine judges (DECISIONS 85). Windows and app
-    end of support share the `EOL:` prefix but come from host_checks, so the distro's name tells them apart."""
+def _engine_eol(key: tuple) -> bool:
+    """A Linux release's or a macOS major's end of support (`EOL:<distro>-<release>`, `EOL:macos-<major>`), which only the engine
+    judges (DECISIONS 85). Windows and app end of support share the `EOL:` prefix but come from host_checks, so the name
+    after it tells them apart."""
     return key[0] == lifecycle.ECOSYSTEM and key[2].startswith(tuple(f"EOL:{p}-" for p in (*lifecycle.DISTRO_EOL.values(), lifecycle.MACOS_EOL)))
 
 
@@ -149,7 +150,7 @@ def _held_open(key: tuple, index: tuple[dict, set] | None, asset: Asset) -> str 
     else is no evidence of a fix. An agent without a collection document can't say what it read, so nothing of it closes."""
     from nimstead.engine import parity
     from nimstead.engine.model import REASONS
-    if index is None or not (parity.in_slice(key[0]) or _linux_eol(key)):
+    if index is None or not (parity.in_slice(key[0]) or _engine_eol(key)):
         return None
     if not asset.collection and asset.kind == "host":  # an SBOM application asset has no agent, so no document
         return REASONS["no-collection-document"][0]
@@ -192,11 +193,11 @@ def _engine(s: Session, asset: Asset, pkgs: list, matches: list, seen: set, prio
             vulnerable[v.ecosystem, v.product, v.vuln_id].append(v)
     also: dict[tuple, dict[str, str | None]] = {}
     for key, vs in sorted(vulnerable.items()):
-        linux_eol = _linux_eol(key)
-        if key in seen or not (parity.in_slice(key[0]) or linux_eol):
+        engine_eol = _engine_eol(key)
+        if key in seen or not (parity.in_slice(key[0]) or engine_eol):
             continue
         seen.add(key)
-        if linux_eol:
+        if engine_eol:
             v = vs[0]
             rec = {"_risk": (90, "fix-now", [v.summary or key[2], "Upgrade to a supported release"])}  # as Windows end of support (host_checks)
             matches.append((key, key[0], key[1], v.instance or key[1], Match(key[2], [key[2]], None, v.summary or "", rec)))
@@ -350,7 +351,7 @@ def rescan(s: Session, asset: Asset, inventory_received: bool = True, cache: dic
             continue
         if key[0] in blocked:  # e.g. Uninstall access denied: the apps' findings stay as they were until a full read
             continue
-        if key[0] == lifecycle.ECOSYSTEM and not _linux_eol(key) and _eol_unread(key, asset.collection):
+        if key[0] == lifecycle.ECOSYSTEM and not _engine_eol(key) and _eol_unread(key, asset.collection):
             continue
         if key not in seen and f.status in ("open", "accepted"):
             # the fix is on disk but a program still runs the copy it replaced: the vulnerable code is still running, so it isn't

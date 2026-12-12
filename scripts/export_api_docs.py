@@ -57,7 +57,7 @@ def render() -> dict[str, str]:
     finding_fields = {name: {"type": "string"} for name in (
         "id", "asset_id", "hostname", "ecosystem", "package", "installed_version", "vuln_id", "summary", "priority", "status", "first_seen", "last_seen")}
     finding_fields["asset_kind"] = {"enum": ["host", "application", "external", "device", "image"], "type": "string"}
-    finding_fields |= {name: {"type": ["string", "null"]} for name in ("fixed_version", "rule_evidence", "resolved_at", "due")}
+    finding_fields |= {name: {"type": ["string", "null"]} for name in ("fixed_version", "rule_evidence", "refusal", "resolved_at", "due")}
     finding_fields |= {name: {"type": "boolean"} for name in ("setting_fix", "plannable", "kev")}
     finding_fields |= {name: {"type": ["number", "null"]} for name in ("cvss", "epss")}
     finding_fields |= {name: {"type": "array", "items": {"type": "string"}} for name in ("advisory_ids", "reasons")}

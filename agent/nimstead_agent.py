@@ -350,7 +350,115 @@ def bundle_version(plist):
     return v if isinstance(v, str) and _BUNDLE_VERSION.fullmatch(v) else None
 
 
-def collect_macos(run=None, safari=SAFARI_PLISTS, kernel=None, machine=None):
+MAC_APP_ROOTS = ("/Applications",)
+MAC_USERS = "/Users"  # and each user's own ~/Applications
+MAC_APPS_MAX = 2000  # .app bundles looked at per Mac: past this the read stops and says so
+# the curated Mac apps' exact bundle identifiers (the server's macapps.BUNDLES; a test keeps the two equal). Nothing else is sent
+MAC_APPS = frozenset({
+    "com.adobe.Acrobat.Pro",
+    "com.adobe.Reader",
+    "com.docker.docker",
+    "com.google.Chrome",
+    "com.hnc.Discord",
+    "com.jetbrains.CLion",
+    "com.jetbrains.PhpStorm",
+    "com.jetbrains.WebStorm",
+    "com.jetbrains.datagrip",
+    "com.jetbrains.goland",
+    "com.jetbrains.intellij",
+    "com.jetbrains.intellij.ce",
+    "com.jetbrains.pycharm",
+    "com.jetbrains.pycharm.ce",
+    "com.jetbrains.rider",
+    "com.mattermost.desktop",
+    "com.nextcloud.desktopclient",
+    "com.operasoftware.Opera",
+    "com.paloaltonetworks.GlobalProtect.client",
+    "com.philandro.anydesk",
+    "com.postmanlabs.mac",
+    "com.teamviewer.TeamViewer",
+    "com.todesktop.230313mzl4w4u92",
+    "com.torusknot.SourceTreeNotMAS",
+    "de.filezilla",
+    "net.cozic.joplin-desktop",
+    "net.kovidgoyal.calibre",
+    "org.inkscape.Inkscape",
+    "org.libreoffice.script",
+    "org.mozilla.firefox",
+    "org.mozilla.thunderbird",
+    "org.qbittorrent.qBittorrent",
+    "org.videolan.vlc",
+    "org.virtualbox.app.VirtualBox",
+    "org.wireshark.Wireshark",
+    "us.zoom.xos",
+})
+
+
+def _real_dir(path):
+    try:
+        return stat.S_ISDIR(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def _esr_channel(app):
+    """Whether a Firefox bundle updates on the ESR channel: its Info.plist version doesn't say."""
+    f = _open_regular(os.path.join(app, "Contents", "Resources", "update-settings.ini"))
+    if f is None:
+        return False
+    with f:
+        return b"-esr" in f.read(4096)
+
+
+def collect_mac_apps(roots=MAC_APP_ROOTS, users=MAC_USERS, cap=MAC_APPS_MAX):
+    """(rows, source) for the curated apps in /Applications and each user's ~/Applications, one level deep: a MacApp row of
+    bundle identifier and CFBundleShortVersionString ("" when that isn't a clean version: the server calls it undetermined).
+    Each bundle is hostile: a bundle or Contents folder that's a link is skipped and counted (Safari's link into the sealed
+    system volume aside: Safari is read on its own), and the plist is read as read_plist does."""
+    if not any(_real_dir(r) for r in roots):
+        return [], _source(0, "no /Applications folder")
+    try:
+        homes = sorted(os.listdir(users))
+    except OSError:
+        homes = []
+    dirs = [*roots, *(os.path.join(users, h, "Applications") for h in homes if _real_dir(os.path.join(users, h)))]
+    rows, problems, skipped, looked, stopped = [], [], 0, 0, False
+    for d in dirs:
+        if not _real_dir(d):
+            continue
+        try:
+            names = sorted(n for n in os.listdir(d) if n.endswith(".app"))
+        except OSError as e:
+            problems.append(f"{d}: {e.strerror}")
+            continue
+        for name in names:
+            if looked >= cap:
+                stopped = True
+                break
+            looked += 1
+            bundle_dir = os.path.join(d, name)
+            if not _real_dir(bundle_dir):
+                skipped += not os.path.realpath(bundle_dir).startswith("/System/")
+                continue
+            if not _real_dir(os.path.join(bundle_dir, "Contents")):
+                skipped += 1
+                continue
+            plist = read_plist(os.path.join(bundle_dir, "Contents", "Info.plist"))
+            bundle = plist.get("CFBundleIdentifier") if plist else None
+            if not isinstance(bundle, str) or bundle not in MAC_APPS:
+                continue
+            v = bundle_version(plist) or ""
+            if v and bundle == "org.mozilla.firefox" and not v.lower().endswith("esr") and _esr_channel(bundle_dir):
+                v += "esr"
+            rows.append({"ecosystem": "MacApp", "name": bundle, "version": v})
+    if stopped:
+        problems.append(f"more than {cap} apps: the rest weren't read")
+    if skipped:
+        problems.append(f"{skipped} app bundles skipped: links out of the folder or not folders")
+    return rows, _source(len(rows), "; ".join(problems) or None)
+
+
+def collect_macos(run=None, safari=SAFARI_PLISTS, kernel=None, machine=None, apps=None):
     """A Mac's base inventory: the OS from `sw_vers` as one Apple row ("macOS <major>"), Safari's version as another, and the
     build, any Rapid Security Response and the architecture as facts. A part that couldn't be read is a failed source with
     its reason, never an empty answer. Runs nothing that changes the Mac."""
@@ -367,11 +475,13 @@ def collect_macos(run=None, safari=SAFARI_PLISTS, kernel=None, machine=None):
     found = next((v for v in (bundle_version(read_plist(p)) for p in safari) if v), None)
     if found:
         pkgs.append({"ecosystem": "Apple", "name": "Safari", "version": found})
+    app_rows, app_source = collect_mac_apps(**(apps or {}))
     name = f"macOS {sv['version']}" + (f" {sv['extra']}" if sv and sv["extra"] else "") + (f" ({sv['build']})" if sv and sv["build"] else "") if sv else "macOS"
     return {"os_name": name, "ecosystem": "macOS", "agent_version": AGENT_VERSION, "facts": facts,
             "collection": {"v": 1, "sources": {"sw_vers": _source(1 if sv else 0, problem),
-                                               "safari": _source(1 if found else 0, None if found else "Safari's Info.plist not readable")}},
-            "packages": pkgs}
+                                               "safari": _source(1 if found else 0, None if found else "Safari's Info.plist not readable"),
+                                               "mac_apps": app_source}},
+            "packages": pkgs + app_rows}
 
 # ---- containers (DECISIONS 138) ---------------------------------------------
 # A running container's files are read through /proc/<pid>/root as hostile input: every path is resolved one component at a

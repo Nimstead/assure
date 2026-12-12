@@ -3,7 +3,7 @@ every difference is listed with its reason (a finding held open says why). Anyth
 
 from collections import defaultdict
 
-from nimstead import apple, lifecycle, sbom
+from nimstead import apple, lifecycle, macapps, sbom
 from nimstead.engine.collection import linux
 from nimstead.engine.content import ECOSYSTEMS as WINDOWS
 from nimstead.engine.model import REASONS, Outcome, Verdict
@@ -11,7 +11,7 @@ from nimstead.engine.model import REASONS, Outcome, Verdict
 
 def in_slice(ecosystem: str) -> bool:
     """Return whether ecosystem is covered by the host/application engine parity comparison."""
-    return ecosystem in WINDOWS or ecosystem == apple.ECOSYSTEM or linux(ecosystem) or ecosystem in sbom.ECOSYSTEMS
+    return ecosystem in WINDOWS or ecosystem in (apple.ECOSYSTEM, macapps.ECOSYSTEM) or linux(ecosystem) or ecosystem in sbom.ECOSYSTEMS
 
 
 def compare(verdicts: list[Verdict], findings: list[tuple[str, str, str]]) -> dict:

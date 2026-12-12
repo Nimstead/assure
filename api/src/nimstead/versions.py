@@ -561,6 +561,7 @@ _BY_PREFIX: dict[str, Cmp] = {
     "Windows": windows_cmp,
     "Microsoft": windows_cmp,  # MSRC fixed builds, normalised to plain dotted numbers (msproducts.norm)
     "WinApp": appver_cmp,
+    "MacApp": appver_cmp,  # curated Mac apps: NVD's versions, as WinApp's (macapps.py)
     "Apple": apple_cmp,  # macOS and Safari rows from Apple's advisories (feeds.sync_apple)
     "Debian": dpkg_cmp,
     "Ubuntu": dpkg_cmp,

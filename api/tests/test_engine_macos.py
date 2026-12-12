@@ -34,9 +34,10 @@ for (_, pkg), rec in ROWS.items():
 CONTENT = Content.make(RECORDS, kev={"CVE-2026-111497"})
 
 
-def mac(version="26.7.2", safari="27.2", extra=None, sources=None, major=None, build="25G342"):
+def mac(version="26.7.2", safari="27.2", extra=None, sources=None, major=None, build="25G342", apps=()):
     pkgs = ([{"ecosystem": "Apple", "name": f"macOS {major or version.split('.')[0]}", "version": version}] if version else []) + \
-           ([{"ecosystem": "Apple", "name": "Safari", "version": safari}] if safari else [])
+           ([{"ecosystem": "Apple", "name": "Safari", "version": safari}] if safari else []) + \
+           [{"ecosystem": "MacApp", "name": b, "version": v} for b, v in apps]
     facts = {"os_id": "macos", "os_version_id": version, "os_build": build, "arch": "arm64", **({"os_version_extra": extra} if extra else {})}
     return Inventory.from_doc({"hostname": "mac-1", "os_name": f"macOS {version} ({build})", "ecosystem": "macOS", "agent_version": "0.14.0",
                                "collected_at": "2026-12-11T10:00:00Z", "facts": facts, "packages": pkgs,
@@ -216,3 +217,79 @@ def test_end_of_support_opens_and_closes_through_the_api(env):
 
     assert report(mac("14.8.9", safari=None))["EOL:macos-14"] == "open"
     assert report(mac("15.8.3", safari=None))["EOL:macos-14"] == "resolved"
+
+
+
+# --- T8b: curated Mac apps, judged like Windows apps, against their own MacApp rows ---
+
+def chrome_record(fixed="158.0.8127.110", cid="CVE-2099-5001"):
+    return {"id": cid, "aliases": [], "modified": "2026-12-01", "summary": "Chrome bug",
+            "affected": [{"package": {"ecosystem": "MacApp", "name": "google:chrome"},
+                          "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": fixed}]}]}]}
+
+
+APPS_OK = {"sw_vers": {"state": "ok", "count": 1}, "safari": {"state": "ok", "count": 1}, "mac_apps": {"state": "ok", "count": 1}}
+
+
+def test_a_curated_mac_app_is_judged_against_its_mac_rows():
+    c = Content.make({**RECORDS, ("MacApp", "google:chrome"): [chrome_record()]})
+    vs = evaluate(mac(apps=[("com.google.Chrome", "158.0.8127.108")], sources=APPS_OK), c)
+    v = verdict(vs, "CVE-2099-5001", "google:chrome")
+    assert (v.outcome, v.ecosystem, v.family, v.fixed, v.source) == (Outcome.VULNERABLE, "MacApp", "app", "158.0.8127.110", "NVD")
+    assert v.grade == Grade.REASONABLE and v.instance == "com.google.Chrome 158.0.8127.108"
+    up = evaluate(mac(apps=[("com.google.Chrome", "158.0.8127.110")], sources=APPS_OK), c)
+    assert verdict(up, "CVE-2099-5001", "google:chrome").outcome == Outcome.NOT_VULNERABLE
+
+
+def test_a_windows_row_never_judges_a_mac():
+    win = chrome_record()
+    win["affected"][0]["package"]["ecosystem"] = "WinApp"
+    c = Content.make({**RECORDS, ("WinApp", "google:chrome"): [win]})
+    vs = evaluate(mac(apps=[("com.google.Chrome", "158.0.8127.108")], sources=APPS_OK), c)
+    assert not [v for v in vs if v.vuln_id == "CVE-2099-5001"]
+
+
+def test_the_curated_list_says_absent_only_when_the_apps_were_read_in_full():
+    vs = evaluate(mac(sources=APPS_OK), CONTENT)
+    vlc = [v for v in vs if v.product == "videolan:vlc_media_player"]
+    assert [(v.outcome, v.ecosystem) for v in vlc] == [(Outcome.NOT_APPLICABLE, "MacApp")]
+    partial = {**APPS_OK, "mac_apps": {"state": "partial", "count": 1, "error": "1 app bundles skipped"}}
+    [u] = [v for v in evaluate(mac(sources=partial), CONTENT) if v.product == "videolan:vlc_media_player"]
+    assert u.outcome == Outcome.UNDETERMINED
+
+
+def test_an_unreadable_app_version_is_undetermined_never_clean():
+    c = Content.make({**RECORDS, ("MacApp", "google:chrome"): [chrome_record()]})
+    vs = evaluate(mac(apps=[("com.google.Chrome", "")], sources=APPS_OK), c)
+    [v] = [v for v in vs if v.product == "google:chrome"]
+    assert (v.outcome, v.reason) == (Outcome.UNDETERMINED, "unreadable-version")
+
+
+def test_a_bundle_off_the_list_is_ignored():
+    vs = evaluate(mac(apps=[("com.example.private", "1.0")], sources=APPS_OK), CONTENT)
+    assert not [v for v in vs if "example" in (v.product or "") or "example" in (v.instance or "")]
+
+
+def test_an_uninstalled_app_closes_its_finding_once_the_apps_were_read_in_full():
+    c = Content.make({**RECORDS, ("MacApp", "google:chrome"): [chrome_record()]})
+    prior = [("MacApp", "google:chrome", "CVE-2099-5001")]
+    gone = [(v.outcome, v.vuln_id) for v in evaluate(mac(sources=APPS_OK), c, prior) if v.product == "google:chrome"]
+    assert gone == [(Outcome.NOT_APPLICABLE, None)]  # the product isn't installed: rescan closes each of its findings
+    partial = {**APPS_OK, "mac_apps": {"state": "partial", "count": 0, "error": "x"}}
+    [held] = [v for v in evaluate(mac(sources=partial), c, prior) if v.vuln_id == "CVE-2099-5001"]
+    assert held.outcome == Outcome.UNDETERMINED
+
+
+def test_a_mac_app_finding_says_how_its_rule_was_proven(env):
+    from test_api import user
+    s = make_sessionmaker(env)()
+    s.merge(Advisory(id="CVE-2099-5001", ecosystem="MacApp", package="google:chrome", modified="2026-12-01", record=chrome_record()))
+    s.commit()
+    c = user(env)
+    token = c.post("/api/enroll-tokens").json()["token"]
+    a = c.post("/api/agent/enroll", json={"token": token, "hostname": "mac-1", "os_name": "macOS 26.7.2", "ecosystem": "macOS"}).json()
+    inv = mac(apps=[("com.google.Chrome", "158.0.8127.108")], sources=APPS_OK)
+    assert c.post("/api/agent/inventory", json=inv.to_doc(), headers={"Authorization": f"Bearer {a['agent_key']}"}).status_code == 200
+    [f] = [f for f in c.get("/api/findings").json() if f["vuln_id"] == "CVE-2099-5001"]
+    assert (f["ecosystem"], f["package"], f["rule_evidence"], f["plannable"]) == ("MacApp", "google:chrome", "real name", False)
+    assert f["refusal"].startswith("Nimstead doesn't update macOS yet.")

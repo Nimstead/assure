@@ -9,10 +9,11 @@ from collections import defaultdict
 from dataclasses import replace
 from operator import attrgetter
 
-from nimstead import apple, lifecycle, msproducts, risk, sbom, winapps
+from nimstead import apple, lifecycle, macapps, msproducts, risk, sbom, winapps
 from nimstead.engine.collection import (
     _APP_SOURCE,
     AGENT_APPS,
+    MAC_APP_SOURCE,
     MAC_SOURCES,
     MS_FACTS,
     MS_UNINSTALL,
@@ -239,6 +240,8 @@ def _read_in_full(inv: Inventory, eco: str) -> bool:
         names = READ_FROM[eco]
     elif eco == apple.ECOSYSTEM:  # a macOS upgrade, or Safari's next line: gone once both were read
         names = MAC_SOURCES
+    elif eco == macapps.ECOSYSTEM:
+        names = (MAC_APP_SOURCE,)
     elif eco in sbom.ECOSYSTEMS:
         agent = eco in _APP_SOURCE and inv.kind != "application"
         names = (*([_APP_SOURCE[eco][0]] if agent else []), *(["package_db"] if agent and inv.is_linux else []),  # a Linux list read short keeps the old app rows too (DECISIONS 83)
@@ -262,8 +265,9 @@ def _carry_forward(verdicts: list[Verdict], prior, inv: Inventory | None = None,
     held, full = None, {}  # each built only when needed: most scans answer every finding, and an old agent's sources are never read in full
     out = []
     for eco, product, vuln in unanswered:
-        if (eco in ("Windows", msproducts.ECOSYSTEM, winapps.ECOSYSTEM, apple.ECOSYSTEM, *sbom.ECOSYSTEMS) or linux(eco)) and (eco, product) not in gone:
-            family = {"Windows": "os", msproducts.ECOSYSTEM: "microsoft", winapps.ECOSYSTEM: "app", apple.ECOSYSTEM: "macos"}.get(eco, "application" if eco in sbom.ECOSYSTEMS else "distro")
+        if (eco in ("Windows", msproducts.ECOSYSTEM, winapps.ECOSYSTEM, apple.ECOSYSTEM, macapps.ECOSYSTEM, *sbom.ECOSYSTEMS) or linux(eco)) and (eco, product) not in gone:
+            family = {"Windows": "os", msproducts.ECOSYSTEM: "microsoft", winapps.ECOSYSTEM: "app", apple.ECOSYSTEM: "macos",
+                      macapps.ECOSYSTEM: "app"}.get(eco, "application" if eco in sbom.ECOSYSTEMS else "distro")
             if inv and eco not in full:
                 full[eco] = _read_in_full(inv, eco)
             if full.get(eco) and held is None:
@@ -423,6 +427,8 @@ def _evaluate_macos(inv: Inventory, c: Content, prior) -> list[Verdict]:
             out.append(_mac_unread(inv, source, product))
     for i in found:
         out += _judge(inv, i, c)
+    held, apps = {i.keys[0] for i in found if i.ecosystem == macapps.ECOSYSTEM}, inv.source(MAC_APP_SOURCE)
+    out += [v for key in sorted(macapps.KEYS) if (v := _absent_or_blocked(key, "app", macapps.ECOSYSTEM, key, key in held, apps))]  # R3.7
     on_os = {v.vuln_id for v in out if v.outcome == Outcome.VULNERABLE and v.product.startswith("macOS ")}
     out = [replace(v, outcome=Outcome.UNDETERMINED, reason="on-os-row", grade=None)
            if v.product.startswith("Safari ") and v.outcome == Outcome.VULNERABLE and v.vuln_id in on_os else v for v in out]

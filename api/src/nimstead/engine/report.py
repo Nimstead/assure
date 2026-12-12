@@ -21,13 +21,14 @@ FAMILIES = {"os": "Windows itself", "microsoft": "Microsoft products", "app": "T
 SOURCE_NAMES = {"windows_build": "Windows build", "uninstall": "Uninstall entries", "user_hives": "Signed-out users' apps",
                 "microsoft_products": "Microsoft products", "host_facts": "Host facts", "drivers": "Drivers",
                 "os_release": "Platform (os-release)", "package_db": "Package database",
-                **{src: label for src, _, label in AGENT_APPS}, "sbom": "SBOM", "sw_vers": "macOS version (sw_vers)", "safari": "Safari"}
+                **{src: label for src, _, label in AGENT_APPS}, "sbom": "SBOM", "sw_vers": "macOS version (sw_vers)", "safari": "Safari",
+                "mac_apps": "Mac apps (Info.plist)"}
 NOT_YET = ("End of support, Windows settings and drivers aren't judged by this report yet: they stay findings in the normal view. "
            "Settings are read here only to show how they combine with vulnerabilities into attack paths.")
 NOT_YET_LINUX = ("Livepatch, services still running replaced libraries, and software outside the package manager other than Python and npm packages "
                  "and Java archives (vendored binaries, self-installed tools) aren't judged by this report yet. "
                  "Kernels installed but not running are judged, and marked so. Containers running on it are judged as images of their own.")
-NOT_YET_MAC = ("Apps other than Safari and Mac settings aren't judged by this report yet. Nimstead doesn't update macOS: "
+NOT_YET_MAC = ("Apps outside the curated list, and Mac settings, aren't judged by this report yet. Nimstead doesn't update macOS: "
                "Software Update or your MDM does, and the next report closes what it fixed.")
 NOT_YET_SBOM = "Only components with a package URL in an ecosystem the advisory feeds cover are judged."
 NOT_YET_IMAGE = ("A container image: its distribution packages are judged, read from the running container's own package database. "
@@ -147,7 +148,7 @@ def _subject(inv: Inventory) -> str:
 def _coverage(inv: Inventory, content: Content, verdicts: list[Verdict]) -> dict:
     families = {}
     main = (("application",) if inv.kind == "application" and not inv.is_linux else ("distro", "application") if inv.is_linux
-            else ("macos",) if inv.is_mac
+            else ("macos", "app") if inv.is_mac
             else ("os", "microsoft", "app", "application"))
     for fam, label in FAMILIES.items():
         vs = [v for v in verdicts if v.family == fam]

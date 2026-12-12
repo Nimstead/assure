@@ -55,7 +55,8 @@ Every full row contains these fields. Compact rows contain only fields marked ye
 | `cvss`, `epss` | Numeric values or `null` | No |
 | `setting_fix` | Whether a curated WinConfig fix exists | No |
 | `plannable` | Whether the ecosystem/package has a supported planning path on this asset; never for anything but a host with an agent | No |
-| `rule_evidence` | WinApp proof label, with `pattern` fallback. Other ecosystems use `null` | No |
+| `rule_evidence` | WinApp or MacApp proof label, with `pattern` fallback. Other ecosystems use `null` | No |
+| `refusal` | Why the finding's fix is never planned, or `null`. A Mac's: "Nimstead doesn't update macOS yet. Update with Software Update or your MDM; the next report closes these findings." | No |
 | `status` | `open`, `accepted`, or `resolved` | No |
 | `first_seen`, `last_seen` | UTC timestamps without a timezone suffix | No |
 | `resolved_at` | Resolution timestamp or `null`. Can remain populated after acceptance/revocation | No |

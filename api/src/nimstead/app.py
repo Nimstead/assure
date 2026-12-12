@@ -42,6 +42,7 @@ from nimstead import (
     external,
     keys,
     lifecycle,
+    macapps,
     mfa,
     neighbours,
     notify,
@@ -2109,8 +2110,10 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             # the same rule Home's recommended fixes use; only a host is ever planned on (DECISIONS 141)
             # ... and not a fix already installed that waits for a restart (DECISIONS 162)
             "plannable": kind == "host" and remediate.fix_path(f.ecosystem, f.package)["plannable"] and f.runtime != "restart",
+            "refusal": remediate.fix_path(f.ecosystem, f.package)["refusal"],  # why it never plans (a Mac's), or null
             # how far the curated rule behind a Windows app finding was proven on a real VM (W13; sandbox/winapps_evidence.py)
-            "rule_evidence": (WINAPP_EVIDENCE.get(f.package, ("pattern",))[0] if f.ecosystem == "WinApp" else None),
+            "rule_evidence": (WINAPP_EVIDENCE.get(f.package, ("pattern",))[0] if f.ecosystem == "WinApp"
+                              else macapps.evidence(f.package) if f.ecosystem == macapps.ECOSYSTEM else None),
             "vuln_id": f.vuln_id, "advisory_ids": f.advisory_ids, "summary": f.summary, "cvss": f.cvss,
             "epss": f.epss, "kev": f.kev, "score": f.score, "priority": f.priority, "reasons": f.reasons,
             "status": f.status, "first_seen": f.first_seen, "last_seen": f.last_seen, "resolved_at": f.resolved_at,

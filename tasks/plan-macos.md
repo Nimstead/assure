@@ -105,10 +105,10 @@ independent of each other.
 ## Task list
 
 ### Phase 1: the riskiest part first (real Macs, then the agent)
-- [ ] T0 Spike: runner and feed fixtures, body contract
-- [ ] T1 Agent: `collect_macos` and its parsers; other passes `off` on macOS
-- [ ] T2 Agent: install.sh for Darwin, LaunchDaemon schedule, uninstall, doctor; agent 0.14.0
-- [ ] T3 Runtime pipeline: `macos-runtime.json`, signing, fetch, serve, `runtime_update` on darwin
+- [x] T0 Spike: runner and feed fixtures, body contract
+- [x] T1 Agent: `collect_macos` and its parsers; other passes `off` on macOS
+- [x] T2 Agent: install.sh for Darwin, LaunchDaemon schedule, uninstall, doctor; agent 0.14.0
+- [x] T3 Runtime pipeline: `macos-runtime.json`, signing, fetch, serve, `runtime_update` on darwin
 
 ### Checkpoint A
 - Agent suites green on Windows and on WSL Linux; the new macOS tests run on the runners.
@@ -116,9 +116,9 @@ independent of each other.
   (spec criterion 1, first pass).
 
 ### Phase 2: detection
-- [ ] T4 `sync_apple` (SOFA index, Apple CSAF, BSIs, Safari) and the Apple comparator
-- [ ] T5 Engine: the macOS part of the slice (OS, BSI, Safari), verdict reasons, findings open and close
-- [ ] T6 End of support for macOS through `lifecycle`; `sync_eol` runs when Apple is in use
+- [x] T4 `sync_apple` (SOFA index, Apple CSAF, BSIs, Safari) and the Apple comparator
+- [x] T5 Engine: the macOS part of the slice (OS, BSI, Safari), verdict reasons, findings open and close
+- [x] T6 End of support for macOS through `lifecycle`; `sync_eol` runs when Apple is in use
 
 ### Checkpoint B
 - `sandbox/macos_oracle.py` passes for every release of each major in scope (criterion 3).
@@ -126,9 +126,9 @@ independent of each other.
 - `sandbox/engine_replay.py` shows no Linux or Windows finding changed (criterion 7).
 
 ### Phase 3: the rest of the product
-- [ ] T7 Remediation refuses Macs with the M8 words
-- [ ] T8a Mac app advisories (`winapps.advisories(platform="mac")`, `MacApp` rows) and `macapps.py`
-- [ ] T8b Agent reads curated apps' `Info.plist` under the hostile-file rules
+- [x] T7 Remediation refuses Macs with the M8 words
+- [x] T8a Mac app advisories (`winapps.advisories(platform="mac")`, `MacApp` rows) and `macapps.py`
+- [x] T8b Agent reads curated apps' `Info.plist` under the hostile-file rules
 - [ ] T9 Web: macOS install tab, Mac upgrades on Fix first, the refusal shown; unit + e2e + axe
 
 ### Checkpoint C
@@ -152,6 +152,28 @@ independent of each other.
   - the STATUS line
   - a website PR (merged only on the owner's word)
   - new docs pages added to nimstead-docs' `pages.json` (asking first)
+
+## Changes made during the build (2026-12-11)
+What the code does where it differs from the decisions above:
+- The OS build, a Background Security Improvement's letter ("(a)") and the architecture are facts (`os_build`,
+  `os_version_extra`, `arch`), not package rows. The engine's family for a Mac is `macos`.
+- Grading: where Apple published a CSAF document for a release, its fixed list wins and the verdict can be confirmed;
+  otherwise SOFA's list stands and the verdict is at most reasonable (`source` SOFA). A CVE SOFA lists that the CSAF
+  doesn't is dropped and counted.
+- A Background Security Improvement fixes only its own base release: the range reopens at the next release, until the
+  release that carries the fix for everyone.
+- Safari is judged on its own line (`Safari <major>`). A CVE already open on the Mac's macOS row is undetermined
+  (`on-os-row`) on Safari's, since the same update fixes both. Apple patches only the newest Safari line, so an older line
+  is in effect past its end of support: not judged as such yet (a possible follow-up).
+- The Mac runtimes are signed under their own manifest key, `mac_runtimes`: agents before 0.14.0 refuse a `runtimes`
+  arch they don't know. Tarballs are checked member by member (no absolute paths, `..`, devices, or links out of the tree).
+- An agent older than 0.14.0 can't be installed on a Mac at all (its installer needs systemd), so no old-agent case exists.
+- Curated Mac apps: the agent sends the bundle identifier as the row's name, and the server maps it (`macapps.identify`),
+  so the version normaliser and the evidence label live in one place. Firefox on the ESR channel (read from the bundle's
+  `update-settings.ini`) is sent as `<version>esr`. `sandbox/macapps_candidates.py` kept 35 products and dropped Vivaldi
+  (no NVD data). CVE List v5 isn't a second source for Mac apps yet.
+- The install proof waits past the server's 30-second inventory limit before kickstarting the daemon: launchd's
+  RunAtLoad run, seconds after install.sh's own report, is refused with 429 (harmless on a real Mac).
 
 ## Risks and mitigations
 | Risk | Impact | Mitigation |

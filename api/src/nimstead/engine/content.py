@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from nimstead import apple, lifecycle, msproducts, updates, winapps
+from nimstead import apple, lifecycle, macapps, msproducts, updates, winapps
 from nimstead.db import Advisory, Cvss, Kev
 from nimstead.engine.collection import Inventory, app_installs, installs, linux
 from nimstead.match import normalize_ecosystem
@@ -96,7 +96,7 @@ def load(s: Session, inv: Inventory, cache: dict | None = None) -> Content:
     wanted |= apps
     distro = normalize_ecosystem(inv.ecosystem) if linux(inv.ecosystem) else None
     app_ecos = sorted({e for e, _ in apps})
-    mac = (apple.ECOSYSTEM,) if inv.is_mac else ()  # only a Mac's content names Apple's feed: other hosts' versions don't move
+    mac = (apple.ECOSYSTEM, macapps.ECOSYSTEM) if inv.is_mac else ()  # only a Mac's content names these feeds: other hosts' versions don't move
     queried = (*ECOSYSTEMS, *mac, *app_ecos, *([distro] if distro else []))
     for eco in queried:
         names = sorted(k for e, k in wanted if e == eco and (e, k) not in cache)

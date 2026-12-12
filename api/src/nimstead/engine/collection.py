@@ -8,7 +8,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-from nimstead import apple, msproducts, sbom, winapps
+from nimstead import apple, macapps, msproducts, sbom, winapps
 from nimstead.db import Asset, InstalledPackage
 from nimstead.match import normalize_ecosystem
 from nimstead.versions import apple_cmp
@@ -29,6 +29,7 @@ _ONE_PER_SOURCE = (".NET runtime", ".NET SDK", "ASP.NET Core", "SQL Server")  # 
 WINDOWS_SOURCES = ("windows_build", "uninstall", "user_hives", "microsoft_products", "host_facts", "drivers")
 LINUX_SOURCES = ("os_release", "package_db")
 MAC_SOURCES = ("sw_vers", "safari")
+MAC_APP_SOURCE = "mac_apps"  # curated apps' Info.plists: their own source, so a short read there never holds macOS or Safari back
 MACOS = "macOS"  # a Mac agent's ecosystem; its rows are Apple's: "macOS <major>" and "Safari" (tasks/plan-macos.md)
 LINUX = ("Debian", "Ubuntu", "Alpine", "Rocky Linux", "AlmaLinux", "Red Hat", "SUSE", "openSUSE")  # the distros' own advisory feeds
 _MANAGER = {"Debian": "dpkg", "Ubuntu": "dpkg", "Alpine": "apk"}  # the rest are rpm
@@ -401,6 +402,10 @@ def mac_installs(inv: Inventory) -> list[Install]:
             ok = _mac_version(ver)
             out.append(Install("macos", apple.ECOSYSTEM, (f"Safari {ver.split('.')[0]}" if ok else "Safari",), ver, f"Safari {ver}",
                                "Safari's Info.plist", "safari", True, comparable=ok))
+    for p in inv.packages:  # curated apps by exact bundle identifier; anything else an agent sent is ignored
+        if p.get("ecosystem") == macapps.ECOSYSTEM and (hit := macapps.identify(p["name"], p["version"])):
+            out.append(Install("app", macapps.ECOSYSTEM, (hit[0],), hit[1] or p["version"], f"{p['name']} {p['version']}".strip(),
+                               "the app's Info.plist", MAC_APP_SOURCE, comparable=hit[1] is not None))
     return sorted(out, key=lambda i: (i.keys, i.instance))
 
 

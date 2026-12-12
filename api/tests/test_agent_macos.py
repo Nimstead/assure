@@ -111,7 +111,9 @@ def collected(arch, tmp_path, sw=None, safari=True):
     plist = FIX / f"runner-{arch}" / "plists" / "Safari.Info.plist"
     paths = (str(tmp_path / "missing" / "Info.plist"), str(plist) if safari else str(tmp_path / "nope"))
     run = runs({("sw_vers",): (0, sw_vers(arch)) if sw is None else sw})
-    return agent.collect_macos(run=run, safari=paths, kernel="25.6.0", machine=arch)
+    (tmp_path / "Applications").mkdir(exist_ok=True)
+    return agent.collect_macos(run=run, safari=paths, kernel="25.6.0", machine=arch,
+                               apps={"roots": (str(tmp_path / "Applications"),), "users": str(tmp_path / "Users")})
 
 
 @pytest.mark.parametrize("arch", RUNNERS)
@@ -126,7 +128,8 @@ def test_collect_macos_on_real_output(arch, tmp_path):
                             "kernel_release": "25.6.0"}
     assert inv["packages"] == [{"ecosystem": "Apple", "name": f"macOS {version.split('.')[0]}", "version": version},
                                {"ecosystem": "Apple", "name": "Safari", "version": safari}]
-    assert inv["collection"] == {"v": 1, "sources": {"sw_vers": {"state": "ok", "count": 1}, "safari": {"state": "ok", "count": 1}}}
+    assert inv["collection"] == {"v": 1, "sources": {"sw_vers": {"state": "ok", "count": 1}, "safari": {"state": "ok", "count": 1},
+                                                     "mac_apps": {"state": "ok", "count": 0}}}
     json.dumps(inv)
 
 
@@ -315,3 +318,106 @@ def test_install_script_on_a_mac_uses_a_root_only_python():
     assert "xcode-select -p" in mac and "PY=/usr/bin/python3" in mac  # never `command -v python3` (Homebrew's) on a Mac
     assert "command -v python3" not in mac
     assert 'agent() { "$PY" ' in text  # the runtime path has a space: quoted, never split
+
+
+# --- T8b: curated apps, read from each bundle's Info.plist as hostile files ---
+
+def app(root, name, bundle, version, **extra):
+    c = root / name / "Contents"
+    c.mkdir(parents=True)
+    (c / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": bundle, "CFBundleShortVersionString": version, **extra}))
+    return root / name
+
+
+def apps(tmp_path, cap=agent.MAC_APPS_MAX):
+    return agent.collect_mac_apps(roots=(str(tmp_path / "Applications"),), users=str(tmp_path / "Users"), cap=cap)
+
+
+def test_the_agents_bundle_list_is_the_servers():
+    from nimstead import macapps
+    assert agent.MAC_APPS == macapps.BUNDLES
+
+
+def test_only_curated_bundles_are_sent_from_both_folders(tmp_path):
+    a = tmp_path / "Applications"
+    app(a, "Google Chrome.app", "com.google.Chrome", "158.0.8127.108")
+    app(a, "Notes Helper.app", "com.example.private", "1.0")  # not curated: never leaves the Mac
+    app(tmp_path / "Users" / "sam" / "Applications", "zoom.us.app", "us.zoom.xos", "6.2.5 (41239)")
+    app(tmp_path / "Users" / "sam" / "Applications" / "Nested", "Deep.app", "org.videolan.vlc", "3.0.21")  # one level deep only
+    rows, src = apps(tmp_path)
+    assert rows == [{"ecosystem": "MacApp", "name": "com.google.Chrome", "version": "158.0.8127.108"},
+                    {"ecosystem": "MacApp", "name": "us.zoom.xos", "version": "6.2.5 (41239)"}]
+    assert src == {"state": "ok", "count": 2}
+
+
+def test_an_unreadable_version_is_sent_empty_so_the_server_says_undetermined(tmp_path):
+    app(tmp_path / "Applications", "Google Chrome.app", "com.google.Chrome", "158;rm -rf")
+    assert apps(tmp_path)[0] == [{"ecosystem": "MacApp", "name": "com.google.Chrome", "version": ""}]
+
+
+def test_firefox_on_the_esr_channel_says_so(tmp_path):
+    ff = app(tmp_path / "Applications", "Firefox.app", "org.mozilla.firefox", "140.6.0")
+    (ff / "Contents" / "Resources").mkdir()
+    (ff / "Contents" / "Resources" / "update-settings.ini").write_text("[Settings]\nACCEPTED_MAR_CHANNEL_IDS=firefox-mozilla-esr\n")
+    assert apps(tmp_path)[0][0]["version"] == "140.6.0esr"
+
+
+def test_a_bundle_linked_out_of_the_folder_is_skipped_and_counted(tmp_path):
+    outside = app(tmp_path / "elsewhere", "Chrome.app", "com.google.Chrome", "1.0")
+    (tmp_path / "Applications").mkdir()
+    try:
+        (tmp_path / "Applications" / "Chrome.app").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("this Windows account can't make links")
+    app(tmp_path / "Applications", "VLC.app", "org.videolan.vlc", "3.0.21")
+    rows, src = apps(tmp_path)
+    assert [r["name"] for r in rows] == ["org.videolan.vlc"]
+    assert src["state"] == "partial" and "1 app bundles skipped" in src["error"]
+
+
+def test_a_contents_folder_linked_away_is_skipped(tmp_path):
+    outside = app(tmp_path / "elsewhere", "Chrome.app", "com.google.Chrome", "1.0")
+    (tmp_path / "Applications" / "Chrome.app").mkdir(parents=True)
+    try:
+        (tmp_path / "Applications" / "Chrome.app" / "Contents").symlink_to(outside / "Contents", target_is_directory=True)
+    except OSError:
+        pytest.skip("this Windows account can't make links")
+    rows, src = apps(tmp_path)
+    assert rows == [] and src["state"] == "failed"
+
+
+def test_a_huge_plist_is_not_read(tmp_path):
+    c = tmp_path / "Applications" / "Chrome.app" / "Contents"
+    c.mkdir(parents=True)
+    (c / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.google.Chrome", "CFBundleShortVersionString": "1.0",
+                                                   "pad": "x" * (agent.PLIST_MAX + 1)}))
+    assert apps(tmp_path) == ([], {"state": "ok", "count": 0})
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs are POSIX")
+def test_a_fifo_named_info_plist_never_blocks(tmp_path):
+    c = tmp_path / "Applications" / "Chrome.app" / "Contents"
+    c.mkdir(parents=True)
+    os.mkfifo(c / "Info.plist")
+    assert apps(tmp_path) == ([], {"state": "ok", "count": 0})
+
+
+def test_a_bundle_identifier_that_isnt_a_string_is_ignored(tmp_path):
+    c = tmp_path / "Applications" / "Odd.app" / "Contents"
+    c.mkdir(parents=True)
+    (c / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": ["com.google.Chrome"], "CFBundleShortVersionString": "1.0"}))
+    assert apps(tmp_path) == ([], {"state": "ok", "count": 0})
+
+
+def test_five_thousand_apps_stop_at_the_cap_and_say_so(tmp_path):
+    a = tmp_path / "Applications"
+    a.mkdir()
+    for i in range(5000):
+        (a / f"App{i:04}.app").mkdir()
+    app(a, "zzz Chrome.app", "com.google.Chrome", "1.0")  # sorted past the cap: never reached
+    rows, src = apps(tmp_path, cap=2000)
+    assert rows == [] and src["state"] == "failed" and "more than 2000 apps" in src["error"]
+
+
+def test_no_applications_folder_is_a_failed_read(tmp_path):
+    assert apps(tmp_path) == ([], {"state": "failed", "count": 0, "error": "no /Applications folder"})

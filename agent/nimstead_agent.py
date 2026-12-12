@@ -6909,11 +6909,10 @@ def _unsafe_tar(t):
     but a folder's) and be a file, a folder or a link. A hard link, device or FIFO is refused outright. Links each staying
     inside can still place a file above the folder when chained (a -> ., a/b -> .., or z -> d/L/../.. with d/L -> .), and
     a file named as a link is written through it: hence the last rules, with every link known before any member is judged."""
-    members = t.getmembers()
-    clean = ["/".join(p for p in m.name.replace("\\", "/").split("/") if p not in ("", ".")) for m in members]
-    links = {c for m, c in zip(members, clean) if m.issym()}
+    named = [(m, "/".join(p for p in m.name.replace("\\", "/").split("/") if p not in ("", "."))) for m in t.getmembers()]
+    links = {c for m, c in named if m.issym()}
     seen = {}
-    for m, c in zip(members, clean):
+    for m, c in named:
         parts = m.name.replace("\\", "/").split("/")
         if m.name.startswith(("/", "\\")) or ".." in parts:
             return f"unsafe member {m.name!r}"

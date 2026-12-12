@@ -6,6 +6,9 @@
 # On a Mac: the agent runs on its own Python, downloaded from your server into /Library/Application Support/Nimstead
 # (the Command Line Tools' /usr/bin/python3 if the server has none yet), from a LaunchDaemon every 6 hours and at startup.
 set -eu
+if [ -x /usr/bin/sw_vers ]; then  # a Mac: its sudo keeps the caller's PATH, where /usr/local/bin can be a Homebrew user's
+  PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH
+fi
 SERVER="__SERVER__"
 CHANNEL="__CHANNEL__"  # this server's release channel: the agent takes no less proven signed releases
 TOKEN="${NIMSTEAD_TOKEN:-}"

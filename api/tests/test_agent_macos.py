@@ -23,6 +23,12 @@ FIX = Path(__file__).parent / "fixtures" / "macos"
 RUNNERS = {"arm64": ("26.7.3", "25G342"), "x86_64": ("15.8.3", "24H241")}
 
 
+@pytest.fixture(autouse=True)
+def _path_restored(monkeypatch):
+    """The agent's main sets a Mac's own PATH, and these tests pretend to be a Mac: put the real one back after each."""
+    monkeypatch.setenv("PATH", os.environ.get("PATH", ""))
+
+
 def sw_vers(arch):
     return (FIX / f"runner-{arch}" / "sw_vers.txt").read_text(encoding="utf-8")
 
@@ -671,3 +677,16 @@ def test_a_share_mounted_on_contents_after_the_check_is_still_not_read(tmp_path,
         return os.stat_result((st.st_mode, st.st_ino, st.st_dev + 1, *tuple(st)[3:])) if st.st_ino == ino else st
     monkeypatch.setattr(agent.os, "fstat", fstat)
     assert [r["name"] for r in apps(tmp_path)[0]] == ["org.videolan.vlc"]
+
+
+def test_on_a_mac_the_installer_and_the_agent_run_only_the_systems_own_tools(monkeypatch):
+    # second review: a Mac's sudo keeps the caller's PATH, and /etc/paths puts /usr/local/bin (a Homebrew user's, on Intel)
+    # first: launchctl, sw_vers, tar or curl could be theirs, run as root
+    text = (Path(__file__).parents[1] / "src" / "nimstead" / "static" / "install.sh").read_text(encoding="utf-8")
+    safe = text.index("PATH=/usr/bin:/bin:/usr/sbin:/sbin")
+    assert safe < text.index("[ \"$(id -u)\" = 0 ]") and safe < text.index("curl -fsSL --proto \"$PROTO\"")
+    monkeypatch.setattr(agent, "MACOS", True)
+    monkeypatch.setenv("PATH", "/usr/local/bin:/usr/bin:/bin")
+    with pytest.raises(SystemExit):
+        agent._main([])  # no command: argparse stops it, after the PATH is set
+    assert os.environ["PATH"] == "/usr/bin:/bin:/usr/sbin:/sbin"

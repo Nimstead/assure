@@ -8254,6 +8254,8 @@ def app_roots(a):
 
 def _main(argv):
     global _log_on
+    if MACOS:  # sudo on a Mac keeps the caller's PATH (/usr/local/bin first, a Homebrew user's): only the system's tools as root
+        os.environ["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
     ap = argparse.ArgumentParser(prog="nimstead-agent")
     ap.add_argument("--insecure-http", action="store_true", help="allow plain http (local dev only)")
     ap.add_argument("--no-self-update", action="store_true", help="skip the signed self-update check for this run")

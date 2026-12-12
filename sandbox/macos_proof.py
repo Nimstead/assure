@@ -147,7 +147,9 @@ def scenario_bundled(api, rel_dir, agent, key) -> dict:
     assert rc == 0, out[-2000:]
     plist = sh("sudo", "plutil", "-convert", "json", "-o", "-", f"/Library/LaunchDaemons/{LABEL}.plist")[1]
     args = json.loads(plist)["ProgramArguments"]
-    assert args[0].startswith("/Library/Application Support/Nimstead/runtime/") and args[0].endswith("/python/bin/python3"), args
+    # resolved (T13): launchd runs the file schedule() checked, python3.15, not the python3 link to it
+    assert args[0].startswith("/Library/Application Support/Nimstead/runtime/") and re.search(r"/python/bin/python3(\.\d+)?$", args[0]), args
+    assert args[2] == AGENT, args
     a = asset(api)
     first = a["last_seen"]
     note("enrolled and reported", os_name=a["os_name"], last_seen=first, program=args[0])

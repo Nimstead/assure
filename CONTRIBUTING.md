@@ -34,6 +34,29 @@ Keep one reader task per page: tutorials teach through doing, how-to guides comp
 
 Document public Python interfaces and exported web functions in the existing docstring/JSDoc style. Keep parameter types in signatures, describe side effects and failures, and test executable examples. Run `python scripts/check_docs.py --report` after changes; review contracts as well as coverage counts.
 
+## Keeping dependencies current
+
+Dependabot proposes updates every Monday (`.github/dependabot.yml`), after a 7-day cooldown. Security fixes are never held back.
+
+- **Grouped minor and patch PRs merge themselves.** There's one per ecosystem: `docker`, `compose`, `actions`, `api`, `web` and `signing`. Each merges once the required checks pass (`dependabot-automerge.yml`). If one is still open, a check failed: open it and fix or close it.
+- **Majors come one per PR, and security fixes in their own group.** These wait for you. Read the release notes and look for breaking changes that touch code we call. A test-only or build-only major (jsdom, a GitHub action) is usually safe once CI passes. A runtime major (Python, Node) needs the full suite, plus `sandbox/compose.py` for the image.
+- **Runtime bumps take two files.** When Dependabot bumps the Python or Node image, also change `api/.python-version` or `web/.nvmrc`. The workflows read those files, and `scripts/check_pins.py` fails CI until both sides match.
+- **PostgreSQL majors are ignored.** A new major can't start on the old data volume. Upgrading needs its own plan: `pg_upgrade` or dump and restore in `deploy/update.sh`, proven in a sandbox, with a rollback.
+
+The weekly pass:
+1. Run `gh pr list --author app/dependabot`.
+2. Merge or close anything left open.
+3. Takes under 10 minutes.
+
+Dependabot can't track three things, so check them at each agent release:
+
+- `agent/windows-runtime.json`: python.org's newest 3.x patch. Take the SHA-256s from the downloads, and check them against python.org's published hashes.
+- `agent/macos-runtime.json`: python-build-standalone's newest build, with hashes from the release's asset digests.
+- `[build-system] requires` in `api/pyproject.toml` (`uv_build>=…,<next minor`). Move its upper bound when the uv image moves to a new minor.
+
+`scripts/sign-requirements.txt` is tracked by Dependabot. To regenerate it by hand:
+`echo "cryptography==X.Y.Z" | uv pip compile - --universal --generate-hashes --no-header -o scripts/sign-requirements.txt`. This reproduces the file exactly. Don't edit it by hand.
+
 ## Releasing
 
 Use [Release Assure](docs/how-to/release-assure.md) to sign and publish a release. For compromised keys or a bad release, use [release recovery](docs/how-to/recover-release.md).

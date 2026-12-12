@@ -1,6 +1,7 @@
 # Nimstead Assure: the API server with the web UI and agent it serves.
 # Base images are pinned by digest (tag kept for reading), so a signed release commit pins what gets built.
-# Refresh: look up each tag's current digest and update it in a release PR.
+# Dependabot proposes new digests and versions (.github/dependabot.yml); scripts/check_pins.py keeps Python and Node
+# in step with api/.python-version and web/.nvmrc.
 FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./

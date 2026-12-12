@@ -32,6 +32,9 @@ requires = ["uv_build>=0.13.1,<0.14.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
+audit = [
+    "pip-audit==2.10.1",
+]
 dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.7",

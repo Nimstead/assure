@@ -84,4 +84,5 @@ def identify(bundle: str, version: str) -> tuple[str, str | None] | None:
 
 
 def evidence(key: str) -> str:
+    """How a key's rule was proven: "real name" when it was seen on a real Mac with its version, else "pattern"."""
     return "real name" if key in SEEN else "pattern"

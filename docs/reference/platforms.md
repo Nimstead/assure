@@ -9,8 +9,9 @@ Platform support depends on the collector, advisory data, and remediation method
 | Alpine | Python 3.9+, curl; use the installation and scheduling supported by the host | See host setup |
 | SUSE | Python 3.9+, curl, root for installation | systemd timer |
 | Windows 10 / Server 2016 and newer | Administrator installation; bundled Python runtime | SYSTEM scheduled task |
+| macOS, Apple silicon and Intel | Administrator (`sudo`) installation; bundled Python runtime, or the Command Line Tools' `python3` when only root can change it | Root LaunchDaemon |
 
-The normal report interval is six hours. Hosts that permit remediation poll for jobs every 15 minutes. Windows also reports at startup.
+The normal report interval is six hours. Hosts that permit remediation poll for jobs every 15 minutes. Windows and macOS also report at startup.
 
 ## Windows collection
 
@@ -19,6 +20,20 @@ The installer supplies the pinned official embeddable Python runtime. It checks 
 Windows 8.1 / Server 2012 R2 and older are refused. Third-party application detection uses a curated product catalogue. Unrecognised applications remain inventory and do not gain guessed CVE matches.
 
 The [Windows application reference](windows-apps.md) defines identity, version-range and historical evidence labels. [Feed synchronisation](feed-sync.md) defines source precedence and update boundaries.
+
+## macOS collection
+
+The installer unpacks the standalone CPython pinned in [macos-runtime.json](../../agent/macos-runtime.json) for the Mac's architecture under `/Library/Application Support/Nimstead/runtime`, after checking the SHA-256 that the signed release manifest carries (key `mac_runtimes`). The tarball is checked member by member: no absolute paths, no `..`, no devices and no links out of the tree. Without a signed Mac runtime it uses the Command Line Tools' `python3`, but only if root alone can change it, and refuses otherwise. Agents before 0.14.0 can't install on a Mac.
+
+| Source | Reads | Rows |
+| --- | --- | --- |
+| `sw_vers` | `sw_vers`: version, build, Background Security Improvement letter | One `Apple` row, `macOS <major>`; facts `os_build`, `os_version_extra`, `arch` |
+| `safari` | Safari's `Info.plist` (the system volume's copy on current macOS) | One `Apple` row, `Safari` |
+| `mac_apps` | `Info.plist` of each bundle in `/Applications` and `/Users/*/Applications` whose identifier is on the curated list | One `MacApp` row per bundle: the identifier and `CFBundleShortVersionString` |
+
+`mac_apps` skips a bundle that is a link out of its folder (unless it resolves under `/System`) or whose `Contents` is a link, reads at most 2,000 bundles, sends an unreadable version as `""` (inventory, never compared), and marks Firefox on the ESR channel `<version>esr`. Each is counted in the source's problem text. The curated list is in [macapps.py](../../api/src/nimstead/macapps.py), with its evidence label: `real name` when its rule was seen on a real Mac, else `pattern` (bundle identifier only).
+
+Advisories: Apple's CSAF documents, indexed by SOFA ([feed synchronisation](feed-sync.md#apple)); end of support from endoflife.date (`EOL:macos-<major>`, [lifecycle](lifecycle.md)); curated apps from NVD as `MacApp` rows. Mac settings aren't checked. Remediation refuses every Mac: findings carry `refusal` instead of a plan ([findings](findings.md)).
 
 ## Windows matching inputs
 
@@ -49,6 +64,7 @@ Matching produces one finding per driver name and hash, even when copies occur i
 ## Limits by operation
 
 - Remote Windows scans collect findings but cannot apply fixes.
+- Macs are never remediated: Software Update or an MDM applies their fixes.
 - Java archive and application scans require local opt-in.
 - Some Windows updates cannot be removed. The plan must state its rollback limits.
 - Linux package rollback does not necessarily reverse package-script effects outside restored files.

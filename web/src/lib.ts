@@ -350,12 +350,12 @@ export function whyMatched(f: Pick<Finding, "installed_version" | "fixed_version
   return `Installed ${f.installed_version} < fixed ${f.fixed_version} per ${src}`;
 }
 
-/** Return Linux, direct-Python, and PowerShell enrolment commands for origin and token.
- * Inputs must be the trusted server origin and generated token; this helper does not escape arbitrary shell input. */
-export const MAC_ECOSYSTEMS = ["Apple", "MacApp"];
-/** A fix only a Mac's own updates make: counted in Macs, never in machines. */
+const MAC_ECOSYSTEMS = ["Apple", "MacApp"];
+/** Whether a fix is one only a Mac's own updates make (Software Update or an MDM): Nimstead never plans it. */
 export const isMac = (ecosystem: string) => MAC_ECOSYSTEMS.includes(ecosystem);
 
+/** Return Linux, direct-Python, and PowerShell enrolment commands for origin and token.
+ * Inputs must be the trusted server origin and generated token; this helper does not escape arbitrary shell input. */
 export function installCommands(origin: string, token: string) {
   return {
     // the token goes in the environment (export is a shell builtin), never argv: ps and sudo logs show every argument

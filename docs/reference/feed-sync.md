@@ -37,11 +37,12 @@ Counts describe processed rows, not proven feed freshness or successful host col
 | `sync_kev(session, client=None)` | CISA vulnerabilities replace `Kev` | Row count | Once after replacement |
 | `sync_epss(session, client=None)` | Compressed CSV replaces `Epss` | Row count | Once after replacement |
 | `sync_nvd(session, feeds, client=None)` | Named gzip feeds update `Cvss`, then WinApp advisories | Scored row count | Scores per feed, then application batches |
-| `sync_winapps(session, cves)` | NVD CVE dictionaries replace supplied CVEs' WinApp rows | Inserted row count | Each batch of at most 5000 CVEs |
+| `sync_winapps(session, cves)` | NVD CVE dictionaries replace supplied CVEs' WinApp and MacApp rows | Inserted WinApp row count | Each batch of at most 5000 CVEs |
 | `cvelist_records(session, records)` | CVE List dictionaries replace eligible fallback rows | Inserted row count | Once |
 | `sync_cvelist(session, client=None)` | Available delta ZIPs and progress marker | `deltas`, `rows` | Records, then marker, per archive |
 | `sync_msrc(session, months=12, client=None, month=None, apps_months=0)` | Windows/Microsoft/Office CVE data | Five counters below | Per document, with possible separate state commit |
-| `sync_eol(session, client=None)` | Curated application and distribution lifecycle cycles | Product to count or `error` object | Once for successful merges |
+| `sync_eol(session, client=None)` | Curated application, distribution and macOS lifecycle cycles | Product to count or `error` object | Once for successful merges |
+| `sync_apple(session, client=None)` | SOFA's macOS and Safari v2 feeds, then each release's Apple CSAF document | `csaf_fetched`, `csaf_failed`, release and row counts | Once at the end |
 | `sync_office(session, client=None)` | OfficeReleases paired with stored Office CVEs | `rows` or `error` | Once on success |
 | `sync_metasploit(session, client=None)` | Unique CVE references in `Exploit/metasploit` | CVE count | Once |
 | `sync_exploitdb(session, client=None)` | Unique CVE references in `Exploit/exploitdb` | CVE count | Once |
@@ -75,6 +76,18 @@ The delta reader inspects one GitHub releases page with ten entries. First use p
 
 Archive URLs must start with the configured CVEProject release prefix. The compressed limit is 200 MiB. Uncompressed ZIP content has no aggregate size limit. Records commit before the progress marker, so a later failure can cause repeat processing.
 
+### Apple
+
+`sync_apple` reads SOFA's two v2 feeds whole first. A feed that isn't schema 2.x, or a release line or release it can't read, raises `ValueError` and writes nothing, so the last good rows stay. SOFA indexes the releases; Apple's CSAF document for a release (a URL under Apple's security asset prefix) is its source of record. Each document is fetched only when SOFA's revision for it is newer than the one read before (state row `APPLE-CSAF-STATE`), at most one a second, with an identifying User-Agent and backoff on 429 up to 60 seconds. A document that can't be fetched leaves SOFA's list standing for that release this run, and it's tried again next run.
+
+Rows are `Apple` advisories keyed `APPLE-<advisory>-<CVE>` for package `macOS <major>` or `Safari <major>`, one per CVE per line, from the release that first fixed it. Where the CSAF names the release, its fixed list wins: a CVE SOFA lists that the CSAF doesn't is dropped (counted). `database_specific.source` is `csaf` or `sofa`; the engine grades a SOFA-only verdict at most reasonable. A Background Security Improvement fixes only its own base release: the range reopens at the next release, until the release that carries the fix for everyone. Rows no release names any more are kept and marked withdrawn.
+
+`update_all` runs it once any asset has reported an `Apple` row.
+
+### Mac application rows
+
+NVD records are translated twice: for Windows (`WinApp`) and, through `winapps.advisories(cve, platform="mac")`, for Macs (`MacApp`), kept only for keys in [macapps.py](../../api/src/nimstead/macapps.py). A record whose CPE configuration pins it to Windows never becomes a `MacApp` row, and one pinned to macOS never a `WinApp` row; an unpinned record becomes both. CVE List v5 isn't a fallback for Mac apps.
+
 ### MSRC
 
 History cutoffs use 30 days per requested month. `apps_months` extends older history for allowlisted Microsoft applications. An explicit `month`, such as `2023-Nov`, selects one matching indexed document regardless of age.
@@ -99,7 +112,7 @@ Metasploit requires a dictionary with at least 1000 entries, but no minimum extr
 
 ## Scheduled update result
 
-`update_all(session, client=None)` always attempts KEV, EPSS, modified NVD, Metasploit and Exploit-DB. Installed package ecosystems select OSV feeds. Windows/Microsoft use adds MSRC, Office and LOLDrivers. WinApp use adds lifecycle and CVE List data.
+`update_all(session, client=None)` always attempts KEV, EPSS, modified NVD, Metasploit and Exploit-DB. Installed package ecosystems select OSV feeds. Windows/Microsoft use adds MSRC, Office and LOLDrivers. WinApp use adds lifecycle and CVE List data. Apple use adds the Apple sync and lifecycle data.
 
 The result always starts with `kev`, `epss`, `nvd`, and `osv`. Successful optional sources add their named key. Handled Metasploit/Exploit-DB failures omit that key. Other handled source failures can return `error` objects. OSV results are keyed by top-level ecosystem.
 

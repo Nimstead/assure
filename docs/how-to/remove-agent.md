@@ -16,6 +16,16 @@ On Windows, use elevated PowerShell:
 & (Resolve-Path "$env:ProgramFiles\Nimstead\runtime\*\python.exe")[0] -I "$env:ProgramFiles\Nimstead\nimstead_agent.py" uninstall --yes
 ```
 
+### macOS
+
+In Terminal, run:
+
+```bash
+sudo "/Library/Application Support/Nimstead/runtime/"*/python/bin/python3 -I /usr/local/lib/nimstead/nimstead_agent.py uninstall --yes
+```
+
+If the agent runs on the Command Line Tools' Python, use `sudo /usr/bin/python3` instead. It unloads the LaunchDaemon `systems.nimstead.agent` and removes its plist, `/etc/nimstead`, `/var/lib/nimstead`, `/usr/local/lib/nimstead` and `/Library/Application Support/Nimstead`, runtime included. To check: `sudo launchctl print system/systems.nimstead.agent` should say the service isn't found, and none of those paths should exist.
+
 Windows refuses while its pending job-state file exists. Inspect the job and complete its approved restart/recovery process first. Do not delete that file solely to bypass refusal.
 
 The command attempts schedule, key, state, log and agent removal. It does not remove the server asset. The running Windows runtime uses a deferred cleanup attempt.

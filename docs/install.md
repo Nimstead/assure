@@ -14,6 +14,7 @@ Choose the task you need. Each linked guide gives its prerequisites, procedure, 
 
 - [Enrol Linux](how-to/enrol-linux.md).
 - [Enrol Windows](how-to/enrol-windows.md).
+- [Enrol a Mac](how-to/enrol-mac.md).
 - [Deploy through Group Policy](how-to/deploy-group-policy.md).
 
 Use [supported platforms](reference/platforms.md) for requirements and collection limits. Use [agent commands](reference/agent-cli.md) for flags, state, and scheduling.
@@ -28,7 +29,7 @@ Read [signed updates](explanation/signed-updates.md) for the trust model and [ag
 
 ### Troubleshooting
 
-[Diagnose a missing or incomplete scan](how-to/troubleshoot-scans.md). The guide includes Linux and Windows diagnostic commands.
+[Diagnose a missing or incomplete scan](how-to/troubleshoot-scans.md). The guide includes Linux, macOS and Windows diagnostic commands.
 
 ### Remove the agent
 

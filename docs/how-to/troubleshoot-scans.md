@@ -10,6 +10,14 @@ On Linux, run:
 sudo python3 /usr/local/lib/nimstead/nimstead_agent.py doctor
 ```
 
+On macOS, run in Terminal:
+
+```bash
+sudo "/Library/Application Support/Nimstead/runtime/"*/python/bin/python3 -I /usr/local/lib/nimstead/nimstead_agent.py doctor
+```
+
+It also says whether the LaunchDaemon `systems.nimstead.agent` is loaded. `sudo launchctl print system/systems.nimstead.agent` shows its last exit code.
+
 On Windows, run in elevated PowerShell:
 
 ```powershell
@@ -23,7 +31,7 @@ On Windows, run in elevated PowerShell:
 1. Check the asset's last report time. Assure marks a machine as not reporting after 14 hours.
 2. Run the agent's `doctor` command on the machine. Use the platform-specific command above.
 3. Resolve failures relevant to delivery. Check the server address, proxy, clock, schedule and permissions as indicated.
-4. Inspect the local agent log: `/var/lib/nimstead/agent.log` on Linux or `C:\ProgramData\Nimstead\agent.log` on Windows. Root or administrator access is required.
+4. Inspect the local agent log: `/var/lib/nimstead/agent.log` on Linux and macOS, or `C:\ProgramData\Nimstead\agent.log` on Windows. Root or administrator access is required.
 5. Run the enrolled agent's `report` command with its normal service privileges. Confirm that the asset's last report time advances.
 
 Do not enrol the machine repeatedly to diagnose a network failure. Keep its existing state and key while checking connectivity. Direct enrolment and the current installers create a new asset.

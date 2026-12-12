@@ -4,6 +4,29 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+Agent 0.14.0. No database migration.
+
+### Highlights
+- **Macs.** The same install command enrols a Mac (Apple silicon or Intel). It brings its own hash-checked Python and runs as a root LaunchDaemon, so it reports with nobody signed in. See [Enrol a Mac](docs/how-to/enrol-mac.md).
+- **macOS and Safari against Apple's own advisories.** Apple's CSAF documents are the source of record and SOFA the index. A Background Security Improvement counts as installed, and a CVE fixed by both updates is counted once. A macOS version Apple no longer patches is a finding naming the oldest one it does.
+- **35 common Mac apps** (Chrome, Firefox and ESR, Zoom, VLC, Acrobat, the JetBrains IDEs and more) are found by bundle identifier and matched against NVD. Each finding says whether its rule has been seen on a real Mac.
+- **Nimstead doesn't update Macs.** A Mac finding says to use Software Update or your MDM, and the next report closes what the update fixed.
+
+### Added
+- macOS agent: `collect_macos` reads `sw_vers`, Safari's `Info.plist` and curated apps' `Info.plist` (sources `sw_vers`, `safari`, `mac_apps`). `install.sh` installs the pinned runtime (`agent/macos-runtime.json`, signed under the manifest's `mac_runtimes` key) or, failing that, the Command Line Tools' Python only if root alone can change it. `doctor` and `uninstall` know the LaunchDaemon.
+- Apple feed: `feeds.sync_apple` reads SOFA's v2 macOS and Safari feeds and each release's Apple CSAF document (only new or revised ones, one a second, backoff on 429). Rows are `Apple` advisories per line (`macOS <major>`, `Safari <major>`).
+- End of support for macOS from endoflife.date (`EOL:macos-<major>`). `sync_eol` now also runs once a Mac has reported.
+- `MacApp` advisory rows: NVD records translated for Macs, beside the `WinApp` ones. A record pinned to Windows never judges a Mac.
+- Findings and fix actions carry `refusal`: the server's own words for why a fix is never planned (every Mac's).
+- `sandbox/macos_oracle.py` (101 recorded releases against the feed's own answer, 22 against Apple's pages), `sandbox/macos_proof.py` and `.github/workflows/macos-proof.yml` (install, LaunchDaemon, live feed and old apps on GitHub's hosted Macs), `perf.py --macs`.
+
+### Changed
+- The onboarding command is labelled "Linux or macOS": `install.sh` serves both.
+- Fix first's line of fixes that can't be planned keeps each name an inline link, so phones treat it as text in a sentence.
+
+### Documentation
+- New: [Enrol a Mac](docs/how-to/enrol-mac.md) and [the macOS slice](docs/engine/design-macos.md). Mac sections in supported platforms, feed synchronisation, lifecycle, inventory format, version comparison, removal and troubleshooting.
+
 ## [0.17.1] - 2026-12-06 (preview)
 
 Agent 0.13.1. No database migration.

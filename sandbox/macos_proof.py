@@ -179,18 +179,20 @@ def scenario_bundled(api, rel_dir, agent, key) -> dict:
 def scenario_clt(api, rel_dir, agent, key) -> dict:
     publish(rel_dir, agent, key, with_runtime=False)
     clt = sh("xcode-select", "-p")
-    real = os.path.realpath(sh("/usr/bin/python3", "-c", "import sys; print(sys.executable)")[1].strip())
+    # T13: the installer takes only the Command Line Tools' own python3, checked before it runs (never the /usr/bin shim,
+    # which runs xcode-select's choice: the runner's user-owned Xcode.app)
+    real = os.path.realpath("/Library/Developer/CommandLineTools/usr/bin/python3")
     token = api.post("/api/enroll-tokens", json={"sandbox": True}).json()["token"]
     rc, out = install(api, token)
     note("install.sh (no signed runtime)", rc=rc, tail=out[-800:], python=real)
     agent_mod = importlib.util.module_from_spec(spec := importlib.util.spec_from_file_location("a", ROOT / "agent" / "nimstead_agent.py"))
     spec.loader.exec_module(agent_mod)
-    why = agent_mod._root_only(real)
+    why = agent_mod._root_only(real) if os.path.exists(real) else f"{real}: not installed"
     result = {"xcode_select": clt[1].strip(), "python": real, "root_only": why, "install_rc": rc, "tail": out[-600:]}
-    if why:  # the CLT Python here is one a user can change: schedule() must have refused it, loudly
-        assert rc != 0 and "won't run" in out, out[-1500:]
+    if why:  # no Command Line Tools Python only root can change: the installer stops before running any Python as root
+        assert rc != 0 and "only root can change" in out and "enrolled" not in out.lower(), out[-1500:]
         result["ok"] = True
-        result["outcome"] = "refused, as it must be"
+        result["outcome"] = "refused before running it, as it must be"
     else:
         assert rc == 0, out[-1500:]
         result["ok"] = sh("sudo", "launchctl", "print", f"system/{LABEL}")[0] == 0

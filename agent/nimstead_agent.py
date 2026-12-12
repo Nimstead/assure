@@ -6829,17 +6829,22 @@ MAC_RUNTIME_ROOT = MAC_APP_SUPPORT + "/runtime"
 
 def _unsafe_tar(t):
     """Why tar archive t isn't safe to extract, or None: every member must stay inside the folder (no absolute path, no
-    .., no link pointing out of it) and be a file, a folder or a link. A hard link, device or FIFO is refused outright."""
+    .., no link pointing out of it, nothing below a link) and be a file, a folder or a link. A hard link, device or FIFO is
+    refused outright. Links chained inside (a -> ., a/b -> ..) could still place a/b/x above the folder: hence the last rule."""
+    links = set()
     for m in t.getmembers():
         parts = m.name.replace("\\", "/").split("/")
         if m.name.startswith(("/", "\\")) or ".." in parts:
             return f"unsafe member {m.name!r}"
+        if any("/".join(parts[:i]) in links for i in range(1, len(parts))):
+            return f"unsafe member {m.name!r}: extracted through a link"
         if not (m.isfile() or m.isdir() or m.issym()):
             return f"unsafe member {m.name!r}: not a file, folder or link"
         if m.issym():
             to = posixpath.normpath(posixpath.join(posixpath.dirname(m.name), m.linkname))
             if m.linkname.startswith("/") or to == ".." or to.startswith("../"):
                 return f"unsafe member {m.name!r}: links out to {m.linkname!r}"
+            links.add("/".join(p for p in parts if p not in ("", ".")))
     return None
 
 
@@ -6883,7 +6888,7 @@ def runtime_update_mac(cfg, rel, insecure_http, run=None, root=None, executable=
                 if not os.path.islink(n):
                     if hasattr(os, "geteuid") and os.geteuid() == 0:
                         os.chown(n, 0, 0)
-                    os.chmod(n, stat.S_IMODE(os.lstat(n).st_mode) & ~0o022)
+                    os.chmod(n, stat.S_IMODE(os.lstat(n).st_mode) & ~(0o022 | stat.S_ISUID | stat.S_ISGID))  # nothing setuid
         shutil.rmtree(target, ignore_errors=True)
         os.replace(tmp, target)
         problem = (smoke or _smoke_test)(os.path.abspath(__file__), new_exe)

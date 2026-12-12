@@ -24,6 +24,17 @@ done
 [ -n "$TOKEN" ] || { echo "error: set NIMSTEAD_TOKEN to your enrolment token (and run sudo with --preserve-env=NIMSTEAD_TOKEN)" >&2; exit 2; }
 [ "$(id -u)" = 0 ] || { echo "error: run as root (sudo)" >&2; exit 1; }
 INSECURE="" PROTO="=https"
+rootonly() {  # $1 and every folder above it owned by root and writable by no one else (the admin group aside, as /Applications)
+  p=$1
+  while :; do
+    set -- $(stat -f '%u %g %Lp' "$p" 2>/dev/null)
+    [ $# -eq 3 ] && [ "$1" = 0 ] || return 1
+    case $3 in *[2367]) return 1 ;; esac
+    case $3 in *[2367]?) [ "$2" = 0 ] || [ "$2" = 80 ] || return 1 ;; esac
+    [ "$p" = / ] && return 0
+    p=$(dirname "$p")
+  done
+}
 case "$SERVER" in http://*) INSECURE="--insecure-http" PROTO="=http,https"; echo "warning: plain HTTP server (dev only)" >&2 ;; esac
 
 if [ "$(uname -s)" = Darwin ]; then
@@ -46,12 +57,14 @@ if [ "$(uname -s)" = Darwin ]; then
       rm -rf "$RT"; mv "$RT.new" "$RT"
     fi
     PY="$RT/python/bin/python3"
-  elif xcode-select -p >/dev/null 2>&1 && /usr/bin/python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
-    # checked with xcode-select first: on a Mac without the Command Line Tools, /usr/bin/python3 opens an install dialog
-    PY=/usr/bin/python3
+  elif CLT="$(readlink -f /Library/Developer/CommandLineTools/usr/bin/python3 2>/dev/null)" && [ -x "$CLT" ] && rootonly "$CLT" \
+       && "$CLT" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
+    # the Command Line Tools' own Python, checked before it runs as root: the /usr/bin shim runs whichever Python xcode-select
+    # picks, which can be a user's Xcode.app (and on a Mac without the tools opens an install dialog)
+    PY="$CLT"
     echo "note: the server has no signed Mac runtime yet; using the Command Line Tools' Python until a signed update brings one" >&2
   else
-    echo "error: the server has no signed Mac runtime yet, and this Mac has no Command Line Tools Python (xcode-select --install)" >&2; exit 1
+    echo "error: the server has no signed Mac runtime yet, and this Mac has no Command Line Tools Python that only root can change (xcode-select --install)" >&2; exit 1
   fi
 else
   SHA256="sha256sum"

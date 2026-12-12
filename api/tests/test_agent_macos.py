@@ -8,6 +8,8 @@ import importlib.util
 import json
 import os
 import plistlib
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -353,9 +355,33 @@ def test_install_script_on_a_mac_uses_a_root_only_python():
     text = (Path(__file__).parents[1] / "src" / "nimstead" / "static" / "install.sh").read_text(encoding="utf-8")
     mac = text[text.index('if [ "$(uname -s)" = Darwin ]'):text.index("\nelse\n", text.index('if [ "$(uname -s)" = Darwin ]'))]
     assert "/agent/runtime/darwin-$ARCH.tar.gz" in mac and "shasum -a 256" in mac
-    assert "xcode-select -p" in mac and "PY=/usr/bin/python3" in mac  # never `command -v python3` (Homebrew's) on a Mac
+    assert "PY=/usr/bin/python3" not in mac and " /usr/bin/python3 " not in mac  # never `command -v python3` (Homebrew's), nor the shim (xcode-select's Python)
     assert "command -v python3" not in mac
     assert 'agent() { "$PY" ' in text  # the runtime path has a space: quoted, never split
+
+
+def test_install_script_checks_the_command_line_tools_python_before_running_it():
+    # audit: the fallback ran /usr/bin/python3 as root (enroll, report) before schedule() refused it; the shim runs whatever
+    # Python xcode-select points at, which can be a user's own Xcode.app
+    text = (Path(__file__).parents[1] / "src" / "nimstead" / "static" / "install.sh").read_text(encoding="utf-8")
+    mac = text[text.index('if [ "$(uname -s)" = Darwin ]'):text.index("\nelse\n", text.index('if [ "$(uname -s)" = Darwin ]'))]
+    clt = "/Library/Developer/CommandLineTools/usr/bin/python3"
+    assert clt in mac and "rootonly" in text
+    fallback = mac[mac.index("elif"):]
+    assert fallback.index("rootonly") < fallback.index('"$CLT" -c')  # checked before it runs
+
+
+@pytest.mark.skipif(not shutil.which("sh") or sys.platform == "win32", reason="needs a POSIX sh with stat")
+def test_install_scripts_rootonly_walks_every_folder(tmp_path):
+    text = (Path(__file__).parents[1] / "src" / "nimstead" / "static" / "install.sh").read_text(encoding="utf-8")
+    fn = text[text.index("rootonly() {"):text.index("\n}\n", text.index("rootonly() {")) + 3]
+    gnu = "stat() { shift 2; command stat -c '%u %g %a' \"$@\"; }\n"  # Linux CI: GNU stat spells BSD's -f '%u %g %Lp' this way
+
+    def run(p):
+        return subprocess.run(["sh", "-c", gnu + fn + 'rootonly "$1"', "sh", str(p)]).returncode
+    assert run("/usr/bin") == 0
+    (tmp_path / "py").write_text("")
+    assert run(tmp_path / "py") != 0  # a folder a user owns, somewhere up the path
 
 
 def test_install_script_on_a_mac_puts_the_agent_where_only_root_can_change_it():

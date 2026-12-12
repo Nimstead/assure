@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import stat
 import tarfile
 from pathlib import Path
 
@@ -143,6 +144,8 @@ def test_mac_without_a_signed_runtime_for_its_architecture_does_nothing(mac):
     ([*GOOD, ("python/bin/abs", "symlink", "/etc/sudoers")], "unsafe"),
     ([*GOOD, ("python/bin/hard", "hardlink", "/etc/sudoers")], "unsafe"),
     ([*GOOD, ("python/bin/pipe", "fifo", None)], "unsafe"),
+    # audit: links that each stay inside, chained: a -> ., a/b -> .., then a/b/x lands above the folder (without the data filter)
+    ([*GOOD, ("a", "symlink", "."), ("a/b", "symlink", ".."), ("a/b/x", "file", b"x")], "through a link"),
     (GOOD[:3], "no python/bin/python3"),
 ])
 def test_mac_refuses_an_unsafe_archive_with_nothing_changed(mac, members, why):
@@ -164,6 +167,34 @@ def test_mac_any_failure_keeps_the_runtime_and_daemon_as_they_were(mac, breakage
     problem = go()
     assert problem and why in problem
     assert not state["scheduled"] and [p.name for p in root.iterdir()] == [old.name]
+
+
+def test_mac_runtime_files_lose_setuid_and_group_write(mac, monkeypatch):
+    # audit: extracted without the data filter (the Command Line Tools' 3.9), setuid bits survived
+    go, state, root, old, rel = mac
+    b = io.BytesIO()
+    with tarfile.open(fileobj=b, mode="w:gz") as tf:
+        for name, kind, data in GOOD:
+            info = tarfile.TarInfo(name)
+            if kind == "dir":
+                info.type, info.mode = tarfile.DIRTYPE, 0o755
+                tf.addfile(info)
+            elif kind == "symlink":
+                info.type, info.linkname = tarfile.SYMTYPE, data
+                tf.addfile(info)
+            else:
+                info.size, info.mode = len(data), 0o6775 if name.endswith("python3.15") else 0o644
+                tf.addfile(info, io.BytesIO(data))
+    state["body"] = body = b.getvalue()
+    rel["mac_runtimes"]["arm64"]["sha256"] = hashlib.sha256(body).hexdigest()
+    real = tarfile.TarFile.extractall
+    monkeypatch.setattr(tarfile.TarFile, "extractall", lambda self, path, **kw: real(self, path))  # no data filter
+    calls = []
+    real_chmod = agent.os.chmod
+    monkeypatch.setattr(agent.os, "chmod", lambda p, mode, **kw: calls.append((str(p), mode)) or real_chmod(p, mode, **kw))
+    assert go() is None
+    mode = [m for p, m in calls if p.endswith("python3.15")][-1]  # tarfile's own chmod first, then the agent's
+    assert not mode & (stat.S_ISUID | stat.S_ISGID | 0o022)
 
 
 def test_mac_never_moves_to_an_older_python_than_it_runs(mac, monkeypatch):

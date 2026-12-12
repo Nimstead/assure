@@ -24,7 +24,7 @@ The installer:
 - enrols and sends the first report;
 - loads the LaunchDaemon `systems.nimstead.agent`, which runs as root at startup and every six hours, whether or not anyone is signed in.
 
-If the server has no signed release with a Mac runtime, the installer uses the Command Line Tools' `python3`, but only when no one but root can change it. Otherwise it stops and says why. The pinned runtime is listed in [macos-runtime.json](../../agent/macos-runtime.json); [signed updates](../explanation/signed-updates.md) explains why its hash is trusted.
+If the server has no signed release with a Mac runtime, the installer uses the Command Line Tools' own `python3` (in `/Library/Developer/CommandLineTools`), but only when no one but root can change it, and it checks that before running it. Otherwise it stops and says why. A Mac whose Command Line Tools come only with a user's Xcode stops here: install the tools with `xcode-select --install`, or put a signed Mac runtime on the server. The pinned runtime is listed in [macos-runtime.json](../../agent/macos-runtime.json); [signed updates](../explanation/signed-updates.md) explains why its hash is trusted.
 
 ## What is checked
 

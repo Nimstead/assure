@@ -27,6 +27,7 @@ from nimstead import (
     evidence,
     external,
     lifecycle,
+    macapps,
     msproducts,
     neighbours,
     notify,
@@ -204,7 +205,7 @@ def sync_nvd(session: Session, feeds: list[str], client=None) -> int:
 
 
 def sync_winapps(session: Session, cves: list[dict]) -> int:
-    """Replace supplied NVD CVEs' WinApp rows and return inserted row count.
+    """Replace supplied NVD CVEs' WinApp rows (and their MacApp rows, from what a Mac can run) and return inserted WinApp row count.
 
     session is caller-owned. cves contains NVD CVE dictionaries. Commit each batch
     of at most 5000 CVEs. Rejected CVEs produce no new rows. A translated NVD row
@@ -214,9 +215,12 @@ def sync_winapps(session: Session, cves: list[dict]) -> int:
     n = 0
     for i in range(0, len(cves), 5000):
         batch = cves[i:i + 5000]
-        session.execute(delete(Advisory).where(Advisory.ecosystem == winapps.ECOSYSTEM, Advisory.id.in_([c["id"] for c in batch])))
+        session.execute(delete(Advisory).where(Advisory.ecosystem.in_((winapps.ECOSYSTEM, macapps.ECOSYSTEM)), Advisory.id.in_([c["id"] for c in batch])))
         rows = [{"id": rec["id"], "ecosystem": winapps.ECOSYSTEM, "package": key, "modified": rec["modified"], "record": rec}
                 for c in batch if c.get("vulnStatus") != "Rejected" for key, rec in winapps.advisories(c)]
+        if mac := [{"id": rec["id"], "ecosystem": macapps.ECOSYSTEM, "package": key, "modified": rec["modified"], "record": rec}
+                   for c in batch if c.get("vulnStatus") != "Rejected" for key, rec in winapps.advisories(c, platform="mac")]:
+            session.execute(insert(Advisory), mac)  # shortcut: no CVE List v5 second source for Macs yet; add it when a Mac app lacks NVD data
         if rows:
             session.execute(insert(Advisory), rows)
             # NVD wins over CVE List v5 data once it has a configuration for the CVE (sync_cvelist)
@@ -632,7 +636,7 @@ def update_all(session: Session, client=None) -> dict:
     and unhandled optional-feed errors can propagate after earlier commits.
     This is not one atomic transaction. External scans can contact verified targets."""
     in_use = {normalize_ecosystem(e) for e in session.scalars(select(InstalledPackage.ecosystem).distinct())}
-    used = sorted({e.split(":", 1)[0] for e in in_use} - {"Windows", "WinApp", msproducts.ECOSYSTEM, windrivers.ECOSYSTEM, apple.ECOSYSTEM})  # MSRC, NVD, Apple, not OSV
+    used = sorted({e.split(":", 1)[0] for e in in_use} - {"Windows", "WinApp", macapps.ECOSYSTEM, msproducts.ECOSYSTEM, windrivers.ECOSYSTEM, apple.ECOSYSTEM})  # MSRC, NVD, Apple, not OSV
     def guarded(name, fn):  # one feed's outage or schema change keeps its stored rows and must not stop every org's re-match
         try:
             return fn()

@@ -65,7 +65,8 @@ def test_rejection_retains_fallback_but_translated_nvd_removes_all_fallback_prod
             "vulnerable": True, "criteria": "cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*",
             "versionEndExcluding": "138.0.7204.96"}]}]}]}
         assert feeds.sync_winapps(session, [nvd]) == 1
-        assert [(a.id, a.package) for a in session.scalars(select(Advisory))] == [(cve, "google:chrome")]
+        assert [(a.id, a.package) for a in session.scalars(select(Advisory).where(Advisory.ecosystem == "WinApp"))] == [(cve, "google:chrome")]
+        assert [(a.id, a.package) for a in session.scalars(select(Advisory).where(Advisory.ecosystem == "MacApp"))] == [(cve, "google:chrome")]
 
 
 def test_v5_platform_filter_is_substring_search_and_result_fields_match_reference():

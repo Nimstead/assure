@@ -1,0 +1,225 @@
+{
+ "date": "2026-12-11",
+ "products": {
+  "adobe:acrobat_dc": {
+   "nvd_cves": 1832,
+   "mac_rows": 1732,
+   "windows_rows": 1733
+  },
+  "adobe:acrobat_reader": {
+   "nvd_cves": 2238,
+   "mac_rows": 2205,
+   "windows_rows": 2218
+  },
+  "anydesk:anydesk": {
+   "nvd_cves": 19,
+   "mac_rows": 5,
+   "windows_rows": 17
+  },
+  "anysphere:cursor": {
+   "nvd_cves": 22,
+   "mac_rows": 20,
+   "windows_rows": 22
+  },
+  "atlassian:sourcetree": {
+   "nvd_cves": 16,
+   "mac_rows": 8,
+   "windows_rows": 7
+  },
+  "calibre-ebook:calibre": {
+   "nvd_cves": 20,
+   "mac_rows": 17,
+   "windows_rows": 17
+  },
+  "discord:discord": {
+   "nvd_cves": 2,
+   "mac_rows": 1,
+   "windows_rows": 1
+  },
+  "docker:desktop": {
+   "nvd_cves": 31,
+   "mac_rows": 25,
+   "windows_rows": 28
+  },
+  "filezilla-project:filezilla_client": {
+   "nvd_cves": 7,
+   "mac_rows": 6,
+   "windows_rows": 7
+  },
+  "google:chrome": {
+   "nvd_cves": 8107,
+   "mac_rows": 6783,
+   "windows_rows": 6912
+  },
+  "inkscape:inkscape": {
+   "nvd_cves": 10,
+   "mac_rows": 9,
+   "windows_rows": 9
+  },
+  "jetbrains:clion": {
+   "nvd_cves": 2,
+   "mac_rows": 2,
+   "windows_rows": 2
+  },
+  "jetbrains:datagrip": {
+   "nvd_cves": 1,
+   "mac_rows": 1,
+   "windows_rows": 1
+  },
+  "jetbrains:goland": {
+   "nvd_cves": 8,
+   "mac_rows": 8,
+   "windows_rows": 8
+  },
+  "jetbrains:intellij_idea": {
+   "nvd_cves": 111,
+   "mac_rows": 110,
+   "windows_rows": 108
+  },
+  "jetbrains:phpstorm": {
+   "nvd_cves": 6,
+   "mac_rows": 5,
+   "windows_rows": 5
+  },
+  "jetbrains:pycharm": {
+   "nvd_cves": 12,
+   "mac_rows": 10,
+   "windows_rows": 11
+  },
+  "jetbrains:rider": {
+   "nvd_cves": 9,
+   "mac_rows": 9,
+   "windows_rows": 9
+  },
+  "jetbrains:webstorm": {
+   "nvd_cves": 9,
+   "mac_rows": 8,
+   "windows_rows": 8
+  },
+  "joplin_project:joplin": {
+   "nvd_cves": 22,
+   "mac_rows": 22,
+   "windows_rows": 22
+  },
+  "libreoffice:libreoffice": {
+   "nvd_cves": 71,
+   "mac_rows": 67,
+   "windows_rows": 67
+  },
+  "mattermost:mattermost_desktop": {
+   "nvd_cves": 34,
+   "mac_rows": 34,
+   "windows_rows": 30
+  },
+  "mozilla:firefox": {
+   "nvd_cves": 3494,
+   "mac_rows": 3168,
+   "windows_rows": 3243
+  },
+  "mozilla:firefox_esr": {
+   "nvd_cves": 489,
+   "mac_rows": 442,
+   "windows_rows": 469
+  },
+  "mozilla:thunderbird": {
+   "nvd_cves": 2077,
+   "mac_rows": 1989,
+   "windows_rows": 2020
+  },
+  "nextcloud:desktop": {
+   "nvd_cves": 27,
+   "mac_rows": 25,
+   "windows_rows": 23
+  },
+  "opera:opera_browser": {
+   "nvd_cves": 285,
+   "mac_rows": 257,
+   "windows_rows": 263
+  },
+  "oracle:vm_virtualbox": {
+   "nvd_cves": 489,
+   "mac_rows": 485,
+   "windows_rows": 486
+  },
+  "paloaltonetworks:globalprotect": {
+   "nvd_cves": 43,
+   "mac_rows": 25,
+   "windows_rows": 32
+  },
+  "postman:postman": {
+   "nvd_cves": 2,
+   "mac_rows": 2,
+   "windows_rows": 1
+  },
+  "qbittorrent:qbittorrent": {
+   "nvd_cves": 7,
+   "mac_rows": 7,
+   "windows_rows": 7
+  },
+  "teamviewer:teamviewer": {
+   "nvd_cves": 15,
+   "mac_rows": 9,
+   "windows_rows": 13
+  },
+  "videolan:vlc_media_player": {
+   "nvd_cves": 113,
+   "mac_rows": 99,
+   "windows_rows": 101
+  },
+  "vivaldi:vivaldi": {
+   "nvd_cves": 0,
+   "mac_rows": 0,
+   "windows_rows": 0
+  },
+  "wireshark:wireshark": {
+   "nvd_cves": 795,
+   "mac_rows": 789,
+   "windows_rows": 794
+  },
+  "zoom:workplace_desktop": {
+   "nvd_cves": 168,
+   "mac_rows": 96,
+   "windows_rows": 131
+  }
+ },
+ "keep": [
+  "adobe:acrobat_dc",
+  "adobe:acrobat_reader",
+  "anydesk:anydesk",
+  "anysphere:cursor",
+  "atlassian:sourcetree",
+  "calibre-ebook:calibre",
+  "discord:discord",
+  "docker:desktop",
+  "filezilla-project:filezilla_client",
+  "google:chrome",
+  "inkscape:inkscape",
+  "jetbrains:clion",
+  "jetbrains:datagrip",
+  "jetbrains:goland",
+  "jetbrains:intellij_idea",
+  "jetbrains:phpstorm",
+  "jetbrains:pycharm",
+  "jetbrains:rider",
+  "jetbrains:webstorm",
+  "joplin_project:joplin",
+  "libreoffice:libreoffice",
+  "mattermost:mattermost_desktop",
+  "mozilla:firefox",
+  "mozilla:firefox_esr",
+  "mozilla:thunderbird",
+  "nextcloud:desktop",
+  "opera:opera_browser",
+  "oracle:vm_virtualbox",
+  "paloaltonetworks:globalprotect",
+  "postman:postman",
+  "qbittorrent:qbittorrent",
+  "teamviewer:teamviewer",
+  "videolan:vlc_media_player",
+  "wireshark:wireshark",
+  "zoom:workplace_desktop"
+ ],
+ "drop": [
+  "vivaldi:vivaldi"
+ ]
+}

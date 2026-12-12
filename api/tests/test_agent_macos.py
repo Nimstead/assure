@@ -586,10 +586,10 @@ def test_a_folder_that_cant_be_listed_is_named_and_the_rest_are_read(tmp_path, m
     app(tmp_path / "Applications", "VLC.app", "org.videolan.vlc", "3.0.21")
     locked = tmp_path / "Users" / "sam" / "Applications"
     app(locked, "Google Chrome.app", "com.google.Chrome", "1.0")
-    real = os.scandir
+    real, ino = os.scandir, os.lstat(locked).st_ino
 
-    def scandir(p, *a, **k):
-        if os.path.normpath(str(p)) == os.path.normpath(str(locked)):
+    def scandir(p, *a, **k):  # by path on Windows, by descriptor on POSIX
+        if (os.fstat(p) if isinstance(p, int) else os.lstat(p)).st_ino == ino:
             raise PermissionError(13, "Permission denied", str(p))
         return real(p, *a, **k)
     monkeypatch.setattr(agent.os, "scandir", scandir)
@@ -626,3 +626,48 @@ def test_doctor_on_a_mac_checks_the_launchdaemon_not_systemd(monkeypatch, capsys
                       windows=False, state_dir="/no/such/state", systemd=True, version=(3, 13))
     out = capsys.readouterr().out
     assert rc != 0 and "systems.nimstead.agent is not loaded" in out and "schedule` as root" in out
+
+
+def test_firefoxs_resources_folder_linked_away_is_never_followed(tmp_path):
+    # second review: O_NOFOLLOW guards only a path's last part, so a planted Firefox's Contents/Resources -> /net/<host>/x
+    # made root mount that host to look for update-settings.ini
+    ff = app(tmp_path / "Applications", "Firefox.app", "org.mozilla.firefox", "1.0")
+    away = tmp_path / "elsewhere"
+    away.mkdir()
+    (away / "update-settings.ini").write_text("ACCEPTED_MAR_CHANNEL_IDS=firefox-mozilla-esr\n")
+    try:
+        (ff / "Contents" / "Resources").symlink_to(away, target_is_directory=True)
+    except OSError:
+        pytest.skip("this Windows account can't make links")
+    assert apps(tmp_path)[0] == [{"ecosystem": "MacApp", "name": "org.mozilla.firefox", "version": "1.0"}]
+
+
+def test_a_contents_folder_on_another_volume_is_not_read(tmp_path, monkeypatch):
+    # second review: a user can mount a share they serve on a bundle's Contents inside their own ~/Applications
+    app(tmp_path / "Applications", "VLC.app", "org.videolan.vlc", "3.0.21")
+    mounted = app(tmp_path / "Applications", "Google Chrome.app", "com.google.Chrome", "1.0") / "Contents"
+    real = os.lstat
+
+    def lstat(p, *a, **k):
+        st = real(p, *a, **k)
+        if os.path.normpath(str(p)).startswith(os.path.normpath(str(mounted))):
+            return os.stat_result((st.st_mode, st.st_ino, st.st_dev + 1, *tuple(st)[3:]))
+        return st
+    monkeypatch.setattr(agent.os, "lstat", lstat)
+    rows, src = apps(tmp_path)
+    assert [r["name"] for r in rows] == ["org.videolan.vlc"]
+    assert src["state"] == "partial" and "1 app folders on another volume not read" in src["error"]
+
+
+@pytest.mark.skipif(os.open not in os.supports_dir_fd, reason="descriptor-relative opens are POSIX")
+def test_a_share_mounted_on_contents_after_the_check_is_still_not_read(tmp_path, monkeypatch):
+    # the open walks the bundle by descriptor, so a mount (or a link) swapped in between the check and the read is refused
+    app(tmp_path / "Applications", "VLC.app", "org.videolan.vlc", "3.0.21")
+    ino = os.lstat(app(tmp_path / "Applications", "Google Chrome.app", "com.google.Chrome", "1.0") / "Contents").st_ino
+    real = os.fstat
+
+    def fstat(fd):
+        st = real(fd)
+        return os.stat_result((st.st_mode, st.st_ino, st.st_dev + 1, *tuple(st)[3:])) if st.st_ino == ino else st
+    monkeypatch.setattr(agent.os, "fstat", fstat)
+    assert [r["name"] for r in apps(tmp_path)[0]] == ["org.videolan.vlc"]

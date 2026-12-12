@@ -32,7 +32,7 @@ audit. Each finding was checked against the code, then fixed with a test that fa
 - **`winapps._windows_possible(cfg, "mac")` reads oddly** (review nit). A rename touches Windows code for no behaviour change.
 - **A Safari finding opened before its CVE reached the macOS row stays open beside it** until the update (review nit). Both close on the update; the overlap needs that exact order of feed publication.
 - **`--allow-remediation` is accepted on a Mac** (audit info). Nothing acts on it: launchd runs only `report`, and the server refuses Mac jobs.
-- **Swapping `Contents` for a link between the check and the open** (audit info). Only a curated bundle id and a checked version leave the Mac, and only to the server.
+- **Swapping `Contents` for a link between the check and the open** (audit info). Only a curated bundle id and a checked version leave the Mac, and only to the server. *Closed by item 22: every folder and file is opened by descriptor.*
 - **The admin group may write a folder on the interpreter's path** (review, uncertain). Admins can `sudo` anyway, and neither path now passes through `/Applications`.
 
 ## Second review (2026-12-12, at 35a645c)

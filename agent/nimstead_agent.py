@@ -331,7 +331,11 @@ def parse_sw_vers(text):
 def read_plist(path, cap=PLIST_MAX):
     """The dict a property list file holds (XML or binary), or None: not a regular file (a link, a FIFO), over cap bytes,
     or not a plist of a dict."""
-    f = _open_regular(path)
+    return _read_plist_file(_open_regular(path), cap)
+
+
+def _read_plist_file(f, cap=PLIST_MAX):
+    """read_plist's answer for f, an open file it closes, or None for None."""
     if f is None:
         return None
     try:
@@ -403,9 +407,83 @@ def _real_dir(path):
         return False
 
 
-def _esr_channel(app):
+def _dev(path):
+    try:
+        return os.lstat(path).st_dev
+    except OSError:
+        return None
+
+
+_DIR_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+_BY_FD = os.open in os.supports_dir_fd and os.scandir in os.supports_fd  # POSIX; Windows runs the Mac code only in tests
+
+
+def _mac_dir(anchor, parts, dev):
+    """A descriptor for folder anchor/parts, the caller's to close, or None: each part opened from the last by descriptor,
+    never through a link (a user's /net/<host> link mounts that host) and only on volume dev (a share a user mounted is
+    theirs), so nothing swapped in after a check is followed. anchor's own parents are root's: /Applications, /Users/<name>."""
+    try:
+        fd = os.open(anchor, _DIR_FLAGS)
+    except OSError:
+        return None
+    for part in (*parts, None):
+        try:
+            if os.fstat(fd).st_dev != dev:
+                raise OSError(errno.EXDEV, "on another volume")
+            if part is None:
+                return fd
+            nxt = os.open(part, _DIR_FLAGS, dir_fd=fd)
+        except OSError:
+            os.close(fd)
+            return None
+        os.close(fd)
+        fd = nxt
+
+
+def _mac_checked(anchor, parts, dev):
+    """Without descriptor-relative opens (Windows, in tests): anchor/parts as a path if each part is a real folder on dev."""
+    path = anchor
+    for part in ("", *parts):
+        path = os.path.join(path, part) if part else path
+        if not _real_dir(path) or _dev(path) != dev:
+            return None
+    return path
+
+
+def _mac_listing(anchor, parts, dev):
+    """os.scandir of folder anchor/parts, opened as _mac_dir opens it; OSError if it can't be (it changed under the read)."""
+    if not _BY_FD:
+        path = _mac_checked(anchor, parts, dev)
+        if path is None:
+            raise OSError(errno.ENOTDIR, "changed while being read")
+        return os.scandir(path)
+    fd = _mac_dir(anchor, parts, dev)
+    if fd is None:
+        raise OSError(errno.ENOTDIR, "changed while being read")
+    try:
+        return os.scandir(fd)  # scandir reads its own copy of the descriptor
+    finally:
+        os.close(fd)
+
+
+def _mac_open(anchor, parts, name, dev):
+    """File name in folder anchor/parts opened as _open_regular opens it, every folder on the way as _mac_dir opens it; or
+    None."""
+    if not _BY_FD:
+        path = _mac_checked(anchor, parts, dev)
+        return _open_regular(os.path.join(path, name)) if path else None
+    fd = _mac_dir(anchor, parts, dev)
+    if fd is None:
+        return None
+    try:
+        return _open_regular(name, dir_fd=fd)
+    finally:
+        os.close(fd)
+
+
+def _esr_channel(anchor, bundle, dev):
     """Whether a Firefox bundle updates on the ESR channel: its Info.plist version doesn't say."""
-    f = _open_regular(os.path.join(app, "Contents", "Resources", "update-settings.ini"))
+    f = _mac_open(anchor, (*bundle, "Contents", "Resources"), "update-settings.ini", dev)
     if f is None:
         return False
     try:
@@ -415,34 +493,29 @@ def _esr_channel(app):
         return False
 
 
-def _dev(path):
-    try:
-        return os.lstat(path).st_dev
-    except OSError:
-        return None
-
-
 def collect_mac_apps(roots=MAC_APP_ROOTS, users=MAC_USERS, cap=MAC_APPS_MAX, entries=MAC_APP_ENTRIES):
     """(rows, source) for the curated apps in /Applications and each user's ~/Applications, and in a vendor folder one level
     down (Acrobat Pro's "Adobe Acrobat DC"): a MacApp row of bundle identifier and CFBundleShortVersionString ("" when that
     isn't a clean version: the server calls it undetermined). Each bundle is hostile: a bundle or Contents folder that's a
     link is skipped and counted, never resolved (Safari's link into the sealed system volume aside: Safari is read on its
-    own), a user's folder or bundle on another volume (a share they mounted) isn't read, and the plist is read as read_plist
-    does. Past cap bundles or `entries` folder entries the read stops and says so."""
+    own), a user's folder, bundle or Contents on another volume (a share they mounted) isn't read, and every folder and
+    file is opened by descriptor from /Applications or the user's home (_mac_dir), the plist read as read_plist reads it.
+    Past cap bundles or `entries` folder entries the read stops and says so."""
     if not any(_real_dir(r) for r in roots):
         return [], _source(0, "no /Applications folder")
     try:
         homes = sorted(os.listdir(users))
     except OSError:
         homes = []
-    dirs = [(r, None) for r in roots]
-    dirs += [(os.path.join(users, h, "Applications"), os.path.join(users, h)) for h in homes if _real_dir(os.path.join(users, h))]
+    # (anchor, its volume, the parts below it that are the app folder); a user's folder must be on their home's volume
+    dirs = [(r, _dev(r), ()) for r in roots]
+    dirs += [(os.path.join(users, h), _dev(os.path.join(users, h)), ("Applications",)) for h in homes if _real_dir(os.path.join(users, h))]
     rows, problems, skipped, looked, listed, stopped, mounted = [], [], 0, 0, 0, None, 0
 
-    def listing(d):
+    def listing(anchor, dev, parts):
         nonlocal listed, stopped
         out = []
-        with os.scandir(d) as it:  # one entry at a time: never the whole folder in memory
+        with _mac_listing(anchor, parts, dev) as it:  # one entry at a time: never the whole folder in memory
             for e in it:
                 listed += 1
                 if listed > entries:
@@ -452,53 +525,56 @@ def collect_mac_apps(roots=MAC_APP_ROOTS, users=MAC_USERS, cap=MAC_APPS_MAX, ent
         return sorted(out)
 
     queue = []
-    for d, home in dirs:
+    for anchor, dev, parts in dirs:
+        d = os.path.join(anchor, *parts)
         if not _real_dir(d):
             continue
-        if home is not None and _dev(d) != _dev(home):
+        if _dev(d) != dev:
             mounted += 1
             continue
         try:
-            names = listing(d)
+            names = listing(anchor, dev, parts)
         except OSError as e:
             problems.append(f"{d}: {e.strerror}")
             continue
         for n in names:
             p = os.path.join(d, n)
             if n.endswith(".app"):
-                queue.append((d, p))
-            elif not stopped and _real_dir(p) and _dev(p) == _dev(d):  # a vendor folder: its own .app bundles, one level
+                queue.append((anchor, dev, (*parts, n)))
+            elif not stopped and _real_dir(p) and _dev(p) == dev:  # a vendor folder: its own .app bundles, one level
                 try:
-                    queue += [(d, os.path.join(p, m)) for m in listing(p) if m.endswith(".app")]
+                    queue += [(anchor, dev, (*parts, n, m)) for m in listing(anchor, dev, (*parts, n)) if m.endswith(".app")]
                 except OSError as e:
                     problems.append(f"{p}: {e.strerror}")
         if stopped:
             break
-    for d, bundle_dir in queue:
+    for anchor, dev, bundle in queue:
         if looked >= cap:
             stopped = f"more than {cap} apps: the rest weren't read"
             break
         looked += 1
+        bundle_dir = os.path.join(anchor, *bundle)
         if not _real_dir(bundle_dir):
             try:  # a link: read where it points as text, never follow it (a user's /net/<host> link mounts that host)
                 skipped += not os.readlink(bundle_dir).startswith("/System/")
             except OSError:
                 skipped += 1
             continue
-        if _dev(bundle_dir) != _dev(d):
+        contents = os.path.join(bundle_dir, "Contents")
+        if _dev(bundle_dir) != dev or (_real_dir(contents) and _dev(contents) != dev):
             mounted += 1
             continue
-        if not _real_dir(os.path.join(bundle_dir, "Contents")):
+        if not _real_dir(contents):
             skipped += 1
             continue
-        plist = read_plist(os.path.join(bundle_dir, "Contents", "Info.plist"))
-        bundle = plist.get("CFBundleIdentifier") if plist else None
-        if not isinstance(bundle, str) or bundle not in MAC_APPS:
+        plist = _read_plist_file(_mac_open(anchor, (*bundle, "Contents"), "Info.plist", dev))
+        bundle_id = plist.get("CFBundleIdentifier") if plist else None
+        if not isinstance(bundle_id, str) or bundle_id not in MAC_APPS:
             continue
         v = bundle_version(plist) or ""
-        if v and bundle == "org.mozilla.firefox" and not v.lower().endswith("esr") and _esr_channel(bundle_dir):
+        if v and bundle_id == "org.mozilla.firefox" and not v.lower().endswith("esr") and _esr_channel(anchor, bundle, dev):
             v += "esr"
-        rows.append({"ecosystem": "MacApp", "name": bundle, "version": v})
+        rows.append({"ecosystem": "MacApp", "name": bundle_id, "version": v})
     if stopped:
         problems.append(stopped)
     if mounted:
@@ -7659,14 +7735,15 @@ def package_owned(dpkg_info=DPKG_INFO, apk_db=APK_DB, which=shutil.which, nt=os.
     return (lambda p: p in owned or p + "/package.json" in owned), None
 
 
-def _open_regular(path, mode="rb", **kw):
-    """path opened for reading if it is a regular file at open time, else None: never through a link and never blocking
-    on a FIFO, which a local user can rename over a file between a check and the open (as _is_elf)."""
+def _open_regular(path, mode="rb", dir_fd=None, **kw):
+    """path (relative to folder descriptor dir_fd, if given) opened for reading if it is a regular file at open time, else
+    None: never through a link and never blocking on a FIFO, which a local user can rename over a file between a check and
+    the open (as _is_elf)."""
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0)
     if os.name == "nt" and not regular(path):  # Windows has no O_NOFOLLOW: refuse a link before opening, as before
         return None
     try:
-        fd = os.open(path, flags)
+        fd = os.open(path, flags, dir_fd=dir_fd)
     except OSError:
         return None
     try:

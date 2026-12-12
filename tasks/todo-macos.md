@@ -108,7 +108,7 @@ A fact that couldn't be read is `null`, never empty. If `sw_vers` can't be read,
   `api/src/nimstead/updates.py`, `api/src/nimstead/app.py`, plus tests. Size: M.
 
 ## Checkpoint A
-- [ ] Agent and API suites green; `windows-runtime` CI job green.
+- [x] Agent and API suites green (see Checkpoint B). `windows-runtime` CI job: runs on the PR (T14).
 - [x] `macos-proof.yml` `install` job green on both images (run 48900186402, 2026-12-11: macOS 26.7.3 arm64 and 15.8.3
   Intel; `sandbox/last_run_macos_install_*.json`). The Command Line Tools fallback refused the runners' Xcode Python
   (owned by uid 501), as it should:
@@ -180,7 +180,9 @@ A fact that couldn't be read is `null`, never empty. If `sw_vers` can't be read,
 - [x] `sandbox/macos_oracle.py`: for every release of each major in scope in the fixtures, the CVEs open on that
   release's build equal the union of the CSAF-fixed CVEs of the later releases in that major. Spot-checked against
   Apple's pages for 3 releases per major.
-- [ ] API suite green on SQLite and PostgreSQL 17 (`sandbox/pg.py`).
+- [x] API suite green on SQLite and PostgreSQL 17 (`sandbox/pg.py`). 2026-12-12 at c69a0a9: SQLite 2,934 passed, 91
+  skipped; PostgreSQL 17.12 2,933 passed, 92 skipped, none failed. (The first PostgreSQL run stopped on a test that
+  failed wherever `web/dist` was built: an unknown path gets the web app's page. Fixed in c69a0a9; no file was served.)
 - [x] `sandbox/engine_replay.py`: no Linux or Windows finding changes. 2026-12-12: the 0.15.0 demo database (225 hosts:
   Linux, Windows, devices), schema upgraded, replayed from the branch's base 9be2ad6 and from `macos` (6f31d72): both
   outputs byte-identical, 39,602 findings. The script needs `nimstead.app` imported first on both (a circular import

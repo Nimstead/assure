@@ -50,3 +50,22 @@ Two more independent read-only reviews of `git diff 9be2ad6...35a645c`, one for 
 | 26 | Optional | `_events` is quadratic: every CVE-BSI pair scans the line's releases, so a hostile 64 MB SOFA can stall a sync. | `apple.py:103` | Find each BSI's next release once per line, using `bisect`. |
 | 27 | Nit | The remove guide says `sudo /usr/bin/python3` (the shim #15 stopped running as root); install.sh's header comment says the same. | `docs/how-to/remove-agent.md:27`, `install.sh:7` | Use `/Library/Developer/CommandLineTools/usr/bin/python3`. |
 | 28 | Nit | `_linux_eol` now matches `EOL:macos-` too; a MacApp ticket title says "Upgrade" while its body says "Update"; `have` is reused in `feeds.py` (:152, :179). | `scan.py:128`, `tickets.py:191`, `feeds.py` | Rename and reword. |
+
+## Ship check (2026-12-12, at a51fd3e)
+
+Three more independent reviews (code, security, tests) for the go/no-go. No critical findings; the two blockers and three
+smaller items below were fixed, each with a test that failed first.
+
+| # | Severity | Finding | Fix | Commit |
+|---|----------|---------|-----|--------|
+| 29 | Blocker | A curated bundle whose `Info.plist` couldn't be read, or named no bundle identifier, was dropped uncounted: the source read in full, so an open finding for that app closed as removed. | Counted; the source is partial and findings hold. | 82ba8ce |
+| 30 | Blocker (security, medium) | The checks before each open (`lstat`, `readlink` of whole paths) followed a user's folder swapped for a `/net` link after the listing: item 22 closed the race for opens only. | Every check runs from its parent folder's descriptor (`_mac_at`). | 82ba8ce |
+| 31 | Low | `_unsafe_tar` compared names case-sensitively; APFS doesn't. | Names compared case-folded and NFD-normalised. | ee6d9c3 |
+| 32 | Nit | Safari keyed on its first three digits. | Its whole major. | fca32b3 |
+| 33 | Tests | The descriptor walk was tested on Linux only. | The proof runs the agent's tests on both real Macs, and its archive check on the real runtime under Python 3.9. | b910d54 |
+
+Accepted: a share mounted over a user's whole home passes the volume check (reads stay by descriptor; measuring from
+`/Users` depends on firmlink behaviour unproven here); jobs aren't re-checked for a Mac at approval or dispatch (needs one
+agent key to start reporting as a Mac; a Mac's LaunchDaemon runs only `report`); `install.sh` prints the runtime hash
+without comparing it (the server checks it against the signed release before serving it); each user's apps share one
+entry budget (it fails safe, as partial).

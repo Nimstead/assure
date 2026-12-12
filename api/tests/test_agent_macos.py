@@ -9,6 +9,7 @@ import json
 import os
 import plistlib
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -408,6 +409,19 @@ def app(root, name, bundle, version, **extra):
     return root / name
 
 
+def another_volume(monkeypatch, folder):
+    """folder reads as on another volume however it's looked at: by path (lstat, Windows), from its parent's descriptor (stat
+    with dir_fd) or once opened (fstat). Matched by inode, which all three report the same."""
+    ino = os.lstat(folder).st_ino
+    real_lstat, real_stat, real_fstat = os.lstat, os.stat, os.fstat
+
+    def moved(st):
+        return os.stat_result((st.st_mode, st.st_ino, st.st_dev + 1, *tuple(st)[3:])) if st.st_ino == ino else st
+    monkeypatch.setattr(agent.os, "lstat", lambda p, *a, **k: moved(real_lstat(p, *a, **k)))
+    monkeypatch.setattr(agent.os, "stat", lambda p, *a, **k: moved(real_stat(p, *a, **k)))
+    monkeypatch.setattr(agent.os, "fstat", lambda fd: moved(real_fstat(fd)))
+
+
 def apps(tmp_path, cap=agent.MAC_APPS_MAX):
     return agent.collect_mac_apps(roots=(str(tmp_path / "Applications"),), users=str(tmp_path / "Users"), cap=cap)
 
@@ -456,14 +470,7 @@ def test_a_folder_on_another_volume_is_not_read(tmp_path, monkeypatch):
     # security audit: a user can mount an SMB share they serve on their own ~/Applications; root must not read it
     app(tmp_path / "Applications", "VLC.app", "org.videolan.vlc", "3.0.21")
     mounted = app(tmp_path / "Users" / "sam" / "Applications", "Google Chrome.app", "com.google.Chrome", "1.0").parent
-    real = os.lstat
-
-    def lstat(p, *a, **k):
-        st = real(p, *a, **k)
-        if os.path.normpath(str(p)).startswith(os.path.normpath(str(mounted))):
-            return os.stat_result((st.st_mode, st.st_ino, st.st_dev + 1, *tuple(st)[3:]))
-        return st
-    monkeypatch.setattr(agent.os, "lstat", lstat)
+    another_volume(monkeypatch, mounted)
     rows, src = apps(tmp_path)
     assert [r["name"] for r in rows] == ["org.videolan.vlc"]
     assert src["state"] == "partial" and "another volume" in src["error"]
@@ -539,7 +546,8 @@ def test_a_huge_plist_is_not_read(tmp_path):
     c.mkdir(parents=True)
     (c / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.google.Chrome", "CFBundleShortVersionString": "1.0",
                                                    "pad": "x" * (agent.PLIST_MAX + 1)}))
-    assert apps(tmp_path) == ([], {"state": "ok", "count": 0})
+    # ship check: unread is counted, so the source isn't read in full and an open Chrome finding holds, never closes as removed
+    assert apps(tmp_path) == ([], {"state": "failed", "count": 0, "error": "1 app bundles unread: no readable Info.plist with a bundle identifier"})
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs are POSIX")
@@ -547,14 +555,14 @@ def test_a_fifo_named_info_plist_never_blocks(tmp_path):
     c = tmp_path / "Applications" / "Chrome.app" / "Contents"
     c.mkdir(parents=True)
     os.mkfifo(c / "Info.plist")
-    assert apps(tmp_path) == ([], {"state": "ok", "count": 0})
+    assert apps(tmp_path) == ([], {"state": "failed", "count": 0, "error": "1 app bundles unread: no readable Info.plist with a bundle identifier"})
 
 
 def test_a_bundle_identifier_that_isnt_a_string_is_ignored(tmp_path):
     c = tmp_path / "Applications" / "Odd.app" / "Contents"
     c.mkdir(parents=True)
     (c / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": ["com.google.Chrome"], "CFBundleShortVersionString": "1.0"}))
-    assert apps(tmp_path) == ([], {"state": "ok", "count": 0})
+    assert apps(tmp_path) == ([], {"state": "failed", "count": 0, "error": "1 app bundles unread: no readable Info.plist with a bundle identifier"})
 
 
 def test_five_thousand_apps_stop_at_the_cap_and_say_so(tmp_path):
@@ -575,14 +583,7 @@ def test_a_bundle_on_another_volume_is_not_read(tmp_path, monkeypatch):
     # security audit: a bundle a user mounted inside /Applications (an SMB share they serve) is theirs, not the machine's
     app(tmp_path / "Applications", "VLC.app", "org.videolan.vlc", "3.0.21")
     mounted = app(tmp_path / "Applications", "Google Chrome.app", "com.google.Chrome", "1.0")
-    real = os.lstat
-
-    def lstat(p, *a, **k):
-        st = real(p, *a, **k)
-        if os.path.normpath(str(p)).startswith(os.path.normpath(str(mounted))):
-            return os.stat_result((st.st_mode, st.st_ino, st.st_dev + 1, *tuple(st)[3:]))
-        return st
-    monkeypatch.setattr(agent.os, "lstat", lstat)
+    another_volume(monkeypatch, mounted)
     rows, src = apps(tmp_path)
     assert [r["name"] for r in rows] == ["org.videolan.vlc"]
     assert src["state"] == "partial" and "1 app folders on another volume not read" in src["error"]
@@ -652,14 +653,7 @@ def test_a_contents_folder_on_another_volume_is_not_read(tmp_path, monkeypatch):
     # second review: a user can mount a share they serve on a bundle's Contents inside their own ~/Applications
     app(tmp_path / "Applications", "VLC.app", "org.videolan.vlc", "3.0.21")
     mounted = app(tmp_path / "Applications", "Google Chrome.app", "com.google.Chrome", "1.0") / "Contents"
-    real = os.lstat
-
-    def lstat(p, *a, **k):
-        st = real(p, *a, **k)
-        if os.path.normpath(str(p)).startswith(os.path.normpath(str(mounted))):
-            return os.stat_result((st.st_mode, st.st_ino, st.st_dev + 1, *tuple(st)[3:]))
-        return st
-    monkeypatch.setattr(agent.os, "lstat", lstat)
+    another_volume(monkeypatch, mounted)
     rows, src = apps(tmp_path)
     assert [r["name"] for r in rows] == ["org.videolan.vlc"]
     assert src["state"] == "partial" and "1 app folders on another volume not read" in src["error"]
@@ -690,3 +684,64 @@ def test_on_a_mac_the_installer_and_the_agent_run_only_the_systems_own_tools(mon
     with pytest.raises(SystemExit):
         agent._main([])  # no command: argparse stops it, after the PATH is set
     assert os.environ["PATH"] == "/usr/bin:/bin:/usr/sbin:/sbin"
+
+
+def test_no_check_goes_through_a_folder_swapped_for_a_link_after_the_listing(tmp_path, monkeypatch):
+    # ship check: the checks before each open used lstat/readlink on whole paths, which follow every folder but the last, so
+    # a user who swapped ~/Applications for a /net/<host> link after the listing made root mount that host
+    home = tmp_path / "Users" / "sam"
+    app(home / "Applications", "Google Chrome.app", "com.google.Chrome", "1.0")
+    app(tmp_path / "Applications", "VLC.app", "org.videolan.vlc", "3.0.21")
+    away = app(tmp_path / "elsewhere", "Google Chrome.app", "com.google.Chrome", "2.0").parent
+    try:
+        os.symlink(away, tmp_path / "probe", target_is_directory=True)
+    except OSError:
+        pytest.skip("this Windows account can't make links")
+    real_listing, real_lstat, real_stat, real_readlink = agent._mac_listing, os.lstat, os.stat, os.readlink
+
+    class SwapAfter:  # the listing reads the real folder; the moment it's done, the folder becomes a link
+        def __init__(self, it):
+            self.it = it
+
+        def __enter__(self):
+            return self.it.__enter__()
+
+        def __exit__(self, *exc):
+            self.it.__exit__(*exc)
+            os.rename(home / "Applications", home / "was")
+            os.symlink(away, home / "Applications", target_is_directory=True)
+
+    def listing(anchor, parts, dev):
+        it = real_listing(anchor, parts, dev)
+        return SwapAfter(it) if os.path.normpath(anchor) == os.path.normpath(str(home)) and parts == ("Applications",) else it
+    through = []
+
+    def guard(p):  # a path whose folders above its last part include a link: resolving it follows that link
+        for parent in Path(p).parents:
+            try:
+                if stat.S_ISLNK(real_lstat(parent).st_mode):
+                    through.append(str(p))
+            except OSError:
+                pass
+
+    def lstat(p, *a, **k):
+        if isinstance(p, (str, os.PathLike)):
+            guard(p)
+        return real_lstat(p, *a, **k)
+
+    def stat_(p, *a, dir_fd=None, follow_symlinks=True, **k):
+        if isinstance(p, (str, os.PathLike)) and dir_fd is None:
+            guard(p)
+        return real_stat(p, *a, dir_fd=dir_fd, follow_symlinks=follow_symlinks, **k)
+
+    def readlink(p, *a, dir_fd=None, **k):
+        if isinstance(p, (str, os.PathLike)) and dir_fd is None:
+            guard(p)
+        return real_readlink(p, *a, dir_fd=dir_fd, **k)
+    monkeypatch.setattr(agent, "_mac_listing", listing)
+    monkeypatch.setattr(agent.os, "lstat", lstat)
+    monkeypatch.setattr(agent.os, "stat", stat_)
+    monkeypatch.setattr(agent.os, "readlink", readlink)
+    rows, src = apps(tmp_path)
+    assert through == []
+    assert [r["name"] for r in rows] == ["org.videolan.vlc"] and src["state"] == "partial"

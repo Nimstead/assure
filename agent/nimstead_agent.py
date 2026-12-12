@@ -466,19 +466,34 @@ def _mac_listing(anchor, parts, dev):
         os.close(fd)
 
 
-def _mac_open(anchor, parts, name, dev):
-    """File name in folder anchor/parts opened as _open_regular opens it, every folder on the way as _mac_dir opens it; or
-    None."""
+def _mac_at(anchor, parts, dev, call):
+    """call(name, dir_fd) on the last of parts, from its folder opened as _mac_dir opens it (by checked path on Windows, in
+    tests), or None if that folder can't be opened or call raises OSError: no check or open resolves a user's folder by path."""
     if not _BY_FD:
-        path = _mac_checked(anchor, parts, dev)
-        return _open_regular(os.path.join(path, name)) if path else None
-    fd = _mac_dir(anchor, parts, dev)
+        path = _mac_checked(anchor, parts[:-1], dev)
+        try:
+            return call(os.path.join(path, parts[-1]), None) if path else None
+        except OSError:
+            return None
+    fd = _mac_dir(anchor, parts[:-1], dev)
     if fd is None:
         return None
     try:
-        return _open_regular(name, dir_fd=fd)
+        return call(parts[-1], fd)
+    except OSError:
+        return None
     finally:
         os.close(fd)
+
+
+def _mac_lstat(anchor, parts, dev):
+    return _mac_at(anchor, parts, dev, lambda name, fd: os.stat(name, dir_fd=fd, follow_symlinks=False))
+
+
+def _mac_open(anchor, parts, name, dev):
+    """File name in folder anchor/parts opened as _open_regular opens it, every folder on the way as _mac_dir opens it; or
+    None."""
+    return _mac_at(anchor, (*parts, name), dev, lambda n, fd: _open_regular(n, dir_fd=fd))
 
 
 def _esr_channel(anchor, bundle, dev):
@@ -510,7 +525,7 @@ def collect_mac_apps(roots=MAC_APP_ROOTS, users=MAC_USERS, cap=MAC_APPS_MAX, ent
     # (anchor, its volume, the parts below it that are the app folder); a user's folder must be on their home's volume
     dirs = [(r, _dev(r), ()) for r in roots]
     dirs += [(os.path.join(users, h), _dev(os.path.join(users, h)), ("Applications",)) for h in homes if _real_dir(os.path.join(users, h))]
-    rows, problems, skipped, looked, listed, stopped, mounted = [], [], 0, 0, 0, None, 0
+    rows, problems, skipped, looked, listed, stopped, mounted, unread = [], [], 0, 0, 0, None, 0, 0
 
     def listing(anchor, dev, parts):
         nonlocal listed, stopped
@@ -541,7 +556,8 @@ def collect_mac_apps(roots=MAC_APP_ROOTS, users=MAC_USERS, cap=MAC_APPS_MAX, ent
             p = os.path.join(d, n)
             if n.endswith(".app"):
                 queue.append((anchor, dev, (*parts, n)))
-            elif not stopped and _real_dir(p) and _dev(p) == dev:  # a vendor folder: its own .app bundles, one level
+            elif not stopped and (st := _mac_lstat(anchor, (*parts, n), dev)) and stat.S_ISDIR(st.st_mode) and st.st_dev == dev:
+                # a vendor folder: its own .app bundles, one level
                 try:
                     queue += [(anchor, dev, (*parts, n, m)) for m in listing(anchor, dev, (*parts, n)) if m.endswith(".app")]
                 except OSError as e:
@@ -553,23 +569,25 @@ def collect_mac_apps(roots=MAC_APP_ROOTS, users=MAC_USERS, cap=MAC_APPS_MAX, ent
             stopped = f"more than {cap} apps: the rest weren't read"
             break
         looked += 1
-        bundle_dir = os.path.join(anchor, *bundle)
-        if not _real_dir(bundle_dir):
-            try:  # a link: read where it points as text, never follow it (a user's /net/<host> link mounts that host)
-                skipped += not os.readlink(bundle_dir).startswith("/System/")
-            except OSError:
-                skipped += 1
+        st = _mac_lstat(anchor, bundle, dev)  # every check from its folder's descriptor: a folder swapped for a link isn't followed
+        if st is None or not stat.S_ISDIR(st.st_mode):
+            # a link: read where it points as text, never follow it (a user's /net/<host> link mounts that host)
+            to = _mac_at(anchor, bundle, dev, lambda name, fd: os.readlink(name, dir_fd=fd)) if st and stat.S_ISLNK(st.st_mode) else None
+            skipped += not (to or "").startswith("/System/")
             continue
-        contents = os.path.join(bundle_dir, "Contents")
-        if _dev(bundle_dir) != dev or (_real_dir(contents) and _dev(contents) != dev):
+        contents = _mac_lstat(anchor, (*bundle, "Contents"), dev)
+        if st.st_dev != dev or (contents and stat.S_ISDIR(contents.st_mode) and contents.st_dev != dev):
             mounted += 1
             continue
-        if not _real_dir(contents):
+        if not contents or not stat.S_ISDIR(contents.st_mode):
             skipped += 1
             continue
         plist = _read_plist_file(_mac_open(anchor, (*bundle, "Contents"), "Info.plist", dev))
         bundle_id = plist.get("CFBundleIdentifier") if plist else None
-        if not isinstance(bundle_id, str) or bundle_id not in MAC_APPS:
+        if not isinstance(bundle_id, str):  # can't tell which app it is: not read in full, so nothing closes as uninstalled
+            unread += 1
+            continue
+        if bundle_id not in MAC_APPS:
             continue
         v = bundle_version(plist) or ""
         if v and bundle_id == "org.mozilla.firefox" and not v.lower().endswith("esr") and _esr_channel(anchor, bundle, dev):
@@ -581,6 +599,8 @@ def collect_mac_apps(roots=MAC_APP_ROOTS, users=MAC_USERS, cap=MAC_APPS_MAX, ent
         problems.append(f"{mounted} app folders on another volume not read")
     if skipped:
         problems.append(f"{skipped} app bundles skipped: links out of the folder or not folders")
+    if unread:
+        problems.append(f"{unread} app bundles unread: no readable Info.plist with a bundle identifier")
     return rows, _source(len(rows), "; ".join(problems) or None)
 
 

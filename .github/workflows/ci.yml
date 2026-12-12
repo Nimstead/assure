@@ -68,7 +68,9 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       - run: uv export --locked --no-dev --no-emit-project --format requirements.txt > ../requirements.txt
         working-directory: api
-      - run: uvx pip-audit==2.10.1 --strict --disable-pip --no-deps -r requirements.txt
+      # pip-audit itself comes from the lock (the `audit` group), so Dependabot keeps it current
+      - run: uv run --locked --only-group audit pip-audit --strict --disable-pip --no-deps -r ../requirements.txt
+        working-directory: api
       - run: npm audit --omit=dev --audit-level=high
         working-directory: web
 

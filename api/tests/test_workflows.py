@@ -66,3 +66,12 @@ def test_runtimes_are_hash_checked_in_a_job_without_the_key():
     assert "NIMSTEAD_RELEASE_KEY" not in str(rt) and "environment" not in rt
     steps = [s.get("run", "") for s in rt["steps"]]
     assert steps.index(next(s for s in steps if "fetch_runtimes.py" in s)) < steps.index(next(s for s in steps if "gh release upload" in s))
+
+
+def test_pip_audit_comes_from_the_lock():
+    """pip-audit is a locked `audit` dependency group, so Dependabot's uv updater keeps it current (not a version
+    pinned in a run: string), and the audit keeps its flags."""
+    steps = str(yaml.safe_load((GITHUB / "workflows" / "ci.yml").read_text())["jobs"]["audit"]["steps"])
+    assert "uvx pip-audit" not in steps and "--only-group audit pip-audit --strict --disable-pip --no-deps" in steps
+    pyproject = (GITHUB.parent / "api" / "pyproject.toml").read_text()
+    assert 'audit = [\n    "pip-audit==' in pyproject

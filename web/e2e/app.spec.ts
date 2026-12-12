@@ -589,7 +589,7 @@ test("a Mac: on Assets with its build, its findings, Fix first's update with who
       await page.goto("/");
       // a Mac's update is never a card (nothing to plan): it is named with the others, and the line says who updates Macs
       const line = page.getByRole("link", { name: "macOS 26" }).locator("xpath=ancestor::p[1]");
-      await expect(line).toContainText("Nimstead doesn't update Macs yet: Software Update or your MDM does");
+      await expect(line).toContainText("Nimstead doesn't update Macs yet: Software Update, an app's own updater or your MDM does");
       await expect(page.getByRole("listitem").filter({ hasText: /macOS 26 to/ })).toHaveCount(0);
       await axe(page, `fix first with a Mac @${width} ${scheme}`);
       if (width === 1440 && scheme === "light") {

@@ -23,15 +23,18 @@ jobs:
       NIMSTEAD_TEST_PG_URL: ${{ matrix.db == 'postgres' && 'postgresql+psycopg://nimstead:ci@127.0.0.1:5432/postgres' || '' }}
     steps:
       # actions pinned to commit SHAs (Dependabot proposes bumps), as in release.yml
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-      # same settings as sandbox/pg.py (each test gets its own database and pool); same image digest as compose.yaml
-      - name: Start PostgreSQL 17
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # same settings as sandbox/pg.py (each test gets its own database and pool); the image compose.yaml runs, read from
+      # it so the digest Dependabot bumps there is the one tested here
+      - name: Start PostgreSQL (compose.yaml's image)
         if: matrix.db == 'postgres'
         run: |
-          docker run -d --name pg -p 5432:5432 -e POSTGRES_USER=nimstead -e POSTGRES_PASSWORD=ci postgres:17@sha256:31ba9c94a03ada9988f2bb493a22a75eef3a185884533e5cdbcd498ea835b08f -c max_connections=500
+          img=$(sed -n 's/^ *image: \(postgres:[^ ]*\).*/\1/p' ../compose.yaml)
+          [ -n "$img" ] || { echo "no postgres image in compose.yaml"; exit 1; }
+          docker run -d --name pg -p 5432:5432 -e POSTGRES_USER=nimstead -e POSTGRES_PASSWORD=ci "$img" -c max_connections=500
           until docker exec pg pg_isready -h 127.0.0.1 -U nimstead; do sleep 1; done  # TCP: not the init-time socket server
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7
-      - run: uv python install 3.14
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - run: uv python install
       - run: uv sync --locked
       - run: uv run ruff check src tests ../agent ../sandbox ../scripts
         if: matrix.db == 'sqlite'
@@ -58,8 +61,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       - run: uv export --locked --no-dev --no-emit-project --format requirements.txt > ../requirements.txt
         working-directory: api
       - run: uvx pip-audit==2.10.1 --strict --disable-pip --no-deps -r requirements.txt
@@ -70,7 +73,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - run: docker compose config --quiet && docker build -t nimstead/assure:ci .
       # the server's own links (advisory feeds, GitHub, the IdP) offer hybrid ML-KEM key exchange only with OpenSSL 3.5+
       - name: The image's OpenSSL is 3.5 or later
@@ -84,7 +87,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Pinned runtime, hash-checked
         run: python -I scripts/fetch_runtimes.py rt
       - name: Agent runs on it
@@ -102,20 +105,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7
-      - run: uv python install 3.14 && uv sync --locked
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - run: uv python install && uv sync --locked
         working-directory: api
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          node-version: 22
+          node-version-file: web/.nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci && npm run build && npm test
         working-directory: web
       - run: npx playwright install --with-deps chromium && npm run e2e
         working-directory: web
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: failure()
         with:
           name: playwright-traces

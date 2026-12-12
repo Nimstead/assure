@@ -19,9 +19,9 @@ jobs:
         working-directory: api
     steps:
       # actions pinned to commit SHAs, as in ci.yml
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7
-      - run: uv python install 3.14
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - run: uv python install
       - run: uv sync --locked
       - run: uv run python tests/fetch_fixtures.py
       - run: git diff --stat tests/fixtures  # what OSV changed since the committed snapshot, for whoever reads a failure

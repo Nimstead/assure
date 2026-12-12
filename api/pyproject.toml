@@ -7,7 +7,7 @@ readme = "README.md"
 authors = [
     { name = "Nimstead", email = "dev@nimstead.systems" }
 ]
-requires-python = ">=3.14"
+requires-python = ">=3.15"
 dependencies = [
     "alembic>=1.20.1",
     "anthropic>=2.20.0",

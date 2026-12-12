@@ -30,7 +30,14 @@ def test_actions_are_pinned_to_commits_and_ci_is_read_only():
                     assert len(ref) == 40 and all(c in "0123456789abcdef" for c in ref), f"{path.name}: {step['uses']}"
     ci = yaml.safe_load((GITHUB / "workflows" / "ci.yml").read_text())
     assert ci["permissions"] == {"contents": "read"} and "audit" in ci["jobs"]
-    assert "@sha256:" in str(ci["jobs"]["api"]["steps"])  # the PostgreSQL image by digest
+
+
+def test_ci_postgres_is_compose_postgres_pinned_by_digest():
+    """CI's database is the image compose.yaml runs, read from it (one pin that Dependabot keeps current), by digest."""
+    compose = yaml.safe_load((GITHUB.parent / "compose.yaml").read_text())
+    assert "@sha256:" in compose["services"]["db"]["image"]
+    steps = str(yaml.safe_load((GITHUB / "workflows" / "ci.yml").read_text())["jobs"]["api"]["steps"])
+    assert "compose.yaml" in steps and "@sha256:" not in steps  # no second copy of the digest to drift
 
 
 def test_signing_runs_only_hash_pinned_code_next_to_the_key():

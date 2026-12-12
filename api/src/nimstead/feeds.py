@@ -550,6 +550,7 @@ def sync_msrc(session: Session, months: int = 12, client=None, month: str | None
 
 
 APPLE_CSAF_STATE = ("APPLE-CSAF-STATE", "State", "apple-csaf")  # advisory number -> {rev, version, cves} already read
+APPLE_CSAF_PER_RUN = 200  # Apple publishes a few a month: past this, the rest wait for the next run (a hostile index can't stall it)
 
 
 def sync_apple(session: Session, client=None, sleep=time.sleep) -> dict:
@@ -558,7 +559,7 @@ def sync_apple(session: Session, client=None, sleep=time.sleep) -> dict:
     SOFA's two v2 feeds are read whole first: a schema it doesn't promise raises ValueError and nothing is written. Each
     release's CSAF document is fetched only when SOFA's revision for it is newer than the one read before, at most one a
     second, with an identifying User-Agent and backoff on 429 (Apple's CDN refused a request without one). A CSAF that can't
-    be fetched or read, or that lacks most of SOFA's CVEs for its release, isn't kept: the list read before stands (SOFA's
+    be fetched or read, or that lacks most of SOFA's CVEs for its release, isn't kept (nor read past APPLE_CSAF_PER_RUN a run): the list read before stands (SOFA's
     if none), and it's tried again next run. Rows no release names any more are kept, marked withdrawn, unless SOFA no
     longer lists their line at all; a run that would withdraw more than a quarter of them raises ValueError. One commit at
     the end."""
@@ -583,7 +584,7 @@ def sync_apple(session: Session, client=None, sleep=time.sleep) -> dict:
     state = session.get(Advisory, APPLE_CSAF_STATE)
     seen = dict(state.record) if state else {}
     csaf: dict[str, set[str] | None] = {}
-    n = {"csaf_fetched": 0, "csaf_failed": 0}
+    n = {"csaf_fetched": 0, "csaf_failed": 0, "csaf_deferred": 0}
     last = None
     for ln in line_list:
         for r in ln["releases"]:
@@ -593,6 +594,11 @@ def sync_apple(session: Session, client=None, sleep=time.sleep) -> dict:
             have = seen.get(num)
             if have and have.get("version") == r["version"] and (not r["revision"].isdigit() or int(r["revision"]) <= int(have.get("rev") or 0)):
                 csaf[num] = None if have["cves"] is None else set(have["cves"])
+                continue
+            if n["csaf_fetched"] + n["csaf_failed"] >= APPLE_CSAF_PER_RUN:
+                n["csaf_deferred"] += 1
+                if have and have.get("version") == r["version"]:
+                    csaf[num] = None if have["cves"] is None else set(have["cves"])
                 continue
             if last is not None:
                 sleep(max(0.0, 1.0 - (time.monotonic() - last)))

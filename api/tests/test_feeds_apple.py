@@ -288,3 +288,13 @@ def test_a_csaf_that_isnt_an_object_is_a_failed_read_not_a_failed_sync(s):
     a.csaf["149719"] = ["not", "a", "document"]
     n = a.sync(s)
     assert n["csaf_failed"] == UNRECORDED + 1 and rows(s, "macOS 26")
+
+
+def test_csaf_fetches_per_run_are_capped_and_the_rest_wait(s, monkeypatch):
+    # audit: a hostile SOFA listing thousands of advisory numbers under Apple's prefix stalled the hourly run, one a second
+    monkeypatch.setattr(feeds, "APPLE_CSAF_PER_RUN", 3)
+    a = Apple()
+    n = a.sync(s)
+    assert n["csaf_fetched"] + n["csaf_failed"] == 3 and n["csaf_deferred"] > 0
+    assert len([c for c in a.calls if c.startswith(apple.CSAF_PREFIX)]) == 3
+    assert rows(s, "macOS 26")  # SOFA's lists stand meanwhile

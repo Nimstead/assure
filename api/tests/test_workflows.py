@@ -75,3 +75,23 @@ def test_pip_audit_comes_from_the_lock():
     assert "uvx pip-audit" not in steps and "--only-group audit pip-audit --strict --disable-pip --no-deps" in steps
     pyproject = (GITHUB.parent / "api" / "pyproject.toml").read_text()
     assert 'audit = [\n    "pip-audit==' in pyproject
+
+
+def test_dependabot_automerge_merges_only_grouped_minor_patch_prs_from_dependabot():
+    """Auto-merge is for Dependabot's own grouped minor/patch PRs and nothing else: no pull_request_target (which runs
+    untrusted code with the repository's tokens), write access only in that one job, and exactly the groups
+    dependabot.yml defines as minor/patch, so a major or a security group (which may hold majors) is left for a person."""
+    wf = yaml.safe_load((GITHUB / "workflows" / "dependabot-automerge.yml").read_text())
+    on = wf.get("on", wf.get(True))  # PyYAML reads the bare key `on` as True
+    assert on == "pull_request" and wf["permissions"] == {}
+    [job] = wf["jobs"].values()
+    assert job["if"] == "github.event.pull_request.user.login == 'dependabot[bot]'"
+    assert job["permissions"] == {"contents": "write", "pull-requests": "write"}
+    meta, merge = job["steps"]
+    assert meta["uses"].startswith("dependabot/fetch-metadata@") and "skip-commit-verification" not in meta.get("with", {})
+    assert "gh pr merge --auto --squash" in merge["run"]
+    listed = set(yaml.safe_load(merge["if"].split("fromJSON('")[1].split("')")[0]))
+    updates = yaml.safe_load((GITHUB / "dependabot.yml").read_text())["updates"]
+    minor_patch = {name for u in updates for name, g in u["groups"].items()
+                   if g["applies-to"] == "version-updates" and g.get("update-types") == ["minor", "patch"]}
+    assert listed == minor_patch and len(listed) == len(updates) == 6

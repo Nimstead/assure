@@ -1,0 +1,27 @@
+name: Dependabot auto-merge
+
+# Turns on GitHub auto-merge for Dependabot's grouped minor/patch PRs (dependabot.yml), so each merges itself once every
+# required check passes. Majors and the security groups (which may hold majors) are left for a person. Nothing is
+# merged here directly: branch protection's required checks still decide, and every release is still signed by hand.
+# pull_request, not pull_request_target: a Dependabot PR's run gets no secrets, and write access only in this one job.
+on: pull_request
+
+permissions: {}
+
+jobs:
+  automerge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # also checks the PR's commits are Dependabot's own, so a push to its branch by anyone else isn't merged
+      - id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98  # v3.1.0
+      - if: contains(fromJSON('["docker-minor-patch", "compose-minor-patch", "actions-minor-patch", "api-minor-patch", "web-minor-patch", "signing-minor-patch"]'), steps.meta.outputs.dependency-group)
+        run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ github.token }}

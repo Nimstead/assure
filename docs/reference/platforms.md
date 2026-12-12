@@ -23,7 +23,7 @@ The [Windows application reference](windows-apps.md) defines identity, version-r
 
 ## macOS collection
 
-The installer unpacks the standalone CPython pinned in [macos-runtime.json](../../agent/macos-runtime.json) for the Mac's architecture under `/Library/Application Support/Nimstead/runtime`, after checking the SHA-256 that the signed release manifest carries (key `mac_runtimes`). The tarball is checked member by member: no absolute paths, no `..`, no devices, no links out of the tree, nothing below a link, no link whose target passes through a link, and no name used twice. Without a signed Mac runtime it uses the Command Line Tools' `python3`, but only if root alone can change it, and refuses otherwise. Agents before 0.14.0 can't install on a Mac.
+The installer unpacks the standalone CPython pinned in [macos-runtime.json](../../agent/macos-runtime.json) for the Mac's architecture under `/Library/Application Support/Nimstead/runtime`, after checking the SHA-256 that the signed release manifest carries (key `mac_runtimes`). The tarball is checked member by member: no absolute paths, no `..`, no devices, no links out of the tree, nothing below a link, no link whose target passes through a link, and no name used twice, names compared as a Mac's disk compares them (ignoring case and Unicode normalisation). Without a signed Mac runtime it uses the Command Line Tools' `python3`, but only if root alone can change it, and refuses otherwise. Agents before 0.14.0 can't install on a Mac.
 
 | Source | Reads | Rows |
 | --- | --- | --- |

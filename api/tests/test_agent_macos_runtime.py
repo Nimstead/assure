@@ -151,6 +151,9 @@ def test_mac_without_a_signed_runtime_for_its_architecture_does_nothing(mac):
     ([*GOOD, ("d", "dir", None), ("d/L", "symlink", "."), ("z", "symlink", "d/L/../../etc")], "links through a link"),
     ([*GOOD, ("z", "symlink", "d/L/../../etc"), ("d", "dir", None), ("d/L", "symlink", ".")], "links through a link"),
     ([*GOOD, ("z", "symlink", "python"), ("z", "file", b"x")], "named twice"),
+    # ship check: a Mac's disk ignores case (and Unicode normalisation), so A is a and Z is z there
+    ([*GOOD, ("a", "symlink", "."), ("A/b", "symlink", ".."), ("B/x", "file", b"x")], "through a link"),
+    ([*GOOD, ("z", "symlink", "python"), ("Z", "file", b"x")], "named twice"),
     (GOOD[:3], "no python/bin/python3"),
 ])
 def test_mac_refuses_an_unsafe_archive_with_nothing_changed(mac, members, why):

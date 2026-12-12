@@ -39,6 +39,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -6929,7 +6930,9 @@ def _unsafe_tar(t):
     but a folder's) and be a file, a folder or a link. A hard link, device or FIFO is refused outright. Links each staying
     inside can still place a file above the folder when chained (a -> ., a/b -> .., or z -> d/L/../.. with d/L -> .), and
     a file named as a link is written through it: hence the last rules, with every link known before any member is judged."""
-    named = [(m, "/".join(p for p in m.name.replace("\\", "/").split("/") if p not in ("", "."))) for m in t.getmembers()]
+    def fold(name):  # a Mac's disk ignores case and Unicode normalisation: A is a, and é is e + accent, there
+        return unicodedata.normalize("NFD", "/".join(p for p in name.replace("\\", "/").split("/") if p not in ("", "."))).casefold()
+    named = [(m, fold(m.name)) for m in t.getmembers()]
     links = {c for m, c in named if m.issym()}
     seen = {}
     for m, c in named:
@@ -6948,7 +6951,7 @@ def _unsafe_tar(t):
             to = posixpath.normpath(posixpath.join(posixpath.dirname(m.name), m.linkname))
             if m.linkname.startswith("/") or to == ".." or to.startswith("../"):
                 return f"unsafe member {m.name!r}: links out to {m.linkname!r}"
-            hops = [p for p in posixpath.join(posixpath.dirname(c), m.linkname).split("/") if p not in ("", ".")]
+            hops = [p for p in posixpath.join(posixpath.dirname(c), fold(m.linkname)).split("/") if p not in ("", ".")]
             walk = []
             for i, hop in enumerate(hops):  # .. after a link goes up from where the link points, not from its name
                 if hop == "..":

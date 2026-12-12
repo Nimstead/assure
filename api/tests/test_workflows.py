@@ -95,3 +95,14 @@ def test_dependabot_automerge_merges_only_grouped_minor_patch_prs_from_dependabo
     minor_patch = {name for u in updates for name, g in u["groups"].items()
                    if g["applies-to"] == "version-updates" and g.get("update-types") == ["minor", "patch"]}
     assert listed == minor_patch and len(listed) == len(updates) == 6
+
+
+def test_dependabot_skips_the_images_compose_builds_itself():
+    """compose.yaml builds Nimstead's own image from source (pull_policy: build); Dependabot looked it up on Docker Hub
+    as if it were a pulled image and the whole compose update failed every week from 2026-10-28 to 2026-12-12."""
+    services = yaml.safe_load((GITHUB.parent / "compose.yaml").read_text())["services"]
+    built = {s["image"].split(":")[0] for s in services.values() if s.get("pull_policy") == "build"}
+    [compose] = [u for u in yaml.safe_load((GITHUB / "dependabot.yml").read_text())["updates"]
+                 if u["package-ecosystem"] == "docker-compose"]
+    ignored = {i["dependency-name"] for i in compose["ignore"] if "update-types" not in i}
+    assert built == {"nimstead/assure"} and built <= ignored

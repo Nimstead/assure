@@ -40,9 +40,12 @@ def keys(cve, platform):
     return {(k, r["affected"][0]["package"]["ecosystem"]) for k, r in winapps.advisories(cve, platform=platform)}
 
 
-def test_windows_advisories_are_unchanged_by_the_platform_argument():
-    for v in FIX:
-        assert winapps.advisories(v["cve"]) == winapps.advisories(v["cve"], platform="windows")
+def test_windows_advisories_are_byte_identical_to_before_macos():
+    # review: comparing the default call with platform="windows" ran the new code twice. These rows were written by winapps.py
+    # as it was before the macOS phase (9be2ad6), for the NVD fixture and an unpinned, a Windows-pinned and a Mac-pinned CVE.
+    golden = json.loads((Path(__file__).parent / "fixtures" / "nvd" / "winapps_rows_before_macos.json").read_text(encoding="utf-8"))
+    for cid, g in golden.items():
+        assert json.loads(json.dumps([[k, r] for k, r in winapps.advisories(g["cve"])])) == g["rows"], cid
 
 
 def test_an_unpinned_cve_gives_both_platforms_their_own_rows():

@@ -293,3 +293,42 @@ def test_a_mac_app_finding_says_how_its_rule_was_proven(env):
     [f] = [f for f in c.get("/api/findings").json() if f["vuln_id"] == "CVE-2099-5001"]
     assert (f["ecosystem"], f["package"], f["rule_evidence"], f["plannable"]) == ("MacApp", "google:chrome", "real name", False)
     assert f["refusal"].startswith("Nimstead doesn't update macOS yet.")
+
+
+# --- Checkpoint C: a Mac's findings flow everywhere a finding goes: Progress, a ticket, the evidence pack ---
+
+def test_a_macs_findings_reach_progress_a_ticket_and_the_evidence_pack(env, tmp_path, monkeypatch):
+    import io
+    import zipfile
+
+    from sqlalchemy import select
+    from test_api import user
+
+    from nimstead import evidence, sso, tickets
+    from nimstead.db import Org, TicketSettings
+    monkeypatch.setattr(evidence, "KEY_FILE", tmp_path / "k.pem")
+    s = make_sessionmaker(env)()
+    for (rid, pkg), rec in ROWS.items():
+        s.merge(Advisory(id=rid, ecosystem="Apple", package=pkg, modified=rec["modified"], record=rec))
+    s.commit()
+    c = user(env)
+    token = c.post("/api/enroll-tokens").json()["token"]
+    a = c.post("/api/agent/enroll", json={"token": token, "hostname": "mac-1", "os_name": "macOS 26.7.2", "ecosystem": "macOS"}).json()
+    assert c.post("/api/agent/inventory", json=mac("26.7.2", safari=None).to_doc(), headers={"Authorization": f"Bearer {a['agent_key']}"}).status_code == 200
+    open_mac = [f for f in c.get("/api/findings").json() if f["ecosystem"] == "Apple"]
+    assert open_mac
+    assert sum(c.get("/api/progress", params={"days": 30}).json()["days"][-1]["open"].values()) == len(open_mac)
+    org_id = s.scalar(select(Org.id))
+    cfg = TicketSettings(org_id=org_id, kind="gitlab", site="https://gitlab.example.com", user="", token=sso.seal("glpat-tok"),
+                         default_project="platform/ops", routes=[], min_priority="low", enabled=True)
+    s.add(cfg)
+    s.commit()
+    groups = list(tickets.desired(s, org_id, cfg)[0].values())
+    g = next(g for g in groups if g["ecosystem"] == "Apple")
+    p = tickets.payload(g, cfg, tickets.MarkdownStyle())
+    assert p["title"].startswith("Update `macOS 26` to `26.7.3` on 1 machine")
+    assert "Software Update or your MDM" in p["body"] and "Nimstead doesn't update Macs" in p["body"]
+    pack = c.get("/api/evidence/pack")
+    assert pack.status_code == 200
+    body = json.loads(zipfile.ZipFile(io.BytesIO(pack.content)).read("pack.json"))
+    assert "mac-1" in json.dumps(body) and open_mac[0]["vuln_id"] in json.dumps(body)

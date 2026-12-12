@@ -239,8 +239,10 @@ A fact that couldn't be read is `null`, never empty. If `sw_vers` can't be read,
 - Files: `web/src/lib.ts`, `web/src/onboarding.tsx`, `web/src/home.tsx`, `web/src/assets.tsx`, `web/e2e/*`. Size: M.
 
 ## Checkpoint C
-- [ ] All suites, `tsc`, build and e2e green.
-- [ ] A seeded Mac appears on Assets, Findings, Fix first, Progress, a ticket and the evidence pack.
+- [x] All suites, `tsc`, build and e2e green (API 2,910 on SQLite; web 152; e2e 24 with axe at 1440 and 375, light and dark).
+- [x] A seeded Mac appears on Assets, Findings, Fix first (e2e), Progress, a ticket and the evidence pack
+  (`test_a_macs_findings_reach_progress_a_ticket_and_the_evidence_pack`). The ticket now says "Update" and names
+  Software Update or the MDM.
 
 ## T10 Real proof
 - Acceptance: the `proof` job of `macos-proof.yml` on both images:

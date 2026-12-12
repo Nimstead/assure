@@ -353,6 +353,7 @@ def bundle_version(plist):
 MAC_APP_ROOTS = ("/Applications",)
 MAC_USERS = "/Users"  # and each user's own ~/Applications
 MAC_APPS_MAX = 2000  # .app bundles looked at per Mac: past this the read stops and says so
+MAC_APP_ENTRIES = 50000  # folder entries listed per Mac, apps or not: a folder of millions of files can't exhaust memory
 # the curated Mac apps' exact bundle identifiers (the server's macapps.BUNDLES; a test keeps the two equal). Nothing else is sent
 MAC_APPS = frozenset({
     "com.adobe.Acrobat.Pro",
@@ -406,53 +407,101 @@ def _esr_channel(app):
     f = _open_regular(os.path.join(app, "Contents", "Resources", "update-settings.ini"))
     if f is None:
         return False
-    with f:
-        return b"-esr" in f.read(4096)
+    try:
+        with f:
+            return b"-esr" in f.read(4096)
+    except OSError:  # a user's share can fail any read: not ESR, and the report goes on
+        return False
 
 
-def collect_mac_apps(roots=MAC_APP_ROOTS, users=MAC_USERS, cap=MAC_APPS_MAX):
-    """(rows, source) for the curated apps in /Applications and each user's ~/Applications, one level deep: a MacApp row of
-    bundle identifier and CFBundleShortVersionString ("" when that isn't a clean version: the server calls it undetermined).
-    Each bundle is hostile: a bundle or Contents folder that's a link is skipped and counted (Safari's link into the sealed
-    system volume aside: Safari is read on its own), and the plist is read as read_plist does."""
+def _dev(path):
+    try:
+        return os.lstat(path).st_dev
+    except OSError:
+        return None
+
+
+def collect_mac_apps(roots=MAC_APP_ROOTS, users=MAC_USERS, cap=MAC_APPS_MAX, entries=MAC_APP_ENTRIES):
+    """(rows, source) for the curated apps in /Applications and each user's ~/Applications, and in a vendor folder one level
+    down (Acrobat Pro's "Adobe Acrobat DC"): a MacApp row of bundle identifier and CFBundleShortVersionString ("" when that
+    isn't a clean version: the server calls it undetermined). Each bundle is hostile: a bundle or Contents folder that's a
+    link is skipped and counted, never resolved (Safari's link into the sealed system volume aside: Safari is read on its
+    own), a user's folder or bundle on another volume (a share they mounted) isn't read, and the plist is read as read_plist
+    does. Past cap bundles or `entries` folder entries the read stops and says so."""
     if not any(_real_dir(r) for r in roots):
         return [], _source(0, "no /Applications folder")
     try:
         homes = sorted(os.listdir(users))
     except OSError:
         homes = []
-    dirs = [*roots, *(os.path.join(users, h, "Applications") for h in homes if _real_dir(os.path.join(users, h)))]
-    rows, problems, skipped, looked, stopped = [], [], 0, 0, False
-    for d in dirs:
+    dirs = [(r, None) for r in roots]
+    dirs += [(os.path.join(users, h, "Applications"), os.path.join(users, h)) for h in homes if _real_dir(os.path.join(users, h))]
+    rows, problems, skipped, looked, listed, stopped, mounted = [], [], 0, 0, 0, None, 0
+
+    def listing(d):
+        nonlocal listed, stopped
+        out = []
+        with os.scandir(d) as it:  # one entry at a time: never the whole folder in memory
+            for e in it:
+                listed += 1
+                if listed > entries:
+                    stopped = f"more than {entries} entries in the app folders: the rest weren't read"
+                    break
+                out.append(e.name)
+        return sorted(out)
+
+    queue = []
+    for d, home in dirs:
         if not _real_dir(d):
             continue
+        if home is not None and _dev(d) != _dev(home):
+            mounted += 1
+            continue
         try:
-            names = sorted(n for n in os.listdir(d) if n.endswith(".app"))
+            names = listing(d)
         except OSError as e:
             problems.append(f"{d}: {e.strerror}")
             continue
-        for name in names:
-            if looked >= cap:
-                stopped = True
-                break
-            looked += 1
-            bundle_dir = os.path.join(d, name)
-            if not _real_dir(bundle_dir):
-                skipped += not os.path.realpath(bundle_dir).startswith("/System/")
-                continue
-            if not _real_dir(os.path.join(bundle_dir, "Contents")):
+        for n in names:
+            p = os.path.join(d, n)
+            if n.endswith(".app"):
+                queue.append((d, p))
+            elif not stopped and _real_dir(p) and _dev(p) == _dev(d):  # a vendor folder: its own .app bundles, one level
+                try:
+                    queue += [(d, os.path.join(p, m)) for m in listing(p) if m.endswith(".app")]
+                except OSError as e:
+                    problems.append(f"{p}: {e.strerror}")
+        if stopped:
+            break
+    for d, bundle_dir in queue:
+        if looked >= cap:
+            stopped = f"more than {cap} apps: the rest weren't read"
+            break
+        looked += 1
+        if not _real_dir(bundle_dir):
+            try:  # a link: read where it points as text, never follow it (a user's /net/<host> link mounts that host)
+                skipped += not os.readlink(bundle_dir).startswith("/System/")
+            except OSError:
                 skipped += 1
-                continue
-            plist = read_plist(os.path.join(bundle_dir, "Contents", "Info.plist"))
-            bundle = plist.get("CFBundleIdentifier") if plist else None
-            if not isinstance(bundle, str) or bundle not in MAC_APPS:
-                continue
-            v = bundle_version(plist) or ""
-            if v and bundle == "org.mozilla.firefox" and not v.lower().endswith("esr") and _esr_channel(bundle_dir):
-                v += "esr"
-            rows.append({"ecosystem": "MacApp", "name": bundle, "version": v})
+            continue
+        if _dev(bundle_dir) != _dev(d):
+            mounted += 1
+            continue
+        if not _real_dir(os.path.join(bundle_dir, "Contents")):
+            skipped += 1
+            continue
+        plist = read_plist(os.path.join(bundle_dir, "Contents", "Info.plist"))
+        bundle = plist.get("CFBundleIdentifier") if plist else None
+        if not isinstance(bundle, str) or bundle not in MAC_APPS:
+            continue
+        v = bundle_version(plist) or ""
+        if v and bundle == "org.mozilla.firefox" and not v.lower().endswith("esr") and _esr_channel(bundle_dir):
+            v += "esr"
+        rows.append({"ecosystem": "MacApp", "name": bundle, "version": v})
     if stopped:
-        problems.append(f"more than {cap} apps: the rest weren't read")
+        problems.append(stopped)
+    if mounted:
+        problems.append(f"{mounted} app folders on another volume not read")
     if skipped:
         problems.append(f"{skipped} app bundles skipped: links out of the folder or not folders")
     return rows, _source(len(rows), "; ".join(problems) or None)

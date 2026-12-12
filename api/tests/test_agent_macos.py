@@ -343,11 +343,80 @@ def test_only_curated_bundles_are_sent_from_both_folders(tmp_path):
     app(a, "Google Chrome.app", "com.google.Chrome", "158.0.8127.108")
     app(a, "Notes Helper.app", "com.example.private", "1.0")  # not curated: never leaves the Mac
     app(tmp_path / "Users" / "sam" / "Applications", "zoom.us.app", "us.zoom.xos", "6.2.5 (41239)")
-    app(tmp_path / "Users" / "sam" / "Applications" / "Nested", "Deep.app", "org.videolan.vlc", "3.0.21")  # one level deep only
+    app(tmp_path / "Users" / "sam" / "Applications" / "A" / "B", "Deep.app", "org.videolan.vlc", "3.0.21")  # two folders down: not read
     rows, src = apps(tmp_path)
     assert rows == [{"ecosystem": "MacApp", "name": "com.google.Chrome", "version": "158.0.8127.108"},
                     {"ecosystem": "MacApp", "name": "us.zoom.xos", "version": "6.2.5 (41239)"}]
     assert src == {"state": "ok", "count": 2}
+
+
+def test_an_app_in_a_vendor_folder_is_found(tmp_path):
+    # review: Acrobat Pro installs one folder down; unread, it was "read in full, not installed": a false negative
+    app(tmp_path / "Applications" / "Adobe Acrobat DC", "Adobe Acrobat.app", "com.adobe.Acrobat.Pro", "25.001.20531")
+    rows, src = apps(tmp_path)
+    assert rows == [{"ecosystem": "MacApp", "name": "com.adobe.Acrobat.Pro", "version": "25.001.20531"}] and src["state"] == "ok"
+
+
+def test_a_linked_bundle_is_never_resolved(tmp_path, monkeypatch):
+    # security audit: realpath on a user's link to /net/<host>/x makes root mount the host's share, and hang if it never answers
+    outside = app(tmp_path / "elsewhere", "Chrome.app", "com.google.Chrome", "1.0")
+    (tmp_path / "Applications").mkdir()
+    try:
+        (tmp_path / "Applications" / "Chrome.app").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("this Windows account can't make links")
+
+    def never(*a, **k):
+        raise AssertionError("followed a user's link")
+    monkeypatch.setattr(agent.os.path, "realpath", never)
+    rows, src = apps(tmp_path)
+    assert rows == [] and "1 app bundles skipped" in src["error"]
+
+
+def test_a_folder_on_another_volume_is_not_read(tmp_path, monkeypatch):
+    # security audit: a user can mount an SMB share they serve on their own ~/Applications; root must not read it
+    app(tmp_path / "Applications", "VLC.app", "org.videolan.vlc", "3.0.21")
+    mounted = app(tmp_path / "Users" / "sam" / "Applications", "Google Chrome.app", "com.google.Chrome", "1.0").parent
+    real = os.lstat
+
+    def lstat(p, *a, **k):
+        st = real(p, *a, **k)
+        if os.path.normpath(str(p)).startswith(os.path.normpath(str(mounted))):
+            return os.stat_result((st.st_mode, st.st_ino, st.st_dev + 1, *tuple(st)[3:]))
+        return st
+    monkeypatch.setattr(agent.os, "lstat", lstat)
+    rows, src = apps(tmp_path)
+    assert [r["name"] for r in rows] == ["org.videolan.vlc"]
+    assert src["state"] == "partial" and "another volume" in src["error"]
+
+
+def test_a_folder_of_a_million_files_stops_at_the_entry_budget(tmp_path):
+    # security audit: listdir of millions of names exhausted memory before the 2,000-app cap applied
+    a = tmp_path / "Applications"
+    a.mkdir()
+    for i in range(300):
+        (a / f"f{i:04}").write_bytes(b"")
+    rows, src = agent.collect_mac_apps(roots=(str(a),), users=str(tmp_path / "Users"), cap=2000, entries=100)
+    assert rows == [] and src["state"] == "failed" and "more than 100 entries" in src["error"]
+
+
+def test_an_esr_settings_file_that_cant_be_read_is_not_esr(tmp_path, monkeypatch):
+    # security audit: an EIO from a hostile share inside the ESR read crashed the whole report
+    ff = app(tmp_path / "Applications", "Firefox.app", "org.mozilla.firefox", "140.6.0")
+
+    class Broken:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n):
+            raise OSError(5, "Input/output error")
+    real = agent._open_regular
+    monkeypatch.setattr(agent, "_open_regular", lambda p, *a, **k: Broken() if p.endswith("update-settings.ini") else real(p, *a, **k))
+    assert apps(tmp_path)[0] == [{"ecosystem": "MacApp", "name": "org.mozilla.firefox", "version": "140.6.0"}]
+    assert ff
 
 
 def test_an_unreadable_version_is_sent_empty_so_the_server_says_undetermined(tmp_path):

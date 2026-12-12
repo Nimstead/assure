@@ -6,6 +6,7 @@ Rows are OSV-shaped: id `APPLE-<advisory>-<CVE>`, ecosystem `Apple`, package `ma
 CVE. A Background Security Improvement ("26.3.1 (a)") fixes only the release it applies to, so its range closes at the BSI and
 opens again at the next release, until the release that carries the fix for everyone."""
 
+import bisect
 import re
 
 from nimstead.versions import apple_cmp, sort_key
@@ -92,15 +93,16 @@ def csaf_cves(doc: dict, product: str, version: str) -> set[str] | None:
             and set((v.get("product_status") or {}).get("fixed") or []) & ids}
 
 
-def _events(fix: str | None, bsis: list[dict], releases: list[str]) -> list[dict]:
+def _events(fix: str | None, bsis: list[dict], after: dict[str, str | None]) -> list[dict]:
     """One CVE's range: affected from the start; each BSI fixes its own release only, so the range opens again at the next
-    release, until `fix`, the release that carries it for everyone. No `fix` yet (SOFA hasn't named it): open from there."""
+    release, until `fix`, the release that carries it for everyone. No `fix` yet (SOFA hasn't named it): open from there.
+    `after`: each BSI's base release -> the line's next release, or None."""
     events = [{"introduced": "0"}]
     for b in bsis:
         if fix and apple_cmp(b["version"], fix) >= 0:
             break
         events.append({"fixed": b["version"]})
-        nxt = next((r for r in releases if apple_cmp(r, b["base"]) > 0), None)  # the next release, which lacks this BSI
+        nxt = after[b["base"]]  # the next release, which lacks this BSI
         if nxt is None or (fix and apple_cmp(nxt, fix) >= 0):
             return events  # nothing ships between this BSI and the fix for everyone
         events.append({"introduced": nxt})
@@ -126,7 +128,11 @@ def records(line_list: list[dict], csaf: dict[str, set[str] | None], details: di
                 found, source = r["cves"], "sofa"
             for cve in found:
                 first.setdefault(cve, {**r, "source": source})
-        versions = [r["version"] for r in ln["releases"]]
+        versions, key = [r["version"] for r in ln["releases"]], sort_key(apple_cmp)  # releases come sorted (lines)
+        after = {}
+        for b in ln["bsis"]:  # once per BSI, by bisection: a pair of CVE and BSI never scans the line
+            i = bisect.bisect_right(versions, key(b["base"]), key=key)
+            after[b["base"]] = versions[i] if i < len(versions) else None
         by_cve: dict[str, list] = {}
         for b in ln["bsis"]:
             for cve in b["cves"]:
@@ -134,7 +140,7 @@ def records(line_list: list[dict], csaf: dict[str, set[str] | None], details: di
         for cve in sorted(set(first) | set(by_cve)):
             rel, bsis = first.get(cve), by_cve.get(cve, [])
             fix = rel["version"] if rel else next((b["superseded_by"] for b in bsis if b["superseded_by"]), None)
-            events = _events(fix, bsis, versions)
+            events = _events(fix, bsis, after)
             if rel is None:
                 n["bsi_only"] += 1
                 rel = {"advisory": None, "date": bsis[0]["date"], "url": None, "source": "sofa"}

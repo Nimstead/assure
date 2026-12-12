@@ -348,3 +348,22 @@ def test_a_bsi_only_cve_with_a_later_release_and_no_superseded_by_yet_stays_open
     assert n["bsi_only"] == 1
     assert affected(rec, "26.3") and affected(rec, "26.3.1") and not affected(rec, "26.3.1 (a)")
     assert affected(rec, "26.3.2")  # no release is known to carry it yet: open, never clean
+
+
+def test_ranges_take_a_handful_of_comparisons_per_cve_not_one_per_release(monkeypatch):
+    # second review: each CVE-BSI pair scanned the whole line for its next release, so a hostile feed of many releases and
+    # BSIs, each naming many CVEs, could stall a sync
+    calls = [0]
+    real = apple.apple_cmp
+
+    def counted(a, b):
+        calls[0] += 1
+        return real(a, b)
+    releases = [{"version": f"26.{i}", "advisory": None, "cves": [], "date": "2026-01-01", "url": None, "revision": "1"}
+                for i in range(1, 1001)]
+    bsis = [{"version": f"26.{i} (a)", "base": f"26.{i}", "build": "25A1a", "cves": [f"CVE-2026-{j:05}" for j in range(100)],
+             "date": "2026-01-01", "superseded_by": None} for i in range(1, 1001, 10)]
+    monkeypatch.setattr(apple, "apple_cmp", counted)
+    rows, _ = apple.records([{"package": "macOS 26", "product": "macOS", "releases": releases, "bsis": bsis}], {})
+    assert len(rows) == 100
+    assert calls[0] < 50_000  # 100 CVEs x 100 BSIs: a few each, never a scan of 1,000 releases

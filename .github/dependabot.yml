@@ -1,24 +1,103 @@
 # Base images and actions are pinned by digest/SHA (DECISIONS 31-32), dependencies by lockfile; this proposes the bumps as PRs.
+# Each ecosystem gets one grouped PR for minor and patch updates (merged by dependabot-automerge.yml once required checks
+# pass) and its own group for security fixes; majors come one per PR, for a person to read. The cooldown waits a week
+# after a release before proposing it, a guard against hijacked releases; it never delays security updates.
+# Keeping current: CONTRIBUTING.md, "Keeping dependencies current". Group names must match dependabot-automerge.yml.
 version: 2
 updates:
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      docker-minor-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+      docker-security:
+        applies-to: security-updates
+        patterns: ["*"]
   - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    ignore:
+      # a new PostgreSQL major can't start on the old data volume: it needs an upgrade path of its own (DECISIONS)
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]
+    groups:
+      compose-minor-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+      compose-security:
+        applies-to: security-updates
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      actions-minor-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
   # application dependencies too: the CI audit job fails on a known vulnerability, these propose the fix
   - package-ecosystem: uv
     directory: /api
     schedule:
       interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      api-minor-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+      api-security:
+        applies-to: security-updates
+        patterns: ["*"]
   - package-ecosystem: npm
     directory: /web
     schedule:
       interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      web-minor-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+      web-security:
+        applies-to: security-updates
+        patterns: ["*"]
+  # the release signing job's hash-pinned cryptography (scripts/sign-requirements.txt)
+  - package-ecosystem: pip
+    directory: /scripts
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      signing-minor-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+      signing-security:
+        applies-to: security-updates
+        patterns: ["*"]

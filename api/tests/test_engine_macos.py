@@ -378,3 +378,10 @@ def test_an_unorderable_safari_holds_its_open_findings_never_closes_them_as_remo
     cve = sorted(r["aliases"][0] for r in RECORDS[("Apple", "Safari 27")])[0]
     [held] = [v for v in evaluate(mac(safari="27.2b"), CONTENT, [("Apple", "Safari 27", cve)]) if v.vuln_id == cve]
     assert held.outcome == Outcome.UNDETERMINED
+
+
+@pytest.mark.parametrize("safari", ["1000.1", "1000.1b"])
+def test_safari_is_keyed_on_its_whole_major(safari):
+    from nimstead.engine.collection import mac_installs
+    [s] = [i for i in mac_installs(mac(safari=safari)) if i.keys[0].startswith("Safari")]
+    assert s.keys == ("Safari 1000",)

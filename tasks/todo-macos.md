@@ -177,7 +177,7 @@ A fact that couldn't be read is `null`, never empty. If `sw_vers` can't be read,
   Size: S.
 
 ## Checkpoint B
-- [ ] `sandbox/macos_oracle.py`: for every release of each major in scope in the fixtures, the CVEs open on that
+- [x] `sandbox/macos_oracle.py`: for every release of each major in scope in the fixtures, the CVEs open on that
   release's build equal the union of the CSAF-fixed CVEs of the later releases in that major. Spot-checked against
   Apple's pages for 3 releases per major.
 - [ ] API suite green on SQLite and PostgreSQL 17 (`sandbox/pg.py`).
@@ -255,6 +255,13 @@ A fact that couldn't be read is `null`, never empty. If `sw_vers` can't be read,
     version and date.
 - Verify: green run on both images; records committed.
 - Files: `.github/workflows/macos-proof.yml`, `sandbox/macos_proof.py`, `sandbox/last_run_macos_*.json`. Size: M.
+
+- **Done 2026-12-12** (run 48903614476): both images green. macOS 26.7.3 (25G342) arm64 and 15.8.3 (24H241) Intel are
+  fully patched: 0 expected, 0 open. The live sync read 6,463 Apple rows and all 13 CSAF documents Apple has published.
+  Planted 26.0 opened 1,050 and 15.0 opened 1,377, each equal to the feed's answer, and the real report closed every one.
+  Firefox 128.0 and VLC 3.0.18 (publisher SHA-256s) were reported at those versions from `~/Applications`. The planting
+  is done in the proof script (the agent has no hook). Records: `sandbox/last_run_macos_proof_arm64.json`,
+  `last_run_macos_proof_x86_64.json`.
 
 ## T11 Performance
 - Acceptance: `perf.py --macs 300` seeds 300 Macs among 1,000 hosts. The median ingest and the hourly re-match are

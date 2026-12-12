@@ -6905,14 +6905,23 @@ MAC_RUNTIME_ROOT = MAC_APP_SUPPORT + "/runtime"
 
 def _unsafe_tar(t):
     """Why tar archive t isn't safe to extract, or None: every member must stay inside the folder (no absolute path, no
-    .., no link pointing out of it, nothing below a link) and be a file, a folder or a link. A hard link, device or FIFO is
-    refused outright. Links chained inside (a -> ., a/b -> ..) could still place a/b/x above the folder: hence the last rule."""
-    links = set()
-    for m in t.getmembers():
+    .., no link pointing out of it, nothing below a link, no link whose target passes through a link, no name used twice
+    but a folder's) and be a file, a folder or a link. A hard link, device or FIFO is refused outright. Links each staying
+    inside can still place a file above the folder when chained (a -> ., a/b -> .., or z -> d/L/../.. with d/L -> .), and
+    a file named as a link is written through it: hence the last rules, with every link known before any member is judged."""
+    members = t.getmembers()
+    clean = ["/".join(p for p in m.name.replace("\\", "/").split("/") if p not in ("", ".")) for m in members]
+    links = {c for m, c in zip(members, clean) if m.issym()}
+    seen = {}
+    for m, c in zip(members, clean):
         parts = m.name.replace("\\", "/").split("/")
         if m.name.startswith(("/", "\\")) or ".." in parts:
             return f"unsafe member {m.name!r}"
-        if any("/".join(parts[:i]) in links for i in range(1, len(parts))):
+        if c in seen and not (m.isdir() and seen[c]):
+            return f"unsafe member {m.name!r}: named twice"
+        seen[c] = m.isdir()
+        steps = c.split("/")
+        if any("/".join(steps[:i]) in links for i in range(1, len(steps))):
             return f"unsafe member {m.name!r}: extracted through a link"
         if not (m.isfile() or m.isdir() or m.issym()):
             return f"unsafe member {m.name!r}: not a file, folder or link"
@@ -6920,7 +6929,15 @@ def _unsafe_tar(t):
             to = posixpath.normpath(posixpath.join(posixpath.dirname(m.name), m.linkname))
             if m.linkname.startswith("/") or to == ".." or to.startswith("../"):
                 return f"unsafe member {m.name!r}: links out to {m.linkname!r}"
-            links.add("/".join(p for p in parts if p not in ("", ".")))
+            hops = [p for p in posixpath.join(posixpath.dirname(c), m.linkname).split("/") if p not in ("", ".")]
+            walk = []
+            for i, hop in enumerate(hops):  # .. after a link goes up from where the link points, not from its name
+                if hop == "..":
+                    walk = walk[:-1]
+                else:
+                    walk.append(hop)
+                if i < len(hops) - 1 and "/".join(walk) in links:
+                    return f"unsafe member {m.name!r}: links through a link"
     return None
 
 

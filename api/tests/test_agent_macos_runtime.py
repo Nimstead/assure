@@ -146,6 +146,11 @@ def test_mac_without_a_signed_runtime_for_its_architecture_does_nothing(mac):
     ([*GOOD, ("python/bin/pipe", "fifo", None)], "unsafe"),
     # audit: links that each stay inside, chained: a -> ., a/b -> .., then a/b/x lands above the folder (without the data filter)
     ([*GOOD, ("a", "symlink", "."), ("a/b", "symlink", ".."), ("a/b/x", "file", b"x")], "through a link"),
+    # second review: a link whose target passes through a link (d/L -> ., then ../.. from there is above the folder), and a
+    # file with a link's name, which tarfile writes through the link
+    ([*GOOD, ("d", "dir", None), ("d/L", "symlink", "."), ("z", "symlink", "d/L/../../etc")], "links through a link"),
+    ([*GOOD, ("z", "symlink", "d/L/../../etc"), ("d", "dir", None), ("d/L", "symlink", ".")], "links through a link"),
+    ([*GOOD, ("z", "symlink", "python"), ("z", "file", b"x")], "named twice"),
     (GOOD[:3], "no python/bin/python3"),
 ])
 def test_mac_refuses_an_unsafe_archive_with_nothing_changed(mac, members, why):

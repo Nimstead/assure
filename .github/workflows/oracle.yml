@@ -21,7 +21,7 @@ jobs:
       # actions pinned to commit SHAs, as in ci.yml
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7
-      - run: uv python install 3.14
+      - run: uv python install
       - run: uv sync --locked
       - run: uv run python tests/fetch_fixtures.py
       - run: git diff --stat tests/fixtures  # what OSV changed since the committed snapshot, for whoever reads a failure

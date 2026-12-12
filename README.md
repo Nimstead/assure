@@ -6,7 +6,7 @@
   <a href="https://github.com/Nimstead/assure/releases"><img alt="Release" src="https://img.shields.io/github/v/release/Nimstead/assure?include_prereleases&label=early%20access&color=111111"></a>
   <a href="https://github.com/Nimstead/assure/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Nimstead/assure/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE.md"><img alt="Licence: FSL-1.1-ALv2" src="https://img.shields.io/badge/licence-FSL--1.1--ALv2-b0122c"></a>
-  <img alt="Python 3.14" src="https://img.shields.io/badge/python-3.14-111111">
+  <img alt="Python 3.15" src="https://img.shields.io/badge/python-3.15-111111">
   <img alt="PostgreSQL 17" src="https://img.shields.io/badge/postgresql-17-111111">
 </p>
 

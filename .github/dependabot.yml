@@ -28,6 +28,8 @@ updates:
     cooldown:
       default-days: 7
     ignore:
+      # Nimstead's own image, built from this source (pull_policy: build), not pulled: there is nothing to look up
+      - dependency-name: nimstead/assure
       # a new PostgreSQL major can't start on the old data volume: it needs an upgrade path of its own (DECISIONS)
       - dependency-name: postgres
         update-types: [version-update:semver-major]

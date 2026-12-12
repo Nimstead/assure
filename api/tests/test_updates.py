@@ -254,7 +254,8 @@ def test_mac_runtimes_are_fetched_and_served_like_windows_ones(gh, env):
     assert r.status_code == 200 and r.content == good and r.headers["content-type"] == "application/gzip"
     assert c.get("/agent/runtime/darwin-x86_64.tar.gz").status_code == 404  # signed but not fetched
     assert c.get("/agent/runtime/darwin-amd64.tar.gz").status_code == 404  # a Windows arch is never a Mac runtime
-    assert c.get("/agent/runtime/darwin-..%2Frelease.json.tar.gz").status_code == 404
+    r = c.get("/agent/runtime/darwin-..%2Frelease.json.tar.gz")  # no route: 404, or the web app's page once web/dist is built
+    assert r.status_code in (200, 404) and r.headers["content-type"] != "application/gzip" and b'"mac_runtimes"' not in r.content
     (d / "python-darwin-arm64.tar.gz").write_bytes(bad)
     assert c.get("/agent/runtime/darwin-arm64.tar.gz").status_code == 404
 

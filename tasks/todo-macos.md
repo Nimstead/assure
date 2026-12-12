@@ -181,7 +181,10 @@ A fact that couldn't be read is `null`, never empty. If `sw_vers` can't be read,
   release's build equal the union of the CSAF-fixed CVEs of the later releases in that major. Spot-checked against
   Apple's pages for 3 releases per major.
 - [ ] API suite green on SQLite and PostgreSQL 17 (`sandbox/pg.py`).
-- [ ] `sandbox/engine_replay.py`: no Linux or Windows finding changes.
+- [x] `sandbox/engine_replay.py`: no Linux or Windows finding changes. 2026-12-12: the 0.15.0 demo database (225 hosts:
+  Linux, Windows, devices), schema upgraded, replayed from the branch's base 9be2ad6 and from `macos` (6f31d72): both
+  outputs byte-identical, 39,602 findings. The script needs `nimstead.app` imported first on both (a circular import
+  older than this branch).
 
 ## T7 Remediation refuses Macs
 - Acceptance:

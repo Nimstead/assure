@@ -1,0 +1,82 @@
+{
+  "assets": 1000,
+  "db": "sqlite",
+  "macs": 300,
+  "apple_advisories": 4694,
+  "advisories": 107194,
+  "inventory_ingest": {
+    "median_s": 1.052,
+    "p95_s": 1.608,
+    "max_s": 3.192
+  },
+  "mac_ingest": {
+    "count": 300,
+    "median_s": 0.706,
+    "max_s": 2.268
+  },
+  "GET /api/summary (home page)": {
+    "median_s": 0.353,
+    "max_s": 0.371
+  },
+  "open_findings": 522816,
+  "GET /api/findings (default 500)": {
+    "median_s": 0.466,
+    "max_s": 0.491
+  },
+  "GET /api/findings?limit=5000": {
+    "median_s": 0.743,
+    "max_s": 0.783
+  },
+  "GET /api/findings?q=pkg42": {
+    "median_s": 0.599,
+    "max_s": 0.6
+  },
+  "GET /api/assets": {
+    "median_s": 0.42,
+    "max_s": 0.459
+  },
+  "GET /api/progress?days=365 (ledger replay)": {
+    "median_s": 5.433,
+    "max_s": 10.928
+  },
+  "GET /api/evidence/pack": {
+    "median_s": 22.418,
+    "max_s": 22.418
+  },
+  "verify_chain full": {
+    "median_s": 5.781,
+    "max_s": 6.15
+  },
+  "verify_chain full, SLH-DSA checks skipped": {
+    "median_s": 5.809,
+    "max_s": 6.166
+  },
+  "one composite checkpoint check": {
+    "median_s": 0.002,
+    "max_s": 0.003
+  },
+  "verify_chain_slh": {
+    "checkpoints": 1,
+    "composite": 1,
+    "slowdown_pct": -0.5,
+    "a_year_of_daily_composites_s": 0.73
+  },
+  "rematch_all_s": 52.0,
+  "mac_open_findings": {
+    "Apple": 216766,
+    "MacApp": 98150
+  },
+  "GET /api/windows-updates": {
+    "median_s": 0.138,
+    "max_s": 0.145
+  },
+  "GET /api/windows-updates/{kb} (drill down)": {
+    "median_s": 0.147,
+    "max_s": 0.147
+  },
+  "windows_updates_drilldown_kib": 197,
+  "GET /api/summary (with Windows hosts)": {
+    "median_s": 0.484,
+    "max_s": 0.489
+  }
+}

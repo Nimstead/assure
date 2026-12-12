@@ -270,6 +270,13 @@ A fact that couldn't be read is `null`, never empty. If `sw_vers` can't be read,
   within the existing gates.
 - Verify: `sandbox/last_run_perf_sqlite_macos.json`.
 - Files: `sandbox/perf.py`. Size: S.
+- **Measured 2026-12-12** (`sandbox/last_run_perf_sqlite_macs.json`, SQLite, this PC, against a baseline run of the same
+  code minutes before): ingest median 1.052 s (baseline 1.151 s), a Mac's report 0.706 s. The hourly re-match took 52.0 s
+  against 38.8 s: **+34%, outside the 20% gate**, but the load isn't the same. The synthetic Macs are unpatched (about
+  1,050 open findings each), so the fleet holds 522,816 open findings against 297,000 (x1.76), and every page and the
+  ledger check grew with it (home 0.206 to 0.353 s, findings 0.301 to 0.466 s, evidence pack 15.9 to 22.4 s). The engine
+  judges one unpatched Mac in 0.8 ms (cProfile): the extra time is the shared finding-row work, not a Mac path. A fleet of
+  patched Macs carries a handful of findings each. The owner decides whether this meets criterion 6.
 
 ## T12 Docs and versions
 - Acceptance:

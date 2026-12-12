@@ -10,10 +10,13 @@ C12), timing those reports and the hourly re-match before and after the images e
 --tickets: after the re-match, time a ticket sync's own work against an in-process GitLab fake (tasks/spec-tickets.md).
 --paths [--entry-every N]: each inventory also carries an access read (tasks/spec-paths.md criterion 7); one host in N (20)
 is a way in.
+--macs N: N of the hosts are Macs (tasks/spec-macos.md criterion 6), spread through the fleet, each reporting an older
+release of macOS 14, 15 or 26, Safari and 10 curated apps (a handful behind), as agent 0.14.0 sends them. Apple's rows are
+the recorded SOFA and CSAF feeds' (api/tests/fixtures/macos), and each curated app has 100 synthetic advisories.
 --runtime: each inventory also carries what runs (tasks/spec-runtime.md criterion 7): 60 programs loading 25 of the host's
 packages each, 3 of them listening on the network, every package native, and on every tenth host one program running a
 replaced copy; a second report per host 7 days later exercises the memory.
-Writes sandbox/last_run_perf_<sqlite|postgresql>[_containers][_apps][_tickets][_runtime].json.
+Writes sandbox/last_run_perf_<sqlite|postgresql>[_containers][_apps][_tickets][_runtime][_macs].json.
 """
 
 import json
@@ -43,6 +46,8 @@ CONTAINERS = int(sys.argv[sys.argv.index("--containers") + 1]) if "--containers"
 TICKETS = "--tickets" in sys.argv
 APPS = int(sys.argv[sys.argv.index("--apps") + 1]) if "--apps" in sys.argv else 0
 RUNTIME = "--runtime" in sys.argv
+MACS = int(sys.argv[sys.argv.index("--macs") + 1]) if "--macs" in sys.argv else 0
+MAC_APP_ADVISORIES, MAC_APPS_PER_HOST = 100, 10
 PATHS = "--paths" in sys.argv  # tasks/spec-paths.md criterion 7; implies a runtime read
 HELD, TRUSTED = 3, 20  # keys each host holds and trusts
 # one host in 20 listens on the network (about 50 ways in); --entry-every 1 makes every host a way in, as Debian 13's sshd flaw
@@ -151,6 +156,42 @@ def advisories():
     return rows
 
 
+def apple_rows():
+    """The recorded macOS and Safari feeds as feeds.sync_apple stores them, and the lines (for each host's release)."""
+    from nimstead import apple
+    fix = ROOT / "api" / "tests" / "fixtures" / "macos"
+    lines = [ln for k in ("macOS", "Safari") for ln in apple.lines(json.loads((fix / f"sofa_{k.lower()}_v2.json").read_text(encoding="utf-8")), k)]
+    docs = {q.stem: json.loads(q.read_text(encoding="utf-8")) for q in (fix / "csaf").glob("*.json")}
+    csaf = {r["advisory"]: apple.csaf_cves(docs[r["advisory"]], ln["product"], r["version"]) for ln in lines for r in ln["releases"] if r["advisory"] in docs}
+    rows, _ = apple.records(lines, csaf)
+    return [{"id": rid, "ecosystem": "Apple", "package": pkg, "record": rec} for (rid, pkg), rec in rows.items()], {ln["package"]: ln for ln in lines}
+
+
+def mac_app_rows():
+    from nimstead import macapps
+    return [{"id": f"CVE-2026-9{i:02d}{k:03d}", "ecosystem": "MacApp", "package": key, "record": {
+        "id": f"CVE-2026-9{i:02d}{k:03d}", "aliases": [], "modified": "2026-12-01", "summary": "s",
+        "severity": [{"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H"}],
+        "affected": [{"package": {"ecosystem": "MacApp", "name": key}, "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": f"5.{k}"}]}]}]}}
+        for i, key in enumerate(sorted(macapps.KEYS)) for k in range(MAC_APP_ADVISORIES)]
+
+
+def mac_body(lines):
+    """A Mac's report, as agent 0.14.0 sends it: an older release of its major, the Safari it shipped with, curated apps."""
+    from nimstead import macapps
+    major = rnd.choice(("14", "15", "26"))
+    rel = rnd.choice(lines[f"macOS {major}"]["releases"][:-1])["version"]
+    safari = rnd.choice(lines["Safari 26"]["releases"])["version"]
+    bundles = rnd.sample(sorted(b for b in macapps.BUNDLES if b not in macapps.ESR), MAC_APPS_PER_HOST)
+    # most apps current; three behind, so each Mac has a few app findings as well as the OS's
+    apps = [{"ecosystem": "MacApp", "name": b, "version": "5.90" if j >= 3 else "5.10"} for j, b in enumerate(bundles)]
+    return {"os_name": f"macOS {rel}", "ecosystem": "macOS", "agent_version": "0.14.0",
+            "facts": {"os_id": "macos", "os_version_id": rel, "os_build": "25G300", "os_version_extra": None, "arch": "arm64"},
+            "packages": [{"ecosystem": "Apple", "name": f"macOS {major}", "version": rel}, {"ecosystem": "Apple", "name": "Safari", "version": safari}, *apps],
+            "collection": {"v": 1, "sources": {"sw_vers": {"state": "ok", "count": 1}, "safari": {"state": "ok", "count": 1},
+                                               "mac_apps": {"state": "ok", "count": len(apps)}}}}
+
+
 def rematch() -> float:
     """The hourly re-match of every asset (feeds.update_all's loop), in seconds."""
     from nimstead.db import Asset
@@ -207,6 +248,12 @@ def main():
     app = create_app(DB)
     with make_sessionmaker(DB)() as s:
         rows = advisories()
+        mac_lines = {}
+        if MACS:
+            apple, mac_lines = apple_rows()
+            rows += apple + mac_app_rows()
+            result["macs"] = MACS
+            result["apple_advisories"] = len(apple)
         t = time.perf_counter()
         for i in range(0, len(rows), 5000):
             s.execute(insert(Advisory), rows[i:i + 5000])
@@ -217,8 +264,16 @@ def main():
     signup(c, {"email": "perf@example.com", "password": "perf-test-password", "org_name": "Perf"})
     token = c.post("/api/enroll-tokens").json()["token"]
 
-    ingest, headers = [], []
+    ingest, headers, mac_ingest = [], [], []
     for n in range(ASSETS):
+        if MACS and n * MACS // ASSETS != (n + 1) * MACS // ASSETS:  # MACS of them, evenly spread
+            a = c.post("/api/agent/enroll", json={"token": token, "hostname": f"mac{n}", "ecosystem": "macOS"}).json()
+            t = time.perf_counter()
+            r = c.post("/api/agent/inventory", json=mac_body(mac_lines), headers={"Authorization": f"Bearer {a['agent_key']}"})
+            mac_ingest.append(time.perf_counter() - t)
+            ingest.append(mac_ingest[-1])
+            assert r.status_code == 200, r.text
+            continue
         a = c.post("/api/agent/enroll", json={"token": token, "hostname": f"host{n}", "ecosystem": ECO}).json()
         headers.append({"Authorization": f"Bearer {a['agent_key']}"})
         names = rnd.sample(range(UNIVERSE), PER_HOST)
@@ -241,6 +296,10 @@ def main():
     result["inventory_ingest"] = {"median_s": round(statistics.median(ingest), 3), "p95_s": round(ingest[int(len(ingest) * .95)], 3),
                                   "max_s": round(ingest[-1], 3)}
     print("inventory ingest", result["inventory_ingest"], flush=True)
+    if MACS:
+        mac_ingest.sort()
+        result["mac_ingest"] = {"count": len(mac_ingest), "median_s": round(statistics.median(mac_ingest), 3), "max_s": round(mac_ingest[-1], 3)}
+        print("mac ingest", result["mac_ingest"], flush=True)
     if CONTAINERS:
         result["containers_per_host"], result["images"], result["apps_per_image"] = CONTAINERS, IMAGES, APPS
         result["rematch_before_containers_s"] = rematch()
@@ -296,6 +355,11 @@ def main():
     chain_perf()
 
     result["rematch_all_s"] = rematch()
+    if MACS:
+        from nimstead.db import Finding
+        with make_sessionmaker(DB)() as s:
+            result["mac_open_findings"] = {eco: s.query(Finding).filter(Finding.ecosystem == eco, Finding.status == "open").count() for eco in ("Apple", "MacApp")}
+        print("mac open findings", result["mac_open_findings"], flush=True)
     if TICKETS:
         tickets_perf()
     # Windows fleet view (W22): the same number of Windows hosts, three months of updates, most hosts behind. Last, so the numbers above stay comparable.
@@ -319,7 +383,7 @@ def main():
     hosts = timed("GET /api/windows-updates/{kb} (drill down)", lambda: c.get(f"/api/windows-updates/{rows[0]['kb']}", params={"product": product}), 3)
     result["windows_updates_drilldown_kib"] = round(len(hosts.content) / 1024)
     timed("GET /api/summary (with Windows hosts)", lambda: c.get("/api/summary").json(), 3)
-    (ROOT / "sandbox" / f"last_run_perf_{result['db'].split('+')[0]}{'_containers' if CONTAINERS else ''}{'_apps' if APPS else ''}{'_tickets' if TICKETS else ''}{'_runtime' if RUNTIME else ''}{'_paths' if PATHS else ''}{'_every' + str(ENTRY_EVERY) if PATHS and ENTRY_EVERY != 20 else ''}.json").write_text(json.dumps(result, indent=2))
+    (ROOT / "sandbox" / f"last_run_perf_{result['db'].split('+')[0]}{'_containers' if CONTAINERS else ''}{'_apps' if APPS else ''}{'_tickets' if TICKETS else ''}{'_runtime' if RUNTIME else ''}{'_paths' if PATHS else ''}{'_macs' if MACS else ''}{'_every' + str(ENTRY_EVERY) if PATHS and ENTRY_EVERY != 20 else ''}.json").write_text(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

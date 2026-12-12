@@ -37,7 +37,7 @@ audit. Each finding was checked against the code, then fixed with a test that fa
 
 ## Second review (2026-12-12, at 35a645c)
 
-Two more independent read-only reviews of `git diff 9be2ad6...35a645c`, one for the server and one for the Mac agent and installer, plus a read of the web changes. Each finding below was checked against the code. Nothing is fixed yet.
+Two more independent read-only reviews of `git diff 9be2ad6...35a645c`, one for the server and one for the Mac agent and installer, plus a read of the web changes. Each finding below was checked against the code, then fixed with a test that failed first (27 is docs only): 20 c8de256, 21 7bbcba3, 22 415291f, 23 f78d160 and 5090ece, 24 23ee42b, 25 4cc0fd7, 26 0ef7203, 27 06bcbe8, 28 9abd9d6. The docs one-liner keeps `sudo ... sh` (item 24): the same PATH already picks `sudo`. `tickets.py` keeps its own `("Apple", "MacApp")`, since importing `remediate` there closes an import cycle.
 
 | # | Severity | Finding | Where | Fix |
 |---|----------|---------|-------|-----|

@@ -28,6 +28,7 @@ import platform
 import plistlib
 import posixpath
 import re
+import shlex
 import shutil
 import socket
 import ssl
@@ -7261,11 +7262,24 @@ def schedule(cfg, run=sh, unit_dir=SYSTEMD_DIR, systemd=None, launchd_dir=LAUNCH
             f.write(launchd_plist(cfg, cmd))
         os.chmod(path + ".new", 0o644)
         os.replace(path + ".new", path)
-        run(["launchctl", "bootout", f"system/{LAUNCHD_LABEL}"])  # loaded or not: bootstrapping a loaded label fails (T0)
-        rc, out = run(["launchctl", "bootstrap", "system", path])
-        if rc != 0:
-            raise AgentError(f"launchctl bootstrap failed (exit {rc}): {out.strip()[-300:]}")
-        msg = "scheduled: inventory every 6 hours and at startup"
+        if os.environ.get("XPC_SERVICE_NAME") == LAUNCHD_LABEL:
+            # inside the LaunchDaemon's own run (a runtime update, a new SCHEDULE_VERSION): bootout would stop this very
+            # run before bootstrap. A helper in its own session waits for the job (its process group leader) to end, then
+            # reloads; the 31 seconds keep the reload's RunAtLoad report clear of the server's inventory rate limit.
+            leader, label = os.getpgid(0), shlex.quote(f"system/{LAUNCHD_LABEL}")
+            leader = leader if leader > 1 else os.getpid()  # never wait on launchd itself; at most an hour either way
+            subprocess.Popen(["/bin/sh", "-c", f"i=0; while kill -0 {leader} 2>/dev/null && [ $i -lt 3600 ]; do sleep 1; "
+                              "i=$((i+1)); done; sleep 31; "
+                              f"launchctl bootout {label}; launchctl bootstrap system {shlex.quote(path)}"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             close_fds=True, start_new_session=True)
+            msg = "scheduled: inventory every 6 hours and at startup (the LaunchDaemon reloads once this run ends)"
+        else:
+            run(["launchctl", "bootout", f"system/{LAUNCHD_LABEL}"])  # loaded or not: bootstrapping a loaded label fails (T0)
+            rc, out = run(["launchctl", "bootstrap", "system", path])
+            if rc != 0:
+                raise AgentError(f"launchctl bootstrap failed (exit {rc}): {out.strip()[-300:]}")
+            msg = "scheduled: inventory every 6 hours and at startup"
     elif os.name == "nt":
         exe = _agent_cmd(cfg)[0]
         if not _in_program_files(exe):

@@ -248,6 +248,24 @@ def test_schedule_again_replaces_the_loaded_daemon(mac):
     assert run.loaded == {"systems.nimstead.agent"}
 
 
+def test_schedule_from_inside_the_daemon_hands_the_reload_to_a_detached_helper(mac, monkeypatch):
+    # review and audit: bootout stops the job that called it, so bootstrap never ran and the Mac stopped reporting until
+    # it rebooted (a runtime update, or a new SCHEDULE_VERSION, re-schedules from inside the LaunchDaemon's own run)
+    monkeypatch.setenv("XPC_SERVICE_NAME", "systems.nimstead.agent")
+    spawned = []
+    monkeypatch.setattr(agent.subprocess, "Popen", lambda cmd, **kw: spawned.append((cmd, kw)))
+    monkeypatch.setattr(agent.os, "getpgid", lambda pid: 4242, raising=False)  # launchd makes the job a group leader
+    run = FakeLaunchctl(loaded={"systems.nimstead.agent"})
+    msg = agent.schedule(CFG, run=run, launchd_dir=str(mac / "LaunchDaemons"))
+    assert not [c for c in run.calls if c[0] == "launchctl"]  # nothing that would stop this run
+    (cmd, kw), = spawned
+    script = cmd[-1]
+    assert cmd[0] == "/bin/sh" and kw.get("start_new_session") is True  # outside the job's process group
+    assert script.index("kill -0 4242") < script.index("launchctl bootout") < script.index("launchctl bootstrap")
+    assert str(mac / "LaunchDaemons" / "systems.nimstead.agent.plist") in script
+    assert (mac / "LaunchDaemons" / "systems.nimstead.agent.plist").exists() and "once this run ends" in msg
+
+
 def test_schedule_failure_on_a_mac_is_loud(mac):
     with pytest.raises(agent.AgentError, match="launchctl bootstrap"):
         agent.schedule(CFG, run=FakeLaunchctl(fail_bootstrap=True), launchd_dir=str(mac / "LaunchDaemons"))

@@ -28,6 +28,7 @@ import importlib.util
 import json
 import os
 import platform
+import plistlib
 import re
 import subprocess
 import sys
@@ -117,6 +118,27 @@ def uninstall() -> dict:
     return {"rc": rc, "out": out[-600:], "left_behind": left, "still_loaded": loaded}
 
 
+def reschedule_from_inside(api, args, last_seen) -> dict:
+    """T13: a runtime update re-schedules from inside the LaunchDaemon's own run, where bootout would stop that run before
+    bootstrap. Load a daemon whose run is `schedule`, and check launchd ends up with the report daemon loaded and running."""
+    path = f"/Library/LaunchDaemons/{LABEL}.plist"
+    sched = {"Label": LABEL, "ProgramArguments": [*args[:-1], "schedule"], "RunAtLoad": True}
+    sh("sudo", "tee", path, input=plistlib.dumps(sched).decode(), check=True)
+    sh("sudo", "launchctl", "bootout", f"system/{LABEL}")
+    sh("sudo", "launchctl", "bootstrap", "system", path, check=True)  # RunAtLoad: launchd runs `schedule` now
+    for _ in range(75):
+        time.sleep(2)
+        if asset(api)["last_seen"] != last_seen:  # the helper reloaded the report daemon and its RunAtLoad reported
+            break
+    rc, printed = sh("sudo", "launchctl", "print", f"system/{LABEL}")
+    now = json.loads(sh("sudo", "plutil", "-convert", "json", "-o", "-", path)[1])["ProgramArguments"]
+    out = {"loaded": rc == 0, "program": now, "reported": asset(api)["last_seen"] != last_seen,
+           "last_exit": re.findall(r"last exit code = (.*)", printed)[:1]}
+    note("rescheduled from inside the daemon", **out)
+    assert out["loaded"] and now[-1] == "report" and out["reported"], out
+    return out
+
+
 def scenario_bundled(api, rel_dir, agent, key) -> dict:
     publish(rel_dir, agent, key, with_runtime=True)
     token = api.post("/api/enroll-tokens", json={"sandbox": True}).json()["token"]
@@ -145,12 +167,13 @@ def scenario_bundled(api, rel_dir, agent, key) -> dict:
     rc, doctor = sh("sudo", args[0], "-I", AGENT, "--insecure-http", "doctor")
     note("doctor", rc=rc, lines=[ln for ln in doctor.splitlines() if "nimstead.agent" in ln or "FAIL" in ln][:6])
     assert f"{LABEL} loaded" in doctor, doctor[-1500:]
+    reloaded = reschedule_from_inside(api, args, second)
     owner = sh("stat", "-f", "%Su:%Sg %Lp", "/etc/nimstead/agent.json")[1].strip()
     removed = uninstall()
     note("uninstall", **removed)
     assert removed["rc"] == 0 and not removed["left_behind"] and not removed["still_loaded"], removed
     return {"ok": True, "os_name": a["os_name"], "program": args[0], "first_report": first, "second_report": second,
-            "config_owner": owner, "python_in_config": cfg.get("python"), "uninstall": removed}
+            "config_owner": owner, "python_in_config": cfg.get("python"), "reschedule_from_inside": reloaded, "uninstall": removed}
 
 
 def scenario_clt(api, rel_dir, agent, key) -> dict:

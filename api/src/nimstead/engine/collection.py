@@ -399,8 +399,8 @@ def mac_installs(inv: Inventory) -> list[Install]:
             out.append(Install("macos", apple.ECOSYSTEM, (name,), v, f"macOS {v}" + (f" ({build})" if build else ""), "sw_vers", "sw_vers", True,
                                comparable=ok))
         elif name == "Safari":
-            ok = _mac_version(ver)
-            out.append(Install("macos", apple.ECOSYSTEM, (f"Safari {ver.split('.')[0]}" if ok else "Safari",), ver, f"Safari {ver}",
+            ok, major = _mac_version(ver), re.match(r"\d{1,3}", ver)  # unorderable keeps its line, so its open findings hold
+            out.append(Install("macos", apple.ECOSYSTEM, (f"Safari {major[0]}" if major else "Safari",), ver, f"Safari {ver}",
                                "Safari's Info.plist", "safari", True, comparable=ok))
     for p in inv.packages:  # curated apps by exact bundle identifier; anything else an agent sent is ignored
         if p.get("ecosystem") == macapps.ECOSYSTEM and (hit := macapps.identify(p["name"], p["version"])):

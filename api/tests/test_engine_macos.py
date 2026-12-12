@@ -367,7 +367,14 @@ def test_a_macs_findings_reach_progress_a_ticket_and_the_evidence_pack(env, tmp_
     assert "mac-1" in json.dumps(body) and open_mac[0]["vuln_id"] in json.dumps(body)
 
 
-@pytest.mark.parametrize("version,safari,product", [("26.7.2-rc", "27.2", "macOS 26"), ("26.7.2", "27.2b", "Safari")])
+@pytest.mark.parametrize("version,safari,product", [("26.7.2-rc", "27.2", "macOS 26"), ("26.7.2", "27.2b", "Safari 27")])
 def test_a_version_the_comparator_cant_order_is_undetermined_never_clean(version, safari, product):
     vs = [v for v in evaluate(mac(version, safari=safari), CONTENT) if v.product == product]
     assert vs and all(v.outcome == Outcome.UNDETERMINED for v in vs)
+
+
+def test_an_unorderable_safari_holds_its_open_findings_never_closes_them_as_removed():
+    # second review: "27.2b" was keyed "Safari", not "Safari 27", so with Safari read in full its open findings looked uninstalled
+    cve = sorted(r["aliases"][0] for r in RECORDS[("Apple", "Safari 27")])[0]
+    [held] = [v for v in evaluate(mac(safari="27.2b"), CONTENT, [("Apple", "Safari 27", cve)]) if v.vuln_id == cve]
+    assert held.outcome == Outcome.UNDETERMINED

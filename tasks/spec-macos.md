@@ -58,7 +58,8 @@ tickets and evidence pack as everything else. The auditor who asks "are the lapt
   `Info.plist`, using the same advisories, only where NVD's configuration doesn't restrict the CVE to another platform.
   Each app finding says how its rule was proven, as Windows app findings do (W13).
 - **M8.** A remediation plan that includes a Mac is refused for that Mac with words: "Nimstead doesn't update macOS yet.
-  Update with Software Update or your MDM; the next report closes these findings." Nothing runs on the Mac.
+  Update with Software Update or your MDM; the next report closes these findings." Nothing runs on the Mac. (Review item 25: a
+  Mac app's finding names the app's own updater instead of Software Update.)
 - **M9.** The Macs appear everywhere findings do: Findings, Fix first, Progress, owners, tickets and the evidence pack,
   with no screen special-cased beyond the OS name and icon.
 

@@ -225,7 +225,7 @@ def body(g: dict, cfg: TicketSettings, st: Style) -> str:
         todo = [f"Change the setting {pkg} to its secure value (Nimstead can apply it from Remediation)."]
     elif g["ecosystem"] == "Lifecycle":
         todo = [f"{pkg} is past its end of support: upgrade to a supported release or replace it."]
-    elif g["fixes"].get(pkg) and g["ecosystem"] in ("Apple", "MacApp"):  # remediate.MAC_REFUSAL: a Mac updates itself
+    elif g["fixes"].get(pkg) and g["ecosystem"] in ("Apple", "MacApp"):  # remediate.MAC_ECOSYSTEMS (not imported: a cycle): a Mac updates itself
         how = "Software Update or your MDM" if g["ecosystem"] == "Apple" else "the app's own updater or your MDM"
         todo = [f"Update {pkg} ({g['ecosystem']}) to {g['fixes'][pkg]} or later with {how}: Nimstead doesn't update Macs."]
     elif g["fixes"].get(pkg):

@@ -64,7 +64,7 @@ Matching produces one finding per driver name and hash, even when copies occur i
 ## Limits by operation
 
 - Remote Windows scans collect findings but cannot apply fixes.
-- Macs are never remediated: Software Update or an MDM applies their fixes.
+- Macs are never remediated: Software Update, an app's own updater or an MDM applies their fixes.
 - Java archive and application scans require local opt-in.
 - Some Windows updates cannot be removed. The plan must state its rollback limits.
 - Linux package rollback does not necessarily reverse package-script effects outside restored files.

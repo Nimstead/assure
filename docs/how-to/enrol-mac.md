@@ -37,7 +37,7 @@ Mac settings aren't checked yet. [Supported platforms](../reference/platforms.md
 
 ## Fixing what it finds
 
-Nimstead doesn't update Macs yet. A Mac finding has no **Plan fix** button. It says to update with Software Update or your MDM, and the next report closes the findings that the update fixed. Fix first names Mac updates with the other fixes it can't plan.
+Nimstead doesn't update Macs yet. A Mac finding has no **Plan fix** button. It says to update with Software Update (a Mac app: its own updater) or your MDM, and the next report closes the findings that the update fixed. Fix first names Mac updates with the other fixes it can't plan.
 
 ## Check or remove the agent
 

@@ -66,3 +66,15 @@ def test_auto_mode_never_plans_for_a_mac(env):
     remediate.auto_remediate(s, mac_host)
     s.commit()
     assert jobs(s) == 0
+
+
+APP_WORDS = "Nimstead doesn't update Mac apps yet. Update with the app's own updater or your MDM; the next report closes these findings."
+
+
+def test_a_mac_apps_refusal_names_its_own_updater_not_software_update(env):
+    # second review: a Chrome finding told the user to run Software Update, which never updates Chrome
+    assert remediate.fix_path("MacApp", "google:chrome")["refusal"] == APP_WORDS
+    c, s, hosts = setup(env)
+    r = c.post("/api/remediation/jobs", json={"asset_id": hosts["mac-1"], "ecosystem": "MacApp", "package": "google:chrome"})
+    assert r.status_code in (400, 409, 422) and r.json()["detail"] == APP_WORDS
+    assert jobs(s) == 0

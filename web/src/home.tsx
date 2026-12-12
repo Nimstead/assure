@@ -126,7 +126,7 @@ export function Home() {
                 {/* named, each a link: a fix that can't be planned here is still the work to do */}
                 {named(behind)}
               </>}{" "}
-              {later.some((a) => isMac(a.ecosystem)) && <>Nimstead doesn't update Macs yet: Software Update or your MDM does, and the next report closes their findings.{" "}</>}
+              {later.some((a) => isMac(a.ecosystem)) && <>Nimstead doesn't update Macs yet: Software Update, an app's own updater or your MDM does, and the next report closes their findings.{" "}</>}
               <Link to="/findings" search={filtersToSearch({ ...parseFilters({}), fixable: true, group: "package" })} className="font-medium text-ink underline">Every fix, by package</Link></p>
           </>
         )}

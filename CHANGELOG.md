@@ -10,7 +10,7 @@ Agent 0.14.0. No database migration. A server that loaded NVD history before thi
 - **Macs.** The same install command enrols a Mac (Apple silicon or Intel). It brings its own hash-checked Python and runs as a root LaunchDaemon, so it reports with nobody signed in. See [Enrol a Mac](docs/how-to/enrol-mac.md).
 - **macOS and Safari against Apple's own advisories.** Apple's CSAF documents are the source of record and SOFA the index. A Background Security Improvement counts as installed, and a CVE fixed by both updates is counted once. A macOS version Apple no longer patches is a finding naming the oldest one it does.
 - **35 common Mac apps** (Chrome, Firefox and ESR, Zoom, VLC, Acrobat, the JetBrains IDEs and more) are found by bundle identifier and matched against NVD. Each finding says whether its rule has been seen on a real Mac.
-- **Nimstead doesn't update Macs.** A Mac finding says to use Software Update or your MDM, and the next report closes what the update fixed.
+- **Nimstead doesn't update Macs.** A Mac finding says to use Software Update (or, for a Mac app, its own updater) or your MDM, and the next report closes what the update fixed.
 
 ### Added
 - macOS agent: `collect_macos` reads `sw_vers`, Safari's `Info.plist` and curated apps' `Info.plist` (sources `sw_vers`, `safari`, `mac_apps`). `install.sh` installs the pinned runtime (`agent/macos-runtime.json`, signed under the manifest's `mac_runtimes` key) or, failing that, the Command Line Tools' Python only if root alone can change it. `doctor` and `uninstall` know the LaunchDaemon.

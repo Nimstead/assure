@@ -310,7 +310,7 @@ def test_a_mac_app_finding_says_how_its_rule_was_proven(env):
     assert c.post("/api/agent/inventory", json=inv.to_doc(), headers={"Authorization": f"Bearer {a['agent_key']}"}).status_code == 200
     [f] = [f for f in c.get("/api/findings").json() if f["vuln_id"] == "CVE-2099-5001"]
     assert (f["ecosystem"], f["package"], f["rule_evidence"], f["plannable"]) == ("MacApp", "google:chrome", "real name", False)
-    assert f["refusal"].startswith("Nimstead doesn't update macOS yet.")
+    assert f["refusal"].startswith("Nimstead doesn't update Mac apps yet.")
 
 
 def test_two_copies_of_an_app_on_a_mac_show_the_oldest_and_name_the_other(env):

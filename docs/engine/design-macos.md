@@ -28,7 +28,7 @@ Grading: a range from Apple's CSAF document can give a confirmed verdict. One fr
 
 A Background Security Improvement (`os_version_extra` "(a)") orders after its base release and before the next
 (`apple_cmp`). It fixes its own base release only: the next release reopens the range, until the release that carries
-the fix for everyone.
+the fix for everyone. Until SOFA names that release, the range stays open from the next release: never clean.
 
 ## Closing
 

@@ -333,3 +333,18 @@ def test_a_bsi_on_or_after_the_release_that_fixes_a_cve_doesnt_move_the_fix():
     rows, _ = apple.records([line], {})
     [rec] = rows.values()
     assert affected(rec, "26.3") and not affected(rec, "26.4") and not affected(rec, "26.4 (a)")
+
+
+def test_a_bsi_only_cve_with_a_later_release_and_no_superseded_by_yet_stays_open_from_that_release():
+    # second review: 26.3.2 shipped without this CVE and SOFA hadn't named the release that carries it, so the CVE got no row
+    # at all: Macs read not vulnerable, and a row stored earlier was withdrawn, closing its findings with nothing fixed
+    line = {"package": "macOS 26", "product": "macOS",
+            "releases": [{"version": v, "advisory": n, "cves": [], "date": "2026-03-01", "url": None, "revision": "1"}
+                         for v, n in (("26.3.1", "1"), ("26.3.2", "2"))],
+            "bsis": [{"version": "26.3.1 (a)", "base": "26.3.1", "build": "25D2140", "cves": ["CVE-2026-20643"],
+                      "date": "2026-03-17", "superseded_by": None}]}
+    rows, n = apple.records([line], {})
+    [rec] = rows.values()
+    assert n["bsi_only"] == 1
+    assert affected(rec, "26.3") and affected(rec, "26.3.1") and not affected(rec, "26.3.1 (a)")
+    assert affected(rec, "26.3.2")  # no release is known to carry it yet: open, never clean

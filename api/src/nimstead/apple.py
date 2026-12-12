@@ -92,9 +92,9 @@ def csaf_cves(doc: dict, product: str, version: str) -> set[str] | None:
             and set((v.get("product_status") or {}).get("fixed") or []) & ids}
 
 
-def _events(fix: str | None, bsis: list[dict], releases: list[str]) -> list[dict] | None:
+def _events(fix: str | None, bsis: list[dict], releases: list[str]) -> list[dict]:
     """One CVE's range: affected from the start; each BSI fixes its own release only, so the range opens again at the next
-    release, until `fix`, the release that carries it for everyone. None: nothing fixes it for everyone."""
+    release, until `fix`, the release that carries it for everyone. No `fix` yet (SOFA hasn't named it): open from there."""
     events = [{"introduced": "0"}]
     for b in bsis:
         if fix and apple_cmp(b["version"], fix) >= 0:
@@ -104,7 +104,7 @@ def _events(fix: str | None, bsis: list[dict], releases: list[str]) -> list[dict
         if nxt is None or (fix and apple_cmp(nxt, fix) >= 0):
             return events  # nothing ships between this BSI and the fix for everyone
         events.append({"introduced": nxt})
-    return [*events, {"fixed": fix}] if fix else None
+    return [*events, {"fixed": fix}] if fix else events
 
 
 def records(line_list: list[dict], csaf: dict[str, set[str] | None], details: dict | None = None) -> tuple[dict, dict]:
@@ -134,8 +134,7 @@ def records(line_list: list[dict], csaf: dict[str, set[str] | None], details: di
         for cve in sorted(set(first) | set(by_cve)):
             rel, bsis = first.get(cve), by_cve.get(cve, [])
             fix = rel["version"] if rel else next((b["superseded_by"] for b in bsis if b["superseded_by"]), None)
-            if (events := _events(fix, bsis, versions)) is None:
-                continue
+            events = _events(fix, bsis, versions)
             if rel is None:
                 n["bsi_only"] += 1
                 rel = {"advisory": None, "date": bsis[0]["date"], "url": None, "source": "sofa"}

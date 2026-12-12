@@ -214,3 +214,77 @@ def test_end_of_support_syncs_for_macs_and_a_linux_only_org_syncs_as_before(monk
     s.commit()
     assert "eol" in feeds.update_all(s) and eol == [1]
     assert lifecycle.MACOS_EOL in lifecycle.eol_products()
+
+
+# --- T13 review and security audit ---
+
+def test_a_bsi_with_no_release_after_it_yet_is_stored_not_a_crash():
+    # review: a BSI on the newest release, with no SupersededBy yet (days or weeks after Apple posts one), raised
+    # AttributeError and stopped every Apple row refreshing until the next release shipped
+    line = {"package": "macOS 26", "product": "macOS",
+            "releases": [{"version": "26.3.1", "advisory": "1", "cves": [], "date": "2026-03-01", "url": None, "revision": "1"}],
+            "bsis": [{"version": "26.3.1 (a)", "base": "26.3.1", "build": "25D2140", "cves": ["CVE-2026-20643"],
+                      "date": "2026-03-17", "superseded_by": None}]}
+    rows, n = apple.records([line], {})
+    (rid, _), rec = next(iter(rows.items()))
+    assert rid == "APPLE-26_3_1_a-CVE-2026-20643" and n["bsi_only"] == 1
+    assert "None" not in rec["summary"] and "26.3.1 (a)" in rec["summary"]
+    assert affected(rec, "26.3.1") and not affected(rec, "26.3.1 (a)")
+
+
+def test_a_failed_refetch_keeps_the_last_csaf_list(s):
+    # review: a revised advisory whose fetch failed fell back to SOFA's list for a run: grades fell from confirmed to
+    # reasonable, a CVE the CSAF left out opened, and the next run closed it as withdrawn with nothing changed on any Mac
+    a = Apple()
+    a.sync(s)
+    before = rows(s)
+    for o in a.macos["OSVersions"]:
+        for r in o["SecurityReleases"]:
+            if (r.get("Advisory") or {}).get("Number") == "149719":
+                r["Advisory"]["Revision"] = "2"
+    a.throttle["149719"] = 99  # 429 every time
+    n = a.sync(s)
+    assert n["csaf_failed"] == UNRECORDED + 1 and n["inserted"] == n["updated"] == n["withdrawn"] == 0
+    assert rows(s) == before and find(s, "CVE-2026-111497", "macOS 26")["database_specific"]["source"] == "csaf"
+
+
+def test_a_major_sofa_stops_listing_keeps_its_rows(s):
+    # audit: SOFA dropping a major after Apple's support ends closed every CVE finding on those Macs as "withdrawn"
+    a = Apple()
+    a.sync(s)
+    a.macos["OSVersions"] = [o for o in a.macos["OSVersions"] if not o["OSVersion"].endswith(" 15")]
+    n = a.sync(s)
+    assert n["withdrawn"] == 0 and rows(s, "macOS 15") and not any(r.get("withdrawn") for r in rows(s, "macOS 15").values())
+
+
+def test_a_feed_that_would_withdraw_most_rows_is_refused_and_the_last_good_rows_stay(s):
+    # audit: a valid but emptied SOFA feed withdrew every macOS row, closing every Mac finding in every org
+    a = Apple()
+    a.sync(s)
+    before = rows(s)
+    for o in a.macos["OSVersions"]:
+        o["SecurityReleases"] = o["SecurityReleases"][:1]
+    with pytest.raises(ValueError, match="withdraw"):
+        a.sync(s)
+    s.rollback()
+    assert rows(s) == before
+
+
+def test_a_csaf_that_drops_most_of_sofas_cves_isnt_trusted_or_kept(s):
+    # audit: a CSAF served cut short once was cached until SOFA's revision moved, and its missing CVEs were withdrawn
+    a = Apple()
+    full = a.csaf["149719"]
+    a.csaf["149719"] = {**full, "vulnerabilities": full["vulnerabilities"][:3]}
+    n = a.sync(s)
+    assert n["csaf_failed"] == UNRECORDED + 1 and find(s, "CVE-2026-111497", "macOS 26")["database_specific"]["source"] == "sofa"
+    a.csaf["149719"], a.calls = full, []
+    a.sync(s)
+    assert a.calls.count(apple.CSAF_PREFIX + "149719.json") == 1  # not cached: read again, and now it's whole
+    assert find(s, "CVE-2026-111497", "macOS 26")["database_specific"]["source"] == "csaf"
+
+
+def test_a_csaf_that_isnt_an_object_is_a_failed_read_not_a_failed_sync(s):
+    a = Apple()
+    a.csaf["149719"] = ["not", "a", "document"]
+    n = a.sync(s)
+    assert n["csaf_failed"] == UNRECORDED + 1 and rows(s, "macOS 26")

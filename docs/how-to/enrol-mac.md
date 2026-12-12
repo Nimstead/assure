@@ -31,7 +31,7 @@ If the server has no signed release with a Mac runtime, the installer uses the C
 - **macOS** against Apple's security content for every macOS version Apple still patches. Apple's own CSAF document for each release is the source of record. SOFA's feed indexes the releases and fills in where Apple has published no CSAF document. A Mac with a Background Security Improvement installed is judged with it.
 - **Safari** against Safari's own advisories. A CVE that the macOS update also fixes is counted once, on the macOS row.
 - **End of support:** a macOS version Apple no longer patches is a finding naming the oldest version it still does.
-- **35 common apps** (Chrome, Firefox and Firefox ESR, Zoom, VLC, Acrobat, the JetBrains IDEs, Docker Desktop and others) from `/Applications` and each user's `~/Applications`, matched by bundle identifier against NVD. Each finding says whether its rule has been seen on a real Mac. Apps outside the list stay inventory, with no guessed matches.
+- **35 common apps** (Chrome, Firefox and Firefox ESR, Zoom, VLC, Acrobat, the JetBrains IDEs, Docker Desktop and others) from `/Applications` and each user's `~/Applications`, matched by bundle identifier against NVD. Each finding says whether its rule has been seen on a real Mac. Apps outside the list stay inventory, with no guessed matches. They need the server's one-off NVD history load ([Deploy the server](deploy-server.md)); a server that loaded it before 0.18.0 loads it once more.
 
 Mac settings aren't checked yet. [Supported platforms](../reference/platforms.md#macos-collection) lists the limits.
 

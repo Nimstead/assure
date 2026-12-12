@@ -4,7 +4,7 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
-Agent 0.14.0. No database migration.
+Agent 0.14.0. No database migration. A server that loaded NVD history before this release loads it once more for Mac apps (`python -m nimstead.feeds nvd 2023 2024 2025 2026`, as in [Deploy the server](docs/how-to/deploy-server.md)): until then they're matched against the last few days of NVD only.
 
 ### Highlights
 - **Macs.** The same install command enrols a Mac (Apple silicon or Intel). It brings its own hash-checked Python and runs as a root LaunchDaemon, so it reports with nobody signed in. See [Enrol a Mac](docs/how-to/enrol-mac.md).

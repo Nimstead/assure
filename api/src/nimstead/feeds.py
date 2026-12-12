@@ -558,8 +558,10 @@ def sync_apple(session: Session, client=None, sleep=time.sleep) -> dict:
     SOFA's two v2 feeds are read whole first: a schema it doesn't promise raises ValueError and nothing is written. Each
     release's CSAF document is fetched only when SOFA's revision for it is newer than the one read before, at most one a
     second, with an identifying User-Agent and backoff on 429 (Apple's CDN refused a request without one). A CSAF that can't
-    be fetched leaves SOFA's list standing for that release this run, and it's tried again next run. Rows no release names
-    any more are kept, marked withdrawn. One commit at the end."""
+    be fetched or read, or that lacks most of SOFA's CVEs for its release, isn't kept: the list read before stands (SOFA's
+    if none), and it's tried again next run. Rows no release names any more are kept, marked withdrawn, unless SOFA no
+    longer lists their line at all; a run that would withdraw more than a quarter of them raises ValueError. One commit at
+    the end."""
     http = _client(client)
     ua = {"User-Agent": f"Nimstead-Assure/{updates.current_version()} (+https://nimstead.systems)", "Accept": "application/json"}
 
@@ -595,14 +597,17 @@ def sync_apple(session: Session, client=None, sleep=time.sleep) -> dict:
             if last is not None:
                 sleep(max(0.0, 1.0 - (time.monotonic() - last)))
             try:
-                doc = get(url, 16 << 20)
-            except (httpx.HTTPError, ValueError) as e:
-                log.warning("Apple CSAF %s not read, SOFA's list stands for it this run: %s", num, e)
+                got = apple.csaf_cves(get(url, 16 << 20), ln["product"], r["version"])
+                if got is not None and r["cves"] and len(set(r["cves"]) - got) * 2 > len(r["cves"]):
+                    raise ValueError(f"names {len(got)} CVEs and lacks most of SOFA's {len(r['cves'])}: served cut short?")
+            except (httpx.HTTPError, ValueError, AttributeError, TypeError) as e:
                 n["csaf_failed"] += 1
+                if have and have.get("version") == r["version"]:  # read before: that list stands, not SOFA's
+                    csaf[num] = None if have["cves"] is None else set(have["cves"])
+                log.warning("Apple CSAF %s not read, %s stands for it this run: %s", num, "the last one read" if num in csaf else "SOFA's list", e)
                 continue
             finally:
                 last = time.monotonic()
-            got = apple.csaf_cves(doc, ln["product"], r["version"])
             seen[num] = {"rev": r["revision"] if r["revision"].isdigit() else "0", "version": r["version"], "cves": None if got is None else sorted(got)}
             csaf[num] = got
             n["csaf_fetched"] += 1
@@ -615,8 +620,12 @@ def sync_apple(session: Session, client=None, sleep=time.sleep) -> dict:
             ins.append(row)
         elif have[(rid, pkg)] != rec:
             upd.append(row)
+    listed = {ln["package"] for ln in line_list}  # a major SOFA stops listing (end of support) keeps its rows: still true
     gone = [{"id": rid, "ecosystem": apple.ECOSYSTEM, "package": pkg, "modified": rec.get("modified", ""), "record": {**rec, "withdrawn": True}}
-            for (rid, pkg), rec in have.items() if (rid, pkg) not in rows and not rec.get("withdrawn")]
+            for (rid, pkg), rec in have.items() if (rid, pkg) not in rows and not rec.get("withdrawn") and pkg in listed]
+    live = sum(not rec.get("withdrawn") for rec in have.values())
+    if len(gone) > max(50, live // 4):  # Apple pulls a release now and then, never most of them: a feed cut short
+        raise ValueError(f"this run would withdraw {len(gone)} of {live} Apple rows: refused, the last good rows stay")
     session.merge(Advisory(id=APPLE_CSAF_STATE[0], ecosystem=APPLE_CSAF_STATE[1], package=APPLE_CSAF_STATE[2], modified=now().isoformat(), record=seen))
     out = {**n, **counts, "rows": len(rows), "inserted": len(ins), "updated": len(upd), "withdrawn": len(gone)}
     _flush(session, ins, upd + gone)  # empties the lists

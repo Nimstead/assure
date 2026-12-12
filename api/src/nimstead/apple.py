@@ -139,13 +139,14 @@ def records(line_list: list[dict], csaf: dict[str, set[str] | None], details: di
             if rel is None:
                 n["bsi_only"] += 1
                 rel = {"advisory": None, "date": bsis[0]["date"], "url": None, "source": "sofa"}
-            num = rel["advisory"] or fix.replace(".", "_")
+            shown = fix or bsis[-1]["version"]  # a BSI with nothing after it yet: its own version is the fix there
+            num = rel["advisory"] or re.sub(r"\W+", "_", shown).strip("_")
             d = details.get(cve) or {}
             what = ": ".join(x for x in (d.get("Component"), d.get("Impact")) if isinstance(x, str) and x)[:400]
             rid = f"APPLE-{num}-{cve}"
             rows[(rid, ln["package"])] = {
                 "id": rid, "aliases": [cve], "modified": rel["date"],
-                "summary": (f"{what} (fixed in {ln['package']}" + (f", {fix})" if fix else ")")) if what else f"Fixed in {ln['product']} {fix}",
+                "summary": f"{what} (fixed in {ln['package']}, {shown})" if what else f"Fixed in {ln['product']} {shown}",
                 "database_specific": {"advisory": rel["advisory"], "source": rel["source"], "released": rel["date"], "url": rel["url"],
                                       **({"bsi": [{"version": b["version"], "build": b["build"]} for b in bsis]} if bsis else {})},
                 "affected": [{"package": {"ecosystem": ECOSYSTEM, "name": ln["package"]}, "ranges": [{"type": "ECOSYSTEM", "events": events}]}]}

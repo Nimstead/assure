@@ -435,7 +435,8 @@ def _evaluate_macos(inv: Inventory, c: Content, prior) -> list[Verdict]:
     os_ = next((i for i in found if i.source == "sw_vers"), None)
     current = None
     if os_:  # past its end, no advisory isn't evidence: what reads not vulnerable on that major is undetermined
-        eol = _mac_end_of_life(inv, c, os_.keys[0].split(" ")[1])
+        major = os_.keys[0].split(" ")[1]
+        eol = _mac_end_of_life(inv, c, ".".join(os_.version.split(".")[:2]) if major == "10" else major)  # 10.15 is its own cycle
         if eol.outcome == Outcome.VULNERABLE:
             out = [replace(v, outcome=Outcome.UNDETERMINED, reason="end-of-life", grade=None)
                    if v.product == os_.keys[0] and v.outcome == Outcome.NOT_VULNERABLE else v for v in out]

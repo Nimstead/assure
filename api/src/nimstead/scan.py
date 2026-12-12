@@ -11,7 +11,7 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from nimstead import containers, evidence, lifecycle, linconfig, msproducts, risk, runtime, winapps, winconfig, windrivers
+from nimstead import containers, evidence, lifecycle, linconfig, macapps, msproducts, risk, runtime, winapps, winconfig, windrivers
 from nimstead.db import Advisory, Asset, AssetAccess, Cvss, Epss, Finding, InstalledPackage, Kev, now
 from nimstead.match import Match, canonical_id
 from nimstead.notify import notify
@@ -201,7 +201,7 @@ def _engine(s: Session, asset: Asset, pkgs: list, matches: list, seen: set, prio
             rec = {"_risk": (90, "fix-now", [v.summary or key[2], "Upgrade to a supported release"])}  # as Windows end of support (host_checks)
             matches.append((key, key[0], key[1], v.instance or key[1], Match(key[2], [key[2]], None, v.summary or "", rec)))
             continue
-        if key[0] in (winapps.ECOSYSTEM, msproducts.ECOSYSTEM):  # the oldest affected install is the finding's row, later ones named in its summary (DECISIONS 73)
+        if key[0] in (winapps.ECOSYSTEM, msproducts.ECOSYSTEM, macapps.ECOSYSTEM):  # the oldest affected install is the finding's row, later ones named in its summary (DECISIONS 73)
             vs = sorted(vs, key=lambda v: winapps.appver_parts(v.version))
             also[key] = {o.version: o.fixed for o in vs[1:]}
         v = vs[0]

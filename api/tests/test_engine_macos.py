@@ -182,6 +182,12 @@ def test_a_mac_past_its_majors_end_gets_one_finding_naming_the_oldest_supported_
     assert os_ and not [v for v in os_ if v.outcome == Outcome.NOT_VULNERABLE] and {v.reason for v in os_ if v.outcome == Outcome.UNDETERMINED} == {"end-of-life"}
 
 
+def test_catalina_is_judged_on_its_own_cycle_not_on_10():
+    # review: macOS 10.x majors are endoflife.date cycles like "10.15"; the cycle was "10", which it doesn't list
+    [e] = [v for v in evaluate(mac("10.15.7", safari="15.6.1", build="19H2026"), eol_content()) if v.vuln_id and v.vuln_id.startswith("EOL:")]
+    assert (e.vuln_id, e.outcome) == ("EOL:macos-10.15", Outcome.VULNERABLE) and "macOS 10.15" in e.summary
+
+
 def test_a_supported_major_says_so_and_unknown_support_is_undetermined():
     [e] = [v for v in evaluate(mac("26.7.3"), eol_content()) if v.vuln_id == "EOL:macos-26"]
     assert e.outcome == Outcome.NOT_VULNERABLE
@@ -293,6 +299,21 @@ def test_a_mac_app_finding_says_how_its_rule_was_proven(env):
     [f] = [f for f in c.get("/api/findings").json() if f["vuln_id"] == "CVE-2099-5001"]
     assert (f["ecosystem"], f["package"], f["rule_evidence"], f["plannable"]) == ("MacApp", "google:chrome", "real name", False)
     assert f["refusal"].startswith("Nimstead doesn't update macOS yet.")
+
+
+def test_two_copies_of_an_app_on_a_mac_show_the_oldest_and_name_the_other(env):
+    # review: the row was whichever copy sorted first as text ("99.0" after "158.0"), with no "Also affected" line
+    from test_api import user
+    s = make_sessionmaker(env)()
+    s.merge(Advisory(id="CVE-2099-5001", ecosystem="MacApp", package="google:chrome", modified="2026-12-01", record=chrome_record()))
+    s.commit()
+    c = user(env)
+    token = c.post("/api/enroll-tokens").json()["token"]
+    a = c.post("/api/agent/enroll", json={"token": token, "hostname": "mac-1", "os_name": "macOS 26.7.2", "ecosystem": "macOS"}).json()
+    inv = mac(apps=[("com.google.Chrome", "158.0.8127.108"), ("com.google.Chrome", "99.0.4844.51")], sources=APPS_OK)
+    assert c.post("/api/agent/inventory", json=inv.to_doc(), headers={"Authorization": f"Bearer {a['agent_key']}"}).status_code == 200
+    [f] = [f for f in c.get("/api/findings").json() if f["vuln_id"] == "CVE-2099-5001"]
+    assert f["installed_version"] == "99.0.4844.51" and "Also affected on this host: 158.0.8127.108" in f["summary"]
 
 
 # --- Checkpoint C: a Mac's findings flow everywhere a finding goes: Progress, a ticket, the evidence pack ---

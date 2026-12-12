@@ -291,6 +291,9 @@ A fact that couldn't be read is `null`, never empty. If `sw_vers` can't be read,
 ## T13 Review
 - Independent code review and security audit of the branch (the hostile-plist and tarball paths, the fetcher, the
   install script). Every finding fixed with a test that fails first.
+- **Done 2026-12-12:** 19 findings fixed (one high: the agent script root ran sat in Homebrew's `/usr/local/lib` on
+  Intel), 5 left with reasons. Record: `tasks/review-macos.md`. The two launchd and installer fixes are proven on both
+  runners (run 48907554995).
 
 ## T14 Ship 0.18.0 (not in this goal)
 - PR, CI green, squash-merge, tag.

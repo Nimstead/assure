@@ -1,0 +1,36 @@
+# macOS phase: code review and security audit (T13)
+
+Two independent read-only reviews of `git diff 9be2ad6...macos`, 2026-12-12: a code review (at 92b7da9) and a security
+audit. Each finding was checked against the code, then fixed with a test that failed first, unless marked otherwise.
+
+## Fixed
+
+| # | Finding | Who | Fix | Commit |
+|---|---------|-----|-----|--------|
+| 1 | **High.** The root LaunchDaemon ran `/usr/local/lib/nimstead/nimstead_agent.py`. On an Intel Mac Homebrew gives its user `/usr/local/lib`, so they could swap the script and get root. | both | The agent lives in `/Library/Application Support/Nimstead/agent` (root:wheel all the way up). `schedule()` refuses a script a user can change, as it did the interpreter. | 3acb769 |
+| 2 | `_root_only` judged where a link pointed, but launchd ran the link, which a user could repoint. | audit | `schedule()` resolves both paths, checks them, and writes the resolved paths into the plist. | 3acb769 |
+| 3 | Re-scheduling from inside the LaunchDaemon (a runtime update, a new `SCHEDULE_VERSION`) ran `launchctl bootout`, which stopped that same run before `bootstrap`: the Mac stopped reporting until it rebooted. | both | Inside the job, `schedule()` writes the plist and hands the reload to a helper in its own session, which waits for the job to end. Proven on both runners (run 48907554995): loaded, reporting, last exit 0. | 8cb0a66 |
+| 4 | A user's link to `/net/<host>/x` in `~/Applications` made root's `realpath` mount that host, and hang if it never answered. | audit | A linked bundle is read with `readlink`, never followed. | 809f1e7 |
+| 5 | A share a user mounted on their own `~/Applications` was read as root. | audit | A user's folder or bundle on another volume isn't read; the source says so. | 809f1e7 |
+| 6 | `listdir` of millions of files exhausted memory before the 2,000-app cap applied. | audit | Folder entries are read one at a time, against a budget of 50,000. | 809f1e7 |
+| 7 | An EIO from a hostile share inside the ESR read crashed the whole report. | audit | An unreadable `update-settings.ini` means not ESR. | 809f1e7 |
+| 8 | Acrobat Pro (one folder down) was never found, yet reported as "read in full, not installed". | review | Apps in a vendor folder one level down are read. | 809f1e7 |
+| 9 | A BSI on the newest release, with no `SupersededBy` yet, raised `AttributeError`: no Apple row refreshed until the next release. | review | Its own version is the fix there; the row id and summary say so. | 6c1ac60 |
+| 10 | A failed re-fetch of a revised CSAF fell back to SOFA's list for a run: a CVE opened, then closed as withdrawn, with nothing changed on any Mac. | review | The list read before stands. | 6c1ac60 |
+| 11 | A valid but emptied SOFA feed withdrew every Apple row, closing every Mac finding; SOFA dropping a major past support closed its CVE findings as withdrawn; a CSAF served cut short was cached and won. | audit | A line SOFA stops listing keeps its rows; a run that would withdraw over a quarter of them is refused; a CSAF lacking most of SOFA's CVEs, or not an object, is a failed read, never cached. | 6c1ac60 |
+| 12 | An upgraded server had `MacApp` rows only for NVD's last few days. | both | Upgrade note in the CHANGELOG, deploy and enrol docs: load NVD history once more. | 6c1ac60 |
+| 13 | macOS 10.13–10.15 never got the end-of-support finding: the cycle was "10". | review | 10.x majors use their own cycle (10.15). | 02e0ed9 |
+| 14 | Two copies of an app: the finding's row was whichever sorted first as text, with no "Also affected" line. | review | Mac apps use the Windows apps' rule: the oldest copy, the others named. | 02e0ed9 |
+| 15 | `install.sh` ran `/usr/bin/python3` as root (enrol, report) before `schedule()` refused it; the shim runs `xcode-select`'s choice, which can be a user's Xcode. | audit | Only `/Library/Developer/CommandLineTools/usr/bin/python3`, resolved and checked root-only in sh before it runs. | dd63488 |
+| 16 | The tarball check missed chained links (`a -> .`, `a/b -> ..`, `a/b/x`), which land above the folder without tar's data filter; setuid bits survived. | audit | A member below a link is refused; nothing extracted stays setuid or setgid. | dd63488 |
+| 17 | A Mac on a beta build was judged as the shipped release, closing its CVEs as confirmed. | review | A build ending in a lowercase letter with no BSI suffix is a beta: what would read not vulnerable is undetermined (`beta-build`). | 902cdcc |
+| 18 | A hostile SOFA could make the server fetch many CSAF documents, one a second. | audit | At most 200 a run; the rest wait. | c42c2a8 |
+| 19 | The "Windows unchanged" test compared the new code with itself. | review | Golden rows written by `winapps.py` at 9be2ad6. | eaba9d1 |
+
+## Left as they are
+
+- **`winapps._windows_possible(cfg, "mac")` reads oddly** (review nit). A rename touches Windows code for no behaviour change.
+- **A Safari finding opened before its CVE reached the macOS row stays open beside it** until the update (review nit). Both close on the update; the overlap needs that exact order of feed publication.
+- **`--allow-remediation` is accepted on a Mac** (audit info). Nothing acts on it: launchd runs only `report`, and the server refuses Mac jobs.
+- **Swapping `Contents` for a link between the check and the open** (audit info). Only a curated bundle id and a checked version leave the Mac, and only to the server.
+- **The admin group may write a folder on the interpreter's path** (review, uncertain). Admins can `sudo` anyway, and neither path now passes through `/Applications`.

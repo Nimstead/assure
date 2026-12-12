@@ -4,7 +4,13 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
-Agent 0.14.0. No database migration. A server that loaded NVD history before this release loads it once more for Mac apps (`python -m nimstead.feeds nvd 2023 2024 2025 2026`, as in [Deploy the server](docs/how-to/deploy-server.md)): until then they're matched against the last few days of NVD only.
+## [0.18.0] - 2026-12-12 (preview)
+
+Agent 0.14.0. No database migration.
+
+### Upgrade notes
+- A server that loaded NVD history before this release loads it once more for Mac apps (`python -m nimstead.feeds nvd 2023 2024 2025 2026`, as in [Deploy the server](docs/how-to/deploy-server.md)): until then they're matched against the last few days of NVD only.
+- Linux and Windows hosts take agent 0.14.0 as usual; nothing changes on them.
 
 ### Highlights
 - **Macs.** The same install command enrols a Mac (Apple silicon or Intel). It brings its own hash-checked Python and runs as a root LaunchDaemon, so it reports with nobody signed in. See [Enrol a Mac](docs/how-to/enrol-mac.md).
@@ -984,7 +990,8 @@ The first early-access release. Everything listed is proven by tests and, for an
 
 Licensed under FSL-1.1-ALv2: this release becomes available under Apache 2.0 on 2028-10-27.
 
-[Unreleased]: https://github.com/Nimstead/assure/compare/v0.17.1...HEAD
+[Unreleased]: https://github.com/Nimstead/assure/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/Nimstead/assure/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/Nimstead/assure/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/Nimstead/assure/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/Nimstead/assure/compare/v0.15.2...v0.16.0

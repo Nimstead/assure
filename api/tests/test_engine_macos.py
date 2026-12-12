@@ -365,3 +365,9 @@ def test_a_macs_findings_reach_progress_a_ticket_and_the_evidence_pack(env, tmp_
     assert pack.status_code == 200
     body = json.loads(zipfile.ZipFile(io.BytesIO(pack.content)).read("pack.json"))
     assert "mac-1" in json.dumps(body) and open_mac[0]["vuln_id"] in json.dumps(body)
+
+
+@pytest.mark.parametrize("version,safari,product", [("26.7.2-rc", "27.2", "macOS 26"), ("26.7.2", "27.2b", "Safari")])
+def test_a_version_the_comparator_cant_order_is_undetermined_never_clean(version, safari, product):
+    vs = [v for v in evaluate(mac(version, safari=safari), CONTENT) if v.product == product]
+    assert vs and all(v.outcome == Outcome.UNDETERMINED for v in vs)

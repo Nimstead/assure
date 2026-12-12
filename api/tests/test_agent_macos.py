@@ -563,3 +563,66 @@ def test_five_thousand_apps_stop_at_the_cap_and_say_so(tmp_path):
 
 def test_no_applications_folder_is_a_failed_read(tmp_path):
     assert apps(tmp_path) == ([], {"state": "failed", "count": 0, "error": "no /Applications folder"})
+
+
+def test_a_bundle_on_another_volume_is_not_read(tmp_path, monkeypatch):
+    # security audit: a bundle a user mounted inside /Applications (an SMB share they serve) is theirs, not the machine's
+    app(tmp_path / "Applications", "VLC.app", "org.videolan.vlc", "3.0.21")
+    mounted = app(tmp_path / "Applications", "Google Chrome.app", "com.google.Chrome", "1.0")
+    real = os.lstat
+
+    def lstat(p, *a, **k):
+        st = real(p, *a, **k)
+        if os.path.normpath(str(p)).startswith(os.path.normpath(str(mounted))):
+            return os.stat_result((st.st_mode, st.st_ino, st.st_dev + 1, *tuple(st)[3:]))
+        return st
+    monkeypatch.setattr(agent.os, "lstat", lstat)
+    rows, src = apps(tmp_path)
+    assert [r["name"] for r in rows] == ["org.videolan.vlc"]
+    assert src["state"] == "partial" and "1 app folders on another volume not read" in src["error"]
+
+
+def test_a_folder_that_cant_be_listed_is_named_and_the_rest_are_read(tmp_path, monkeypatch):
+    app(tmp_path / "Applications", "VLC.app", "org.videolan.vlc", "3.0.21")
+    locked = tmp_path / "Users" / "sam" / "Applications"
+    app(locked, "Google Chrome.app", "com.google.Chrome", "1.0")
+    real = os.scandir
+
+    def scandir(p, *a, **k):
+        if os.path.normpath(str(p)) == os.path.normpath(str(locked)):
+            raise PermissionError(13, "Permission denied", str(p))
+        return real(p, *a, **k)
+    monkeypatch.setattr(agent.os, "scandir", scandir)
+    rows, src = apps(tmp_path)
+    assert [r["name"] for r in rows] == ["org.videolan.vlc"]
+    assert src["state"] == "partial" and "Permission denied" in src["error"] and "Applications" in src["error"]
+
+
+def test_a_macs_report_says_containers_werent_read_and_never_reads_them(monkeypatch):
+    sent = {}
+    monkeypatch.setattr(agent, "MACOS", True)
+    monkeypatch.setattr(agent, "load_config", lambda: {"server": "https://s.example", "agent_key": "k"})
+    monkeypatch.setattr(agent, "inventory", lambda cfg: {"packages": [], "collection": {"v": 1, "sources": {}}})
+    monkeypatch.setattr(agent, "safe_containers", lambda **k: pytest.fail("read containers on a Mac"))
+    monkeypatch.setattr(agent, "post", lambda server, path, body, insecure, key=None: sent.setdefault(path, body) and {})
+    monkeypatch.setattr(agent, "log_event", lambda text: None)
+    assert agent.main(["report"]) == 0
+    assert sent["/api/agent/inventory"]["collection"]["sources"]["containers"] == {"state": "off", "count": 0, "error": "not read on macOS"}
+
+
+def test_doctor_on_a_mac_checks_the_launchdaemon_not_systemd(monkeypatch, capsys):
+    from test_agent_doctor import DATE, GB, KEY, NOW, FakeSock
+    monkeypatch.setattr(agent, "MACOS", True)
+    run = FakeLaunchctl()  # not loaded
+
+    def host(cmd, cwd=None, **kw):
+        if cmd[:3] == ["netsh", "winhttp", "show"]:  # keyed on this test machine being Windows; a Mac never runs it
+            return 0, "    Direct access (no proxy server).\r\n"
+        if cmd[0] != "launchctl":
+            pytest.fail(f"doctor ran something it shouldn't on a Mac: {cmd}")
+        return run(cmd, cwd)
+    rc = agent.doctor(run=host, read=lambda: {"server": "https://n.example", "agent_key": KEY}, fetch=lambda url: (200, DATE),
+                      connect=lambda addr, timeout: FakeSock(), now=lambda: NOW, disk=lambda p: 5 * GB, exists=lambda p: True,
+                      windows=False, state_dir="/no/such/state", systemd=True, version=(3, 13))
+    out = capsys.readouterr().out
+    assert rc != 0 and "systems.nimstead.agent is not loaded" in out and "schedule` as root" in out

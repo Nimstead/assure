@@ -161,6 +161,10 @@ def test_a_background_security_improvement_fixes_only_its_own_release(s):
     lambda m: m.pop("OSVersions"),
     lambda m: m["OSVersions"][0]["SecurityReleases"][0].update(ProductVersion="27.2.1 beta"),
     lambda m: m["OSVersions"][0].update(OSVersion="Golden Gate"),
+    lambda m: m["OSVersions"][0]["SecurityReleases"][0].update(CVEs=["CVE-2026-1"]),  # a list where SOFA promises an object
+    lambda m: m.update(BackgroundSecurityImprovements=["26.3.2 (a)"]),
+    lambda m: m["BackgroundSecurityImprovements"]["26"][0].update(VersionExtra=""),  # no letter: "26.3.2 " would read as 26.3.2 itself
+    lambda m: m["BackgroundSecurityImprovements"]["26"][0].update(Version=26.3),  # a number, not version text
 ])
 def test_a_malformed_feed_rejects_the_whole_run_and_the_last_good_rows_stay(s, breakage):
     a = Apple()
@@ -298,3 +302,34 @@ def test_csaf_fetches_per_run_are_capped_and_the_rest_wait(s, monkeypatch):
     assert n["csaf_fetched"] + n["csaf_failed"] == 3 and n["csaf_deferred"] > 0
     assert len([c for c in a.calls if c.startswith(apple.CSAF_PREFIX)]) == 3
     assert rows(s, "macOS 26")  # SOFA's lists stand meanwhile
+
+
+def test_a_revised_csaf_the_per_run_cap_defers_keeps_its_last_list_not_sofas(s, monkeypatch):
+    # until its turn comes, a revised advisory's rows stay on Apple's document; SOFA's longer list mustn't reopen what it dropped
+    a = Apple()
+    a.sync(s)
+    for o in a.macos["OSVersions"]:
+        for r in o["SecurityReleases"]:
+            if (r.get("Advisory") or {}).get("Number") == "149719":
+                r["Advisory"]["Revision"] = "2"
+    monkeypatch.setattr(feeds, "APPLE_CSAF_PER_RUN", 0)
+    n = a.sync(s)
+    assert n["csaf_deferred"] >= 1 and find(s, "CVE-2026-111497", "macOS 26")["database_specific"]["source"] == "csaf"
+
+
+def test_a_csaf_that_names_no_matching_product_is_no_list_at_all():
+    doc = json.loads((FIX / "csaf" / "149719.json").read_text(encoding="utf-8"))
+    assert apple.csaf_cves(doc, "macOS", "26.7.3")  # the release it is about
+    assert apple.csaf_cves(doc, "macOS", "25.9") is None  # another release: SOFA's list stands, not an empty one
+
+
+def test_a_bsi_on_or_after_the_release_that_fixes_a_cve_doesnt_move_the_fix():
+    # 26.4 fixes it for everyone; a later 26.4 (a) naming it too mustn't make 26.4 itself look affected
+    line = {"package": "macOS 26", "product": "macOS",
+            "releases": [{"version": v, "advisory": n, "cves": ["CVE-2026-20999"] if v == "26.4" else [], "date": "2026-03-01",
+                          "url": None, "revision": "1"} for v, n in (("26.3", "1"), ("26.4", "2"))],
+            "bsis": [{"version": "26.4 (a)", "base": "26.4", "build": "25E1a", "cves": ["CVE-2026-20999"], "date": "2026-04-01",
+                      "superseded_by": None}]}
+    rows, _ = apple.records([line], {})
+    [rec] = rows.values()
+    assert affected(rec, "26.3") and not affected(rec, "26.4") and not affected(rec, "26.4 (a)")

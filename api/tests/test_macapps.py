@@ -94,6 +94,8 @@ def test_every_mac_key_is_a_curated_windows_key():
     ("com.google.Chrome", "", ("google:chrome", None)),
     ("com.google.chrome", "158.0", None),  # exact identifiers only
     ("com.apple.Safari", "27.2", None),  # judged from Apple's own feed
+    ("com.adobe.Acrobat.Pro", "25.001.20531", ("adobe:acrobat_dc", "25.001.20531")),  # the continuous track
+    ("com.adobe.Acrobat.Pro", "24.001.30356", ("adobe:acrobat_dc", None)),  # the classic track: its own line, refused as on Windows
 ])
 def test_identify(bundle, version, want):
     assert macapps.identify(bundle, version) == want

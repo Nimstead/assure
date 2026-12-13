@@ -2,6 +2,7 @@
 from its own neighbour table on its own private subnets, with fixed read-only checks, a cap and a time limit."""
 
 import base64
+import contextlib
 import importlib.util
 import ipaddress
 import json
@@ -120,7 +121,10 @@ def test_a_cut_handshake_is_lost_and_a_plain_service_is_not_tls(monkeypatch):
             if reply:
                 conn.recv(65536)  # all of the ClientHello: closing with unread bytes would send a reset, which reads as "lost"
                 conn.sendall(reply)
-                conn.shutdown(socket.SHUT_WR)
+                # the agent reads enough to see it isn't TLS and closes with the rest unread: Windows then resets, after
+                # the agent has its answer, and that reset must not surface here as an unhandled thread exception
+                with contextlib.suppress(ConnectionResetError):
+                    conn.shutdown(socket.SHUT_WR)
             conn.close()
     threading.Thread(target=serve, daemon=True).start()
     monkeypatch.setattr(agent.socket, "create_connection", (lambda orig: lambda addr, timeout=None: orig(("127.0.0.1", port), timeout=timeout))(socket.create_connection))

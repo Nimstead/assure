@@ -1,6 +1,6 @@
 # Spec: Dependency currency and Dependabot upkeep — V1
 
-Status: implemented 2026-12-12 (#119, #120, #121 and the compose-ignore follow-up); one check waits for Monday's Dependabot run (criterion 4). Approved by the owner as recommended (2026-12-12): auto-merge grouped minor/patch PRs with `audit` added to required checks; Python 3.15 server now; Postgres stays on 17 with majors ignored; catch-up in two PRs. Plan: `tasks/plan-dependencies.md`, tasks: `tasks/todo-dependencies.md`. Surveyed against `origin/main` at `abfc21c` (0.18.0).
+Status: implemented 2026-12-12 (#119, #120, #121, #122; running-stack proof and agent lint target in #123); one check waits for Monday's Dependabot run (criterion 4). Approved by the owner as recommended (2026-12-12): auto-merge grouped minor/patch PRs with `audit` added to required checks; Python 3.15 server now; Postgres stays on 17 with majors ignored; catch-up in two PRs. Plan: `tasks/plan-dependencies.md`, tasks: `tasks/todo-dependencies.md`. Surveyed against `origin/main` at `abfc21c` (0.18.0).
 
 ## Objective
 
@@ -165,10 +165,10 @@ As the repo does now:
 ### Evidence (2026-12-12)
 
 1. **Met.** Every package moved to latest in #119; runtimes, images and actions in #120. The only exception is Postgres, which stays on major 17 at the 17.12 digest, with the reason above.
-2. **Met for CI; partly for the running image.**
+2. **Met.**
    - All six checks passed on #119, #120 and #121, and on main's push runs for `c64b023` and `ccef1e6`.
    - The CI `docker` job builds the image on Python 3.15 and Node 26 and checks its OpenSSL.
-   - Not run: `/api/health` from a running stack. `sandbox/compose.py` failed twice before reaching our code, because WSL's Debian download reset the connection. Rerun it to close this.
+   - Running stack (2026-12-13, #123): `sandbox/compose.py` PASS on the 3.15/Node 26 image. It built from the tree, ran compose up, reached migrations at head, enrolled a real agent, pulled the real KEV feed, restarted, ran as non-root on loopback only, and survived the documented backup and restore. `sandbox/platform_update.py` PASS too. Both proofs had gone stale since they last ran (container images became assets in 0.10, composite release signing arrived in 0.17) and were brought up to date.
 3. **Met.** No Dependabot PRs are open. Dependabot closed #66–70, #106, #115 and #116 itself. I closed #13, #16, #17, #24 and #40–43 with comments naming #119 or #120, and left a note on #106 explaining the Postgres policy.
 4. **Config met; the PR part waits for Monday.**
    - Groups, cooldown, security groups, the `pip` entry and the Postgres major ignore are all in `dependabot.yml`.

@@ -2,6 +2,8 @@
 of an image alone fails with the file to change instead of drifting (tasks/spec-dependencies.md)."""
 
 import importlib.util
+import subprocess
+import sys
 from pathlib import Path
 
 import yaml
@@ -59,3 +61,15 @@ def test_the_real_repo_passes():
 def test_ci_runs_it():
     steps = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())["jobs"]["api"]["steps"]
     assert any("scripts/check_pins.py" in s.get("run", "") for s in steps)
+
+
+def test_ruff_lints_the_agent_for_python_3_9():
+    """The server needs 3.15 but the agent runs on hosts' own Python, 3.9 and up (doctor enforces it). ruff must judge
+    agent/ against 3.9, or it accepts (and its fixes write) syntax the oldest supported hosts can't even parse."""
+    newer = "def f(x):\n    match x:\n        case 1:\n            return 1\n"
+    def lint(path):
+        return subprocess.run([sys.executable, "-m", "ruff", "check", "--no-cache", "--stdin-filename", path, "-"],
+                              input=newer, capture_output=True, text=True, cwd=ROOT / "api")
+    assert lint("../api/src/nimstead/probe.py").returncode == 0
+    agent = lint("../agent/probe.py")
+    assert agent.returncode == 1 and "3.9" in agent.stdout

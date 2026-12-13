@@ -4,6 +4,10 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+### Changed
+- The server starts about twice as fast (4.2 s to 1.8 s on a typical PC): the AI library loads only when AI is used, with Python 3.15's `lazy import`. That speeds up each API worker, CLI and feed run.
+- FastAPI's own 10 MB request limit replaces Nimstead's hand-written one. An oversized request is still refused with 413, now with a plain-text body. A malformed `Content-Length` header is a 4xx, not a server error.
+
 ## [0.18.1] - 2026-12-13 (preview)
 
 Agent 0.14.0, unchanged. No database migration.

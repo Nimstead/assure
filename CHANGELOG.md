@@ -13,6 +13,7 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ### Fixed
 - The agent used to drop a trusted SSH key without saying so when it didn't know the key's type, such as one a newer OpenSSH adds. It still doesn't count such a key. It now marks the host's access read partial and says why, so the read no longer looks complete when it isn't, and no finding closes on it.
+- The agent now reads `authorized_keys` the way sshd does. Before, someone who could write to an account's key file could hide a working key from the report while the read still looked complete. They could do it with a form feed or Unicode line break inside a line, a doubled backslash inside quotes, an `rsa-sha2-512` type name, or an `expiry-time` ending in `z` or `UTC`. A `cert-authority` line now marks the read partial too, since who it lets in isn't read; it used to be dropped without a word. A certificate pasted in as a plain key no longer marks the read partial, because sshd never accepts one.
 
 ## [0.18.1] - 2026-12-13 (preview)
 

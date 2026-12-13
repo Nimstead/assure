@@ -2072,6 +2072,10 @@ SSHD_SETTINGS = ("permitrootlogin", "pubkeyauthentication", "passwordauthenticat
 _SSHD_LISTS = ("authorizedkeysfile", "allowusers", "denyusers", "allowgroups", "denygroups", "port", "listenaddress", "authenticationmethods")
 KEY_TYPES = ("ssh-ed25519", "ssh-rsa", "ssh-dss", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521",
              "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com")
+# signature names sshd also takes as a key line's type (security audit); short names like ED25519 it refuses (ssh-keygen -l)
+KEY_ALIASES = {"rsa-sha2-256": "ssh-rsa", "rsa-sha2-512": "ssh-rsa",
+               "webauthn-sk-ecdsa-sha2-nistp256@openssh.com": "sk-ecdsa-sha2-nistp256@openssh.com"}
+_KEY_FIELDS = re.compile(r"[ \t]+")  # sshd splits a key line's fields on spaces and tabs alone
 _ACCESS_NAME = re.compile(r"[^A-Za-z0-9._@+-]")
 
 
@@ -2167,45 +2171,54 @@ def _private_matches(blob, raw, at):
     return None
 
 
+def _key_blob(text):
+    """A key line's base64 field decoded as sshd's reader does it, passing over whitespace other than spaces and tabs.
+    Raises binascii.Error when it isn't base64. No I/O."""
+    return base64.b64decode(re.sub(r"[\n\v\f\r]", "", text), validate=True)
+
+
 def parse_public_key(line):
     """(type, fp) for an OpenSSH public key line ("<type> <base64> [comment]"), or None. The blob must name the same type
-    as the line, as sshd checks. No I/O."""
-    f = line.split()
-    if len(f) < 2 or f[0] not in KEY_TYPES:
+    as the line (a signature name in KEY_ALIASES reads as its key type), as sshd checks. No I/O."""
+    f = _KEY_FIELDS.split(line)
+    kind = KEY_ALIASES.get(f[0], f[0])
+    if len(f) < 2 or kind not in KEY_TYPES:
         return None
     try:
-        blob = base64.b64decode(f[1], validate=True)
-        if _blob_type(blob) != f[0]:
+        blob = _key_blob(f[1])
+        if _blob_type(blob) != kind:
             return None
     except (ValueError, UnicodeDecodeError, binascii.Error):
         return None
-    return f[0], ssh_fingerprint(blob)
+    return kind, ssh_fingerprint(blob)
 
 
 def _key_options(line):
     """(options text, rest of the line) when an authorized_keys line starts with options: everything up to the first space
-    or tab outside double quotes (a backslash escapes a quote, as sshd reads it). No I/O."""
+    or tab outside double quotes. As sshd reads it, a backslash escapes only a quote, inside quotes or out (security audit:
+    escaping any character ended the options early, before a decoy key). No I/O."""
     quoted, i = False, 0
     while i < len(line):
         c = line[i]
-        if c == "\\" and quoted and i + 1 < len(line):
+        if c == "\\" and line[i + 1:i + 2] == '"':
             i += 2
             continue
         if c == '"':
             quoted = not quoted
         elif c in " \t" and not quoted:
-            return line[:i], line[i:].strip()
+            return line[:i], line[i:].lstrip(" \t")
         i += 1
-    return line, ""
+    return line, ""  # a quote left open runs to the end, so no key follows it: refused, as sshd does
 
 
 def _split_options(opts):
-    """[(name, value or None)] from an options text, split on commas outside quotes; values unquoted. No I/O."""
+    """[(name, value or None)] from an options text, split on commas outside quotes; values unquoted, \\" read as a quote and
+    any other backslash kept, as sshd does. No I/O."""
     out, cur, quoted, i = [], "", False, 0
     while i < len(opts):
         c = opts[i]
-        if c == "\\" and quoted and i + 1 < len(opts):
-            cur += opts[i + 1]
+        if c == "\\" and opts[i + 1:i + 2] == '"':
+            cur += '"'
             i += 2
             continue
         if c == '"':
@@ -2226,60 +2239,63 @@ def _split_options(opts):
 
 def _unknown_key(line):
     """Whether a line is "<type> <base64> ..." of a type not in KEY_TYPES whose blob names that same type: a key a newer
-    sshd may take, not a broken line. No I/O."""
-    f = line.split()
-    if len(f) < 2 or f[0] in KEY_TYPES:
+    sshd may take, not a broken line. A certificate type isn't one: sshd never matches a certificate pasted as a key
+    (security audit). No I/O."""
+    f = _KEY_FIELDS.split(line)
+    if len(f) < 2 or KEY_ALIASES.get(f[0], f[0]) in KEY_TYPES or re.search(r"-cert-v\d+@openssh\.com$", f[0]):
         return False
     try:
-        return _blob_type(base64.b64decode(f[1], validate=True)) == f[0]
+        return _blob_type(_key_blob(f[1])) == f[0]
     except (ValueError, UnicodeDecodeError, binascii.Error):
         return False
 
 
 def parse_authorized_keys(text):
-    """(keys, skipped, long from=, unknown type) from authorized_keys text: each key's fp, type, from= patterns, and whether
-    command= (forced) or restrict applies. Comments are dropped; cert-authority lines (certificate trust, V2), expired keys
-    and lines that don't parse are counted as skipped; lines whose from= is longer than is read, and well-formed keys of a
-    type this agent doesn't know, are counted apart. No I/O."""
-    keys, skipped, long_from, unknown = [], 0, 0, 0
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
+    """(keys, skipped, long from=, unknown type, cert-authority) from authorized_keys text: each key's fp, type, from=
+    patterns, and whether command= (forced) or restrict applies. Lines are split on \\n alone and fields on spaces and tabs,
+    as sshd reads them. Comments are dropped; expired keys and lines that don't parse are counted as skipped; lines whose
+    from= is longer than is read, well-formed keys of a type this agent doesn't know, and cert-authority lines (certificate
+    trust, V2) are counted apart. No I/O."""
+    keys, skipped, long_from, unknown, cas = [], 0, 0, 0, 0
+    for raw in text.split("\n"):  # security audit: splitlines also broke at form feeds and Unicode line breaks, sshd doesn't
+        line = raw.lstrip(" \t")
+        if not line.strip(" \t\r") or line.startswith("#"):
             continue
         opts = []
-        if line.split(None, 1)[0] not in KEY_TYPES and not _unknown_key(line):
+        first = _KEY_FIELDS.split(line, 1)[0]
+        if KEY_ALIASES.get(first, first) not in KEY_TYPES and not _unknown_key(line):
             otext, line = _key_options(line)
             opts = _split_options(otext)
         names = {n for n, _ in opts}
         parsed = parse_public_key(line)
-        if "cert-authority" in names or any(n == "expiry-time" and _expired(v) for n, v in opts):
+        if any(n == "expiry-time" and _expired(v) for n, v in opts) or (parsed is None and not _unknown_key(line)):
             skipped += 1
             continue
+        if "cert-authority" in names:
+            cas += 1  # anyone with a certificate it signed gets in: not read (V2), so the read can't call itself complete
+            continue
         if parsed is None:
-            if _unknown_key(line):
-                unknown += 1  # sshd may let it in, so the read can't call itself complete
-            else:
-                skipped += 1
+            unknown += 1  # sshd may let it in, so the read can't call itself complete
             continue
         frm = [p.strip() for n, v in opts if n == "from" and v for p in v.split(",") if p.strip()]
         if len(frm) > ACCESS_FROM or any(len(x) > 64 for x in frm):
             long_from += 1  # read in part, the one left out could be the negation that refuses: not counted (test review)
             continue
         keys.append({"type": parsed[0], "fp": parsed[1], "from": frm, "forced": "command" in names, "restrict": "restrict" in names})
-    return keys, skipped, long_from, unknown
+    return keys, skipped, long_from, unknown, cas
 
 
 def _expired(value, now=None):
-    """Whether an expiry-time= value has passed, as sshd judges it (YYYYMMDD[HHMM[SS]], local time, or UTC with a Z); one it
-    can't parse refuses the key too (code review: an expired key still made a link). No I/O."""
-    m = re.fullmatch(r"(\d{8})(\d{4})?(\d{2})?(Z?)", (value or "").strip())
+    """Whether an expiry-time= value has passed, as sshd judges it (YYYYMMDD[HHMM[SS]], local time, or UTC with Z or UTC in
+    any case); one it can't parse refuses the key too (code review: an expired key still made a link). No I/O."""
+    m = re.fullmatch(r"(\d{8}|\d{12}|\d{14})(z|utc)?", value or "", re.IGNORECASE | re.ASCII)
     if not m:
         return True
     try:
-        t = time.strptime(m[1] + (m[2] or "0000") + (m[3] or "00"), "%Y%m%d%H%M%S")
+        t = time.strptime(m[1].ljust(14, "0"), "%Y%m%d%H%M%S")
     except ValueError:
         return True
-    at = calendar.timegm(t) if m[4] else time.mktime(t)
+    at = calendar.timegm(t) if m[2] else time.mktime(t)
     return at <= (now if now is not None else time.time())
 
 
@@ -2754,7 +2770,7 @@ def access_read(root="/", run=None, euid=None, clock=time.monotonic):
                         continue
                     if k["fp"] is None and n + ".pub" in names:
                         pub, _, _ = _read_owned(n + ".pub", {uid}, 16384, dfd)
-                        pk = parse_public_key(pub.decode("ascii", "replace")) if pub else None
+                        pk = parse_public_key(pub.decode("ascii", "replace").split("\n", 1)[0].lstrip(" \t")) if pub else None
                         if pk:
                             k = {**k, "type": pk[0], "fp": pk[1]}
                     if k["fp"] is None:
@@ -2793,11 +2809,13 @@ def access_read(root="/", run=None, euid=None, clock=time.monotonic):
                 if strict and not _strict_ok(st, p(path), p(home.rstrip("/")) if inside else base, uid):
                     say("sshd ignores an authorized_keys file (StrictModes: bad ownership or modes)")
                     continue
-                keys, _, long_from, new_types = parse_authorized_keys(data.decode("utf-8", "replace"))
+                keys, _, long_from, new_types, cas = parse_authorized_keys(data.decode("utf-8", "replace"))
                 if long_from:
                     say(f"an authorized_keys line with more than {ACCESS_FROM} from= patterns or a longer one: not counted", stop=True)
                 if new_types:
                     say("an authorized_keys line of a key type not read: not counted", stop=True)
+                if cas:
+                    say("a cert-authority line in authorized_keys: who it lets in not read", stop=True)
                 for k in keys:
                     if mine >= ACCESS_TRUSTED or len(trusted) >= ACCESS_TRUSTED_TOTAL:
                         say(f"more than {ACCESS_TRUSTED} trusted keys for an account or {ACCESS_TRUSTED_TOTAL} in all: the rest not read", stop=True)

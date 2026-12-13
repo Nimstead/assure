@@ -159,8 +159,9 @@ def test_authorized_keys_options_are_read_and_comments_dropped():
         f'expiry-time="tomorrow" {ed[0]} {ed[1]} unreadable',
         "",
     ])
-    keys, skipped, long_from, unknown = agent.parse_authorized_keys(text)
-    assert skipped == 4 and long_from == 0 and unknown == 0  # the certificate authority (V2), the broken line, the expired key and its garbled date
+    keys, skipped, long_from, unknown, cas = agent.parse_authorized_keys(text)
+    assert skipped == 3 and long_from == 0 and unknown == 0  # the broken line, the expired key and its garbled date
+    assert cas == 1  # certificate trust (V2): counted apart, so the read says it's partial
     assert keys[0] == {"type": "ssh-ed25519", "fp": oracle()["ed25519"], "from": [], "forced": False, "restrict": False}
     assert keys[1]["from"] == ["10.89.7.0/24", "!10.89.7.99", "*.lab"] and keys[1]["fp"] == oracle()["rsa"]
     assert keys[2]["forced"] and keys[2]["restrict"] and keys[2]["fp"] == oracle()["ecdsa"]
@@ -173,7 +174,7 @@ def test_a_from_longer_than_is_read_leaves_the_line_out():
     more places than it is."""
     ed = fx("ed25519.pub").split()[:2]
     many = ",".join(f"10.0.{i}.0/24" for i in range(40)) + ",!10.0.0.5"
-    keys, _, long_from, _ = agent.parse_authorized_keys(f'from="{many}" {ed[0]} {ed[1]}\nfrom="{"a" * 65}" {ed[0]} {ed[1]}\n'
+    keys, _, long_from, _, _ = agent.parse_authorized_keys(f'from="{many}" {ed[0]} {ed[1]}\nfrom="{"a" * 65}" {ed[0]} {ed[1]}\n'
                                                      f'from="10.0.0.0/8,!10.0.0.5" {ed[0]} {ed[1]}')
     assert long_from == 2 and [k["from"] for k in keys] == [["10.0.0.0/8", "!10.0.0.5"]]
 
@@ -195,19 +196,56 @@ def test_a_key_of_a_type_not_known_is_counted_apart_not_dropped():
         "ssh-newkind AAAAnotvalid broken",  # not a key of any type: broken, as before
         f"ssh-other {_new_type_key('ssh-newkind').split()[1]}",  # the blob names another type: broken, as sshd reads it
         f'expiry-time="20200101" {_new_type_key("ssh-newkind")}',  # expired: sshd refuses it whatever its type
-        f'cert-authority {_new_type_key("ssh-newkind")}',  # certificate trust: skipped (V2), as for a known type
+        f'cert-authority {_new_type_key("ssh-newkind")}',  # certificate trust: counted apart, as for a known type
+        f"ssh-newkind {_new_type_key('ssh-newkind').split()[1][:8]}!{_new_type_key('ssh-newkind').split()[1][8:]}",  # not base64
+        _new_type_key("ssh-newkind-cert-v01@openssh.com"),  # a certificate pasted as a key: sshd never matches it (security audit)
         "",
     ])
-    keys, skipped, long_from, unknown = agent.parse_authorized_keys(text)
-    assert unknown == 2 and skipped == 4 and long_from == 0
+    keys, skipped, long_from, unknown, cas = agent.parse_authorized_keys(text)
+    assert unknown == 2 and skipped == 5 and long_from == 0 and cas == 1
     assert [k["fp"] for k in keys] == [oracle()["ed25519"]]
+
+
+def test_lines_and_fields_split_where_sshd_splits_them():
+    """Security audit: lines were split on form feeds and Unicode line breaks too, and fields on any whitespace, so a key
+    sshd takes read as broken lines and the read stayed complete. sshd splits lines on \\n alone and fields on space and
+    tab, and its base64 reader passes over other whitespace (checked against ssh-keygen -l, OpenSSH 9.6 and 10.6)."""
+    ed = fx("ed25519.pub").split()[:2]
+    for line in (f'environment="A=\x0c" {ed[0]} {ed[1]}', f'environment="A= " {ed[0]} {ed[1]}',
+                 f'environment="A=\x85" {ed[0]} {ed[1]}', f"{ed[0]} {ed[1][:20]}\x0c{ed[1][20:]}", f"{ed[0]} {ed[1]}\r"):
+        assert [k["fp"] for k in agent.parse_authorized_keys(line + "\n")[0]] == [oracle()["ed25519"]], repr(line)
+    assert agent.parse_authorized_keys(f"\x0c{ed[0]} {ed[1]}\n")[0] == []  # sshd skips only spaces and tabs before a key
+
+
+def test_a_backslash_escapes_only_a_quote_as_sshd_reads_it():
+    """Security audit: a backslash escaped any character inside quotes, so \\\\" ended the options early and a decoy key
+    in them was reported in place of the one sshd takes."""
+    ed, rsa = fx("ed25519.pub").split()[:2], fx("rsa.pub").split()[:2]
+    keys = agent.parse_authorized_keys(f'environment="A=\\\\" {rsa[0]} {rsa[1]} x" {ed[0]} {ed[1]}\n')[0]
+    assert [k["fp"] for k in keys] == [oracle()["ed25519"]]
+    assert agent.parse_authorized_keys(f'from="10.0.0.1 {ed[0]} {ed[1]}\n')[0] == []  # a quote left open: sshd refuses the line
+    keys = agent.parse_authorized_keys(f'from="a\\b,c\\"d" {ed[0]} {ed[1]}\n')[0]
+    assert keys[0]["from"] == ["a\\b", 'c"d']  # only \" is unescaped, as sshd's opt_dequote does
+
+
+def test_a_signature_name_for_a_key_type_reads_as_that_type():
+    """Security audit: sshd takes rsa-sha2-256 and rsa-sha2-512 lines as RSA keys (ssh-keygen -l agrees); they were
+    counted as broken, so the key went unreported."""
+    rsa = fx("rsa.pub").split()[:2]
+    for name in ("rsa-sha2-256", "rsa-sha2-512"):
+        keys, skipped, _, unknown, _ = agent.parse_authorized_keys(f"{name} {rsa[1]}\nrestrict {name} {rsa[1]}\n")
+        assert [(k["type"], k["fp"]) for k in keys] == [("ssh-rsa", oracle()["rsa"])] * 2 and not skipped and not unknown
+    assert agent.parse_authorized_keys(f"ED25519 {fx('ed25519.pub').split()[1]}\n")[0] == []  # short names: ssh-keygen refuses them
 
 
 def test_expiry_time_is_judged_as_sshd_does():
     t = 1_800_000_000  # 2027-01-15 08:00 UTC
     assert agent._expired("20270115075959Z", t) and not agent._expired("20270115080001Z", t)
     assert agent._expired("20270114", t) and not agent._expired("202701160000", t)  # local time: a day either side is clear of any zone
-    assert all(agent._expired(v, t) for v in ("", "2027", "20271345", "yesterday", None))
+    assert all(agent._expired(v, t) for v in ("", "2027", "20271345", "yesterday", None, " 20991231", "20991231X"))
+    # security audit: sshd takes z and UTC in any case as well as Z; these were read as expired and the key dropped
+    assert not any(agent._expired(v, t) for v in ("20991231z", "20991231UTC", "209912312359utc", "20991231235959Z"))
+    assert agent._expired("20270115075959utc", t)
 
 
 def test_authorized_keys_file_patterns_expand_as_sshd_does():
@@ -479,6 +517,28 @@ def test_a_key_of_a_type_not_known_makes_the_read_partial(tmp_path):
 
 
 @ROOT_ONLY
+def test_a_key_of_a_type_not_known_leaves_the_files_other_keys_counted(tmp_path):
+    """Test review: no test had a known key beside an unknown one, so skipping the rest of the file went unnoticed."""
+    b = machine(tmp_path)
+    ed = fx("ed25519.pub").split()[:2]
+    write(b, "/home/deploy/.ssh/authorized_keys", f"{_new_type_key('ssh-mldsa65@openssh.com')}\n{ed[0]} {ed[1]}\n", 0o600, uid=DEPLOY)
+    a = agent.access_read(root=str(b), run=runner(b)[0], euid=0)
+    assert a["state"] == "partial" and "key type not read" in a["problem"]
+    assert [k["fp"] for k in a["trusted"] if k["account"] == "deploy"] == [oracle()["ed25519"]]
+
+
+@ROOT_ONLY
+def test_a_certificate_authority_line_makes_the_read_partial(tmp_path):
+    """Security audit: a cert-authority line lets in anyone holding a certificate it signed, and was dropped without a word."""
+    b = machine(tmp_path)
+    ed = fx("ed25519.pub").split()[:2]
+    write(b, "/home/deploy/.ssh/authorized_keys", f'cert-authority,principals="ops" {ed[0]} {ed[1]}\n', 0o600, uid=DEPLOY)
+    a = agent.access_read(root=str(b), run=runner(b)[0], euid=0)
+    assert a["state"] == "partial" and "a cert-authority line in authorized_keys: who it lets in not read" in a["problem"]
+    assert not [t for t in a["trusted"] if t["account"] == "deploy"]
+
+
+@ROOT_ONLY
 def test_a_link_in_a_folder_someone_else_owns_is_theirs_whatever_it_points_at(tmp_path):
     """Security audit: the walk started at the link's target, so a root service run through a link in a folder deploy owns
     passed while the link pointed at a root-owned program, and deploy could point it anywhere."""
@@ -579,6 +639,16 @@ def test_paths_false_leaves_access_addresses_and_peers_out():
     on = agent.with_access(json.loads(json.dumps(inv)), {}, read=lambda: fake, addresses=["10.89.7.11"], peers=["10.89.7.13:22"])
     assert on["access"] == fake and on["facts"]["addresses"] == ["10.89.7.11"] and on["facts"]["peers"] == ["10.89.7.13:22"]
     assert on["collection"]["sources"]["access"] == {"state": "ok", "count": 1}
+
+
+@POSIX
+def test_a_partial_access_read_says_so_in_the_collection_line():
+    """Test review: the server keeps findings open on a partial read; no test took one through with_access."""
+    inv = {"facts": {"os_id": "debian"}, "collection": {"v": 1, "sources": {}}}
+    fake = {"v": 1, "state": "partial", "problem": "an authorized_keys line of a key type not read: not counted", "accounts": []}
+    out = agent.with_access(inv, {}, read=lambda: fake, addresses=[], peers=[])
+    assert out["access"]["state"] == "partial"
+    assert out["collection"]["sources"]["access"] == {"state": "partial", "count": 0, "error": fake["problem"]}
 
 
 @pytest.mark.skipif(os.name == "nt", reason="runs a shell")

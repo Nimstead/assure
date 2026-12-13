@@ -309,41 +309,6 @@ def client_key(request: Request) -> str:
     return str(ipaddress.ip_network(f"{a}/64", strict=False)) if a.version == 6 else ip
 
 
-class TooLarge(HTTPException):
-    """HTTP 413 raised when streamed request bytes exceed MAX_BODY."""
-    def __init__(self):
-        super().__init__(413, "Request body too large")
-
-
-class BodyLimit:
-    """ASGI body-size guard around a supplied application.
-
-    Reject declared Content-Length above MAX_BODY before dispatch. Otherwise count
-    body bytes only as the downstream app calls receive, raising TooLarge on excess.
-    Unread streamed bodies are not independently drained/validated. Non-HTTP scopes
-    pass through. Invalid Content-Length or downstream errors can propagate.
-    """
-
-    def __init__(self, app):
-        self.app = app
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] != "http":
-            return await self.app(scope, receive, send)
-        if int(dict(scope["headers"]).get(b"content-length") or 0) > MAX_BODY:
-            return await JSONResponse({"detail": "Request body too large"}, status_code=413)(scope, receive, send)
-        seen = 0
-
-        async def capped():
-            nonlocal seen
-            msg = await receive()
-            seen += len(msg.get("body", b""))
-            if seen > MAX_BODY:
-                raise TooLarge  # an HTTPException: FastAPI passes it out of body parsing, and routes' handlers turn it into a 413
-            return msg
-        await self.app(scope, capped, send)
-
-
 def csp(index: Path) -> str:
     """Return the response CSP with hashes of exact attribute-free inline scripts.
 
@@ -393,10 +358,9 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
     Sessions = make_sessionmaker(db_url) if db_url else make_sessionmaker()
     # Swagger UI runs scripts from a CDN on this origin, so it's opt-in; /api/openapi.json is always there for tools
     docs = os.environ.get("NIMSTEAD_API_DOCS") == "1"
-    app = FastAPI(title="Nimstead", docs_url="/api/docs" if docs else None, redoc_url=None, openapi_url="/api/openapi.json")
+    app = FastAPI(title="Nimstead", docs_url="/api/docs" if docs else None, redoc_url=None, openapi_url="/api/openapi.json", max_body_size=MAX_BODY)
     allowed_origins = {o for o in os.environ.get("NIMSTEAD_ALLOWED_ORIGINS", "").split(",") if o}
     policy = csp(WEB_DIST / "index.html")
-    app.add_middleware(BodyLimit)  # first, so innermost: routes read the body through it directly, not via a task group
     # findings lists and the JS bundle shrink 5-10x; event streams are skipped by Starlette. BREACH needs a private value
     # reflected next to attacker-chosen text in one response, which these JSON bodies don't carry (no CSRF tokens in bodies)
     app.add_middleware(GZipMiddleware, minimum_size=1024)
@@ -2033,12 +1997,7 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         work to ingest_sbom. Invalid formats return 422, wrong keys 401, too many uploads 429. Other
         authentication/ownership failures and storage/evidence errors can occur."""
         a, by = await run_in_threadpool(sbom_caller, asset_id, request, s)
-        raw = bytearray()  # grows in place: bytes += would copy the whole body again on every chunk
-        async for chunk in request.stream():  # cap chunked bodies too, which the middleware can't see
-            raw += chunk
-            if len(raw) > MAX_BODY:
-                raise HTTPException(413, "Request body too large")
-        return await run_in_threadpool(ingest_sbom, a, by, bytes(raw), s)
+        return await run_in_threadpool(ingest_sbom, a, by, await request.body(), s)  # the app's max_body_size caps it
 
     def sbom_caller(asset_id: str, request: Request, s: Session) -> tuple[Asset, str]:
         """Return (asset, who) for an SBOM upload from its headers alone.

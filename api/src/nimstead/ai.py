@@ -12,8 +12,8 @@ import os
 from functools import lru_cache
 from typing import Literal
 
-import anthropic
 from pydantic import BaseModel, Field, ValidationError
+lazy import anthropic  # 2.3 s of the app's import time, used only when AI is configured
 
 MODEL = os.environ.get("NIMSTEAD_AI_MODEL", "claude-opus-5-5")
 FALLBACK_BETA = "server-side-fallback-2026-07-01"

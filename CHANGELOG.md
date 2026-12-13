@@ -4,9 +4,21 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-13 (preview)
+
+Agent 0.14.0, unchanged. No database migration.
+
+### Upgrade notes
+- The server image now runs Python 3.15. `deploy/update.sh` builds it as usual; nothing to do by hand. Running the server outside Docker needs Python 3.15, and building the web UI needs Node 26.
+- Windows hosts switch to the bundled Python 3.15.3 when they next check in. Each tests the new runtime before using it and keeps the old one if the test fails. Linux and Mac hosts are unchanged.
+
+### Highlights
+- **Current runtimes.** The server runs on Python 3.15, and the web UI is built on Node 26 LTS. Every Python and web dependency is at its latest release.
+- **Dependencies stay current by themselves.** Dependabot opens one grouped PR per ecosystem for minor and patch updates, a week after each release, and those PRs merge themselves once CI passes. Majors still wait for a person, and security fixes come in their own group.
+
 ### Changed
 - **The server runs on Python 3.15**, the same version the agents ship, and the web UI is built on Node 26 LTS. Every Python and web dependency is at its latest release: cryptography 51, FastAPI 0.168, SQLAlchemy 2.1.10, anthropic 2.20, Vite 8.4, jsdom 31. The image's uv is 0.13, and the bundled PostgreSQL 17 is at its current build (17.12).
-- The Windows agent's bundled Python is 3.15.3, from the next agent release.
+- The Windows agent's bundled Python is 3.15.3. It ships with the signed release, so hosts take it without a new agent.
 - Dependabot opens one grouped PR per ecosystem for minor and patch updates, waits a week after each release, and keeps security fixes in their own group. Grouped minor and patch PRs merge themselves once CI passes. Majors still wait for a person. The release signing environment's dependencies are tracked now too.
 - CI tests the PostgreSQL image `compose.yaml` runs, read from it, rather than a copy of its digest. Python and Node each come from one file (`api/.python-version`, `web/.nvmrc`), and `scripts/check_pins.py` fails CI if the Dockerfile disagrees. pip-audit is locked, and Dependabot updates it.
 
@@ -996,7 +1008,8 @@ The first early-access release. Everything listed is proven by tests and, for an
 
 Licensed under FSL-1.1-ALv2: this release becomes available under Apache 2.0 on 2028-10-27.
 
-[Unreleased]: https://github.com/Nimstead/assure/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/Nimstead/assure/compare/v0.18.1...HEAD
+[0.18.1]: https://github.com/Nimstead/assure/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/Nimstead/assure/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/Nimstead/assure/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/Nimstead/assure/compare/v0.16.0...v0.17.0

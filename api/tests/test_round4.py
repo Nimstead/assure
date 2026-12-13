@@ -75,6 +75,12 @@ def test_chunked_body_over_the_cap_is_refused_before_any_handler(env):
     assert c.post("/api/auth/login", content=b" " * (10 * 1024 * 1024 + 1)).status_code == 413  # with content-length
 
 
+def test_malformed_content_length_is_a_client_error_not_a_crash(env):
+    c = TestClient(create_app(env), raise_server_exceptions=False)
+    r = c.post("/api/auth/login", content=b"{}", headers={"content-type": "application/json", "content-length": "abc"})
+    assert 400 <= r.status_code < 500
+
+
 # --- S3: per-tenant quotas -------------------------------------------------------------------------------------------
 
 def test_asset_cap_per_org(env, monkeypatch):

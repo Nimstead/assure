@@ -53,6 +53,12 @@ SERVICES = {
 TLS_PORT = 443
 EXPIRY_WARN_DAYS = 14
 LEGACY_SKIP = "legacy TLS (the TLS 1.0/1.1 try got no answer, or this scanner can't offer them)"  # the engine reads it as scanner-limited, which keeps NIM-TLS-LEGACY open
+NOT_QUANTUM_SAFE = "NIM-TLS-NOT-QUANTUM-SAFE"
+KEX_SKIP = "quantum-safe key exchange (this scanner's OpenSSL can't offer ML-KEM, or the handshake named no group)"
+SKIP_CHECK = {LEGACY_SKIP: "NIM-TLS-LEGACY", KEX_SKIP: NOT_QUANTUM_SAFE}  # the check each untested description keeps open
+# OpenSSL 3.5 offers X25519MLKEM768 by default; an older one can't, so the group a site picks from its offer proves nothing
+OFFERS_MLKEM = ssl.OPENSSL_VERSION_INFO >= (3, 5)
+KEX_LIKELIHOOD = (0.1, "Needs this traffic recorded now and a quantum computer that can break its key exchange later: none can yet")
 PROOF_PATH = "/.well-known/nimstead-verify.txt"
 PROOF_PORTS = ((443, True), (80, False))  # (port, TLS)
 
@@ -145,21 +151,23 @@ def tls_probe(ip: str, host: str, port: int = TLS_PORT, timeout: float = 5.0) ->
 
     ip/host are strings, port is an integer and timeout is a socket-operation limit
     in seconds. Return trusted (True/False/None), error (string/None), not_after
-    (Unix timestamp/None), and legacy (True/False/None). None for trusted means no
+    (Unix timestamp/None), legacy (True/False/None) and group (the key-exchange group
+    the server picked from an offer that included X25519MLKEM768, or None when no
+    handshake completed or this scanner's OpenSSL can't offer ML-KEM). None for trusted means no
     TLS handshake; then lost says why: True when the connection was cut, reset or timed
     out (nothing learnt), False when the service answered but isn't TLS. None for legacy can mean an untestable scanner protocol or an
     early return before that test. Certificate failures trigger an unverified expiry
     read. Ordinary socket/TLS errors become facts, but malformed certificates,
     invalid arguments and unexpected configuration errors can propagate.
     No ownership validation occurs. Multiple connections can each use timeout."""
-    out: dict = {"trusted": True, "error": None, "not_after": None, "legacy": None}
+    out: dict = {"trusted": True, "error": None, "not_after": None, "legacy": None, "group": None}
     try:
         ctx = ssl.create_default_context()
         with socket.create_connection((ip, port), timeout=timeout) as raw, ctx.wrap_socket(raw, server_hostname=host) as tls:
-            out["not_after"] = ssl.cert_time_to_seconds(tls.getpeercert()["notAfter"])
+            out["not_after"], out["group"] = ssl.cert_time_to_seconds(tls.getpeercert()["notAfter"]), _group(tls)
     except ssl.SSLCertVerificationError as e:
         out["trusted"], out["error"] = False, (e.verify_message or str(e))
-        out["not_after"] = _expiry_unverified(ip, host, port, timeout)
+        out["not_after"], out["group"] = _expiry_unverified(ip, host, port, timeout)
     except (OSError, ssl.SSLError) as e:
         out["trusted"], out["error"], out["lost"] = None, f"no TLS handshake: {e}", handshake_lost(e)
         if out["lost"]:  # a server that speaks only TLS 1.0/1.1 refuses a current handshake: the worst legacy case
@@ -169,16 +177,22 @@ def tls_probe(ip: str, host: str, port: int = TLS_PORT, timeout: float = 5.0) ->
     return out
 
 
-def _expiry_unverified(ip, host, port, timeout):
+def _group(tls: ssl.SSLSocket) -> str | None:
+    g = tls.group() if OFFERS_MLKEM else None
+    return g if isinstance(g, str) and g else None
+
+
+def _expiry_unverified(ip, host, port, timeout) -> tuple[float | None, str | None]:
+    """(not_after, group) from a handshake that doesn't verify the certificate; (None, None) when it fails too."""
     from cryptography import x509
     ctx = ssl.create_default_context()
     ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
     try:
         with socket.create_connection((ip, port), timeout=timeout) as raw, ctx.wrap_socket(raw, server_hostname=host) as tls:
-            der = tls.getpeercert(binary_form=True)
-        return x509.load_der_x509_certificate(der).not_valid_after_utc.timestamp()
+            der, group = tls.getpeercert(binary_form=True), _group(tls)
+        return x509.load_der_x509_certificate(der).not_valid_after_utc.timestamp(), group
     except (OSError, ssl.SSLError, ValueError):
-        return None
+        return None, None
 
 
 def _accepts_legacy(ip, host, port, timeout) -> bool | None:
@@ -225,7 +239,8 @@ def exposed_finding(port: int) -> dict:
 def tls_findings(host: str, t: dict) -> tuple[list[dict], list[str]]:
     """Return (finding dictionaries, skipped descriptions) for hostname host and TLS facts t.
 
-    t must contain not_after, trusted, error and legacy as returned by tls_probe().
+    t must contain not_after, trusted, error and legacy as returned by tls_probe(); group is optional (facts that never
+    carry it, like a device's, make no key-exchange claim), and a classical group opens NOT_QUANTUM_SAFE.
     Expiry uses the current UTC clock. Finding fields match exposed_finding().
     Expired certificates suppress the separate untrusted/name issue. Untestable
     legacy TLS adds a skipped description only when trusted is not None.
@@ -247,7 +262,19 @@ def tls_findings(host: str, t: dict) -> tuple[list[dict], list[str]]:
         found.append(_tls("NIM-TLS-LEGACY", 5.3, "TLS 1.0/1.1 are still accepted; allow TLS 1.2 and 1.3 only."))
     elif t["legacy"] is None and t["trusted"] is not None:
         skipped.append(LEGACY_SKIP)
+    if g := t.get("group"):
+        if not quantum_safe(g):
+            found.append(_tls(NOT_QUANTUM_SAFE, 3.7, f"Key exchange is classical ({g}): traffic recorded today can be decrypted once a "
+                                                     "quantum computer can break it. Turn on hybrid key exchange (X25519MLKEM768) in the "
+                                                     "web server or proxy."))
+    elif "group" in t and t["trusted"] is not None:
+        skipped.append(KEX_SKIP)
     return found, skipped
+
+
+def quantum_safe(group: str) -> bool:
+    """True for a key-exchange group with ML-KEM in it (X25519MLKEM768, SecP256r1MLKEM768, MLKEM1024), as the web UI judges agents' links."""
+    return "MLKEM" in group.upper()
 
 
 # The same checks on a device inside a network (DECISIONS 129): reachable by what's on that network, not the internet
@@ -277,7 +304,7 @@ def likelihood_of(check_id: str, internal: bool = False) -> tuple[float, str]:
         return WEB_LIKELIHOOD
     if check_id.startswith("CVE-"):
         return BANNER_LIKELIHOOD
-    return TLS_LIKELIHOOD
+    return KEX_LIKELIHOOD if check_id == NOT_QUANTUM_SAFE else TLS_LIKELIHOOD
 
 
 def _days(n: float) -> str:

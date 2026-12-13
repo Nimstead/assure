@@ -93,3 +93,11 @@ def no_shared_cipher(ctx):
 def tls10_only(ctx):
     ctx.minimum_version = ctx.maximum_version = ssl.TLSVersion.TLSv1
     ctx.set_ciphers("DEFAULT:@SECLEVEL=0")
+
+
+def classical_only(ctx):
+    ctx.set_groups("X25519")  # a server whose OpenSSL predates ML-KEM, or that turned it off
+
+
+def hybrid(ctx):
+    ctx.set_groups("X25519MLKEM768")

@@ -139,7 +139,7 @@ def content_version() -> str:
 
     Does not hash rule bodies, regexes, version predicates or service descriptions.
     It is not a complete implementation fingerprint. Incompatible rule data can raise TypeError."""
-    body = json.dumps({"services": sorted(external.SERVICES), "tls_warn": external.EXPIRY_WARN_DAYS,
+    body = json.dumps({"services": sorted(external.SERVICES), "tls_warn": external.EXPIRY_WARN_DAYS, "tls": [external.NOT_QUANTUM_SAFE],
                        "web": [r.id for r in WEB_RULES], "version": [r.cve for r in VERSION_RULES]}, sort_keys=True)
     return f"net.{hashlib.sha256(body.encode()).hexdigest()[:12]}"
 
@@ -339,8 +339,8 @@ def _tls(endpoints: dict[int, Endpoint], host: str) -> list[Verdict]:
     if not found:
         out.append(Verdict(check="NIM-TLS-OK", outcome=Outcome.NOT_VULNERABLE, grade=Grade.REASONABLE,
                            observed="valid, trusted certificate; TLS 1.2+ only", source="TLS handshake", **base))
-    for s in skipped:
-        out.append(Verdict(check="NIM-TLS-LEGACY", outcome=Outcome.UNDETERMINED, reason="scanner-limited", detail=s, **base))  # untested here, said out loud
+    for s in skipped:  # untested here, said out loud
+        out.append(Verdict(check=external.SKIP_CHECK[s], outcome=Outcome.UNDETERMINED, reason="scanner-limited", detail=s, **base))
     return out
 
 
@@ -431,6 +431,8 @@ def _action(v: Verdict) -> tuple[str, str]:
     """(expected, what-to-do) for a vulnerable network verdict."""
     if v.vuln_id and v.vuln_id.startswith("NIM-EXPOSED-"):
         return "not reachable from the internet", v.summary
+    if v.vuln_id == external.NOT_QUANTUM_SAFE:
+        return "hybrid key exchange (X25519MLKEM768)", v.summary
     if v.vuln_id and v.vuln_id.startswith("NIM-TLS-"):
         return "a valid, trusted certificate on TLS 1.2+", v.summary
     if v.vuln_id and v.vuln_id.startswith("NIM-WEB-"):
@@ -464,7 +466,8 @@ def _coverage(endpoints: dict[int, Endpoint], verdicts: list[Verdict], skipped: 
         err = "did not answer (dropped)" if e.state == "filtered" else "answered a nonsense probe" if e.reflects else None
         names = [r.product for r in VERSION_RULES if r.product.lower().encode() in whole_lines(e.banner).lower()] if not e.reflects else []
         sources.append({"name": label, "label": label, "state": e.state, "count": 1 if e.state == "open" else 0, "error": err,
-                        "greeting": greeting(e.banner) and not e.reflects, "names": names})  # names: products the greeting still names
+                        "greeting": greeting(e.banner) and not e.reflects, "names": names,  # names: products the greeting still names
+                        "key_exchange": (e.tls or {}).get("group")})  # 443's TLS group, None when not read
     net = [v for v in verdicts if v.family == "network"]
     families = {"network": {"label": "Network services", "attempted": len(net), "determined": sum(v.outcome in _DETERMINED for v in net),
                             "outcomes": dict(sorted(Counter(v.outcome.value for v in net).items()))}}

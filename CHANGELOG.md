@@ -4,6 +4,9 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+### Added
+- Outside-in scans say whether a website's HTTPS key exchange is quantum-safe. A site whose server picks a classical key exchange when offered hybrid X25519MLKEM768 gets a low-priority finding, `NIM-TLS-NOT-QUANTUM-SAFE`, with the fix. It closes once a scan sees an ML-KEM group. The scan report's row for port 443 names the group either way. A scanner whose OpenSSL is older than 3.5 says it couldn't check, and keeps an open finding open (DECISIONS 187).
+
 ### Changed
 - The server starts about twice as fast (4.2 s to 1.8 s on a typical PC): the AI library loads only when AI is used, with Python 3.15's `lazy import`. That speeds up each API worker, CLI and feed run.
 - FastAPI's own 10 MB request limit replaces Nimstead's hand-written one. An oversized request is still refused with 413, now with a plain-text body. A malformed `Content-Length` header is a 4xx, not a server error.

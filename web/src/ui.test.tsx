@@ -128,6 +128,16 @@ it("a target's report says a dropped port wasn't checked and grades each finding
   expect(screen.getByText(/Couldn't determine \(1\):/)).toBeInTheDocument();
 });
 
+it("a target's report says whether its HTTPS key exchange is quantum-safe", () => {
+  const row = (k: string | null) => ({ label: "tcp/443 TLS", state: "open", error: null, key_exchange: k });
+  const r = (k: string | null): TargetReport => ({ headline: { status: "clean", text: "" }, vulnerable: [], undetermined: [], coverage: { sources: [row(k)], statements: [] } });
+  const { unmount } = render(<TargetReportView r={r("X25519MLKEM768")} />);
+  expect(screen.getByRole("row", { name: /443.*answered · quantum-safe key exchange \(X25519MLKEM768\)/ })).toBeInTheDocument();
+  unmount();
+  render(<TargetReportView r={r("x25519")} />);
+  expect(screen.getByRole("row", { name: /443.*not quantum-safe: classical key exchange \(x25519\)/ })).toBeInTheDocument();
+});
+
 it("admin-only buttons stay focusable, explain themselves and do nothing for non-admins", async () => {
   const fetchMock = vi.fn(async (_url: string) => new Response(JSON.stringify({ email: "a@b.c", org: "o", admin: false }), { status: 200 }));
   vi.stubGlobal("fetch", fetchMock);

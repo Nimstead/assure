@@ -77,8 +77,9 @@ TLS checks run only on TCP 443 after a successful connection:
 | `NIM-TLS-NAME` | Certificate verification error mentions a hostname mismatch | 6.5 |
 | `NIM-TLS-UNTRUSTED` | Other certificate trust failure | 5.9 |
 | `NIM-TLS-LEGACY` | A TLS 1.0/1.1 handshake succeeds | 5.3 |
+| `NIM-TLS-NOT-QUANTUM-SAFE` | Offered hybrid key exchange (X25519MLKEM768), the server picks a classical group such as x25519 | 3.7 |
 
-An expired certificate produces no new name/untrusted verdict. Existing name or untrusted findings remain open with `not-reassessed`, because expiry prevented those checks. An untestable legacy protocol adds a `skipped` description when TLS trust facts exist. A failed TLS handshake can produce neither a TLS finding nor a skipped description.
+An expired certificate produces no new name/untrusted verdict. Existing name or untrusted findings remain open with `not-reassessed`, because expiry prevented those checks. An untestable legacy protocol adds a `skipped` description when TLS trust facts exist. So does a key exchange the scanner couldn't judge: its OpenSSL is older than 3.5, so it can't offer ML-KEM, or the handshake named no group. Either keeps an open finding open. The scan report's row for TCP 443 names the group the server picked and whether it is quantum-safe ([why it matters](../explanation/post-quantum.md)). A failed TLS handshake can produce neither a TLS finding nor a skipped description.
 
 TLS socket operations default to five-second timeouts. Several connections can each use that limit. The normal scanner has no overall wall-clock deadline.
 
@@ -86,7 +87,7 @@ The scanner performs no UDP checks, logins or exploits. Its web-path checks are 
 
 ## Priority inputs
 
-The generic scorer uses the configured impact, asset criticality, internet-facing true, fix-available true, KEV false, and no EPSS. Its alternative likelihood is 1.0 for Redis, Elasticsearch, MongoDB, Memcached, and Docker findings. Other exposed-service findings and exposed web paths use 0.8. Banner-version findings use 0.4. TLS findings use 0.3.
+The generic scorer uses the configured impact, asset criticality, internet-facing true, fix-available true, KEV false, and no EPSS. Its alternative likelihood is 1.0 for Redis, Elasticsearch, MongoDB, Memcached, and Docker findings. Other exposed-service findings and exposed web paths use 0.8. Banner-version findings use 0.4. TLS findings use 0.3, except `NIM-TLS-NOT-QUANTUM-SAFE`, which uses 0.1: it needs traffic recorded now and a quantum computer later.
 
 These likelihoods are configured scoring inputs. They are not measured probabilities for the scanned service. See the [priority score reference](risk-score.md) for the calculation.
 

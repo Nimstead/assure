@@ -4,6 +4,22 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-13 (preview)
+
+Agent 0.15.0. No database migration.
+
+### Upgrade notes
+- Hosts take agent 0.15.0 when they next check in; its changes are to the Linux access read. A Linux host whose `authorized_keys` has a `cert-authority` line, or a key of a type the agent doesn't know, now reports its access read as partial. On such a host, settings findings stay open until a complete read, as for any partial read.
+- An oversized request still gets 413, but the body is now plain text rather than JSON.
+
+### Highlights
+- **Quantum-safe HTTPS check.** Outside-in scans say whether a website's key exchange is quantum-safe, and open a low-priority finding when it isn't.
+- **A faster server.** The server starts about twice as fast, because the AI library loads only when AI is used.
+- **SSH keys can't hide from the access read.** The agent reads `authorized_keys` the way sshd does. Before, a person who could edit an account's key file could keep a working key out of the report while the read looked complete.
+
+### Fixes that matter
+- A trusted SSH key of a type the agent doesn't know, or a `cert-authority` line, used to vanish from the report without a word. Now the read says it's partial.
+
 ### Added
 - Outside-in scans say whether a website's HTTPS key exchange is quantum-safe. A site whose server picks a classical key exchange when offered hybrid X25519MLKEM768 gets a low-priority finding, `NIM-TLS-NOT-QUANTUM-SAFE`, with the fix. It closes once a scan sees an ML-KEM group. The scan report's row for port 443 names the group either way. A scanner whose OpenSSL is older than 3.5 says it couldn't check, and keeps an open finding open (DECISIONS 187).
 
@@ -1019,7 +1035,8 @@ The first early-access release. Everything listed is proven by tests and, for an
 
 Licensed under FSL-1.1-ALv2: this release becomes available under Apache 2.0 on 2028-10-27.
 
-[Unreleased]: https://github.com/Nimstead/assure/compare/v0.18.1...HEAD
+[Unreleased]: https://github.com/Nimstead/assure/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/Nimstead/assure/compare/v0.18.1...v0.19.0
 [0.18.1]: https://github.com/Nimstead/assure/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/Nimstead/assure/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/Nimstead/assure/compare/v0.17.0...v0.17.1

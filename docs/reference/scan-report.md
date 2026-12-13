@@ -86,7 +86,7 @@ Each `applications` row has `ecosystem`, `product`, `instance`, `grade`, and `ou
 
 | Field | Value |
 | --- | --- |
-| `sources` | Array with `name`, display `label`, `state`, integer `count`, and nullable `error` |
+| `sources` | Array with `name`, display `label`, `state`, integer `count`, and nullable `error`. An outside-in scan's rows also carry `greeting`, `names` and `key_exchange`: on TCP 443, the TLS key-exchange group the server picked (`X25519MLKEM768` is quantum-safe; `x25519` is classical), or null when it wasn't read |
 | `families` | Map keyed by family, with `label`, integer `attempted`, integer `determined`, and an `outcomes` count map |
 | `applications` | Counts and exclusions for software outside the package manager |
 | `statements` | Array of scope and incomplete-assessment statements |

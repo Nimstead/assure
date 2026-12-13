@@ -40,7 +40,7 @@ Once a day has a co-signed checkpoint, every later UTC day that has checkpoints 
 ## Not yet quantum-safe
 
 - **Agent keys sent over a classical link.** If a machine's link isn't quantum-safe, someone who records its traffic could later learn its agent key. That key stays valid until the machine is enrolled again. Turn on hybrid key exchange in the proxy, and re-enrol a machine whose link wasn't quantum-safe if you need to rule this out.
-- **Your fleet's own crypto.** Assure doesn't yet flag machines whose SSH or TLS services lack hybrid key exchange, or whose OpenSSH or OpenSSL is too old for it.
+- **Your fleet's own crypto.** Outside-in scans flag a website whose HTTPS doesn't pick hybrid key exchange (`NIM-TLS-NOT-QUANTUM-SAFE`, see [external scans](../reference/external-scans.md); [configure HTTPS](../how-to/configure-https.md#quantum-safe-key-exchange) shows the fix for common proxies). Assure doesn't yet flag machines inside your network whose SSH or TLS services lack it, or whose OpenSSH or OpenSSL is too old for it.
 - **Secrets stored by the server** use AES-128 (Fernet). NIST still approves AES-128, and quantum computers aren't a practical threat to it. AES-256 would matter only for CNSA 2.0 compliance.
 - **Sign-in tokens from your identity provider** use the provider's algorithms. Moving those waits on providers.
 - **Build provenance** attestations on GitHub releases are signed by GitHub's Sigstore keys, which are classical.

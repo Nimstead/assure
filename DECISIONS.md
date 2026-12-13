@@ -455,3 +455,15 @@ Short log; newest last. Why, not what.
     - Renovate, which could track the custom pins but is a new third-party app with write access;
     - auto-merging majors;
     - auto-merging security groups.
+
+187. **Outside-in scans say whether a website's HTTPS key exchange is quantum-safe (2026-12-13, the owner asked for it).** The scan already makes a TLS handshake on 443. Python 3.15's `SSLSocket.group()` names the key-exchange group the server picked, and the server image's OpenSSL 3.5 offers X25519MLKEM768 first, so a classical pick (x25519, secp256r1) means the server can't or won't do hybrid key exchange. That opens `NIM-TLS-NOT-QUANTUM-SAFE`. The scan report's row for 443 names the group either way.
+
+    **How it ranks.** CVSS 3.7 and likelihood 0.1 ("needs this traffic recorded now and a quantum computer later"), so it lands at low priority and never outranks a real way in. NIST IR 8547 deprecates classical key exchange after 2030, so it belongs on the list, not at the top.
+
+    **Evidence rules (R4.6).** A finding closes only on a handshake that picked an ML-KEM group. When this scanner's OpenSSL is older than 3.5 (it can't offer ML-KEM, so the pick proves nothing) or the handshake names no group, the check is undetermined (`scanner-limited`) and listed under "Not checked", which keeps an open finding open, as legacy TLS does. A handshake the server cut, or a server that speaks only TLS 1.0/1.1, reads no group and closes nothing. "Quantum-safe" means ML-KEM is in the group name, the test the web UI already uses for agents' links (DECISIONS 179).
+
+    **Not covered.** Devices inside a network: the agent reads their certificates on Python 3.9 and later, and only 3.15 can name a group, so their facts carry none and make no claim. SSH key exchange is not checked.
+
+    **Rejected:**
+    - Restricting the probe's offer to hybrid groups only. A classical-only server would then fail the handshake, and every other TLS check on it would go with it.
+    - Showing the group as a report fact without a finding. A fact nobody is told to fix doesn't get fixed, and findings already carry the remedy and close on evidence.

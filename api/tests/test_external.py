@@ -640,3 +640,61 @@ def test_an_accepted_finding_on_a_target_comes_back_when_its_acceptance_ends(wor
     org = s.scalar(select(Finding.org_id).where(Finding.id == finding["id"]))
     got = progress.replay(s, org, 30)
     assert got["basis"]["mismatched"] == 0 and (sum(got["days"][-1]["open"].values()), got["days"][-1]["accepted"]) == (1, 0)
+
+
+# --- quantum-safe key exchange (DECISIONS 187) -----------------------------------------------------------------------
+
+QS = "NIM-TLS-NOT-QUANTUM-SAFE"
+
+
+@pytest.mark.parametrize(("setup", "group", "opens"), [("classical_only", "x25519", True), ("hybrid", "X25519MLKEM768", False)])
+def test_tls_probe_reads_the_key_exchange_group_the_server_picked(setup, group, opens):
+    """A real handshake with each kind of server; their certificates are self-signed, so this is the unverified re-read's group."""
+    import tls_servers
+    port, srv = tls_servers.serve(getattr(tls_servers, setup))
+    try:
+        r = external.tls_probe("127.0.0.1", "www.example.com", port=port, timeout=3)
+    finally:
+        srv.close()
+    assert r["group"] == group
+    assert (QS in {f["id"] for f in external.tls_findings("www.example.com", r)[0]}) is opens
+
+
+def test_a_scanner_that_cant_offer_ml_kem_reads_no_group(monkeypatch):
+    """Its pick would be classical even on a quantum-safe site, so it proves nothing."""
+    import tls_servers
+    monkeypatch.setattr(external, "OFFERS_MLKEM", False)
+    port, srv = tls_servers.serve(tls_servers.hybrid)
+    try:
+        r = external.tls_probe("127.0.0.1", "www.example.com", port=port, timeout=3)
+    finally:
+        srv.close()
+    assert r["group"] is None
+
+
+def test_key_exchange_facts_classify_into_findings():
+    base = {"trusted": True, "error": None, "not_after": time.time() + DAY * 90, "legacy": False}
+    found, skipped = external.tls_findings("www.example.com", {**base, "group": "secp256r1"})
+    qs = next(f for f in found if f["id"] == QS)
+    assert "secp256r1" in qs["summary"] and "X25519MLKEM768" in qs["summary"] and qs["cvss"] < 4
+    assert external.tls_findings("www.example.com", {**base, "group": "SecP256r1MLKEM768"}) == ([], [])
+    assert external.tls_findings("www.example.com", {**base, "group": None}) == ([], [external.KEX_SKIP])  # untested, said
+    assert external.tls_findings("www.example.com", base) == ([], [])  # facts that never carry a group (a device's): no claim
+
+
+def test_a_classical_site_opens_a_low_priority_finding_that_closes_only_on_a_quantum_safe_handshake(world, monkeypatch):
+    c, dns = world
+    t = add(c, dns)
+    c.post(f"/api/targets/{t['id']}/verify")
+    fake_net(monkeypatch, tls={**GOOD_TLS, "group": "X25519"})
+    assert c.post(f"/api/targets/{t['id']}/scan").json()["open"] == 1
+    f = c.get("/api/findings").json()[0]
+    assert f["vuln_id"] == QS and f["priority"] == "low"
+    fake_net(monkeypatch, tls={**GOOD_TLS, "group": None})  # this scan couldn't tell
+    r = c.post(f"/api/targets/{t['id']}/scan").json()
+    assert r["resolved"] == 0 and r["skipped"] == [external.KEX_SKIP]
+    assert any(why.startswith("Still open: ") for why in c.get("/api/findings").json()[0]["reasons"])
+    fake_net(monkeypatch, tls={**GOOD_TLS, "group": "X25519MLKEM768"})
+    assert c.post(f"/api/targets/{t['id']}/scan").json()["resolved"] == 1
+    rep = c.get(f"/api/assets/{t['id']}/scan-report").json()
+    assert next(x for x in rep["coverage"]["sources"] if x["name"] == "tcp/443 TLS")["key_exchange"] == "X25519MLKEM768"

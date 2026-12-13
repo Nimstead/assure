@@ -4,6 +4,9 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+### Added
+- Outside-in scans say whether a website's HTTPS key exchange is quantum-safe. A site whose server picks a classical key exchange when offered hybrid X25519MLKEM768 gets a low-priority finding, `NIM-TLS-NOT-QUANTUM-SAFE`, with the fix. It closes once a scan sees an ML-KEM group. The scan report's row for port 443 names the group either way. A scanner whose OpenSSL is older than 3.5 says it couldn't check, and keeps an open finding open (DECISIONS 187).
+
 ## [0.18.1] - 2026-12-13 (preview)
 
 Agent 0.14.0, unchanged. No database migration.

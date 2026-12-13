@@ -11,10 +11,12 @@ export interface TargetReport {
   headline: { status: string; text: string };
   vulnerable: { product: string; grade: string; action: string; raise_confidence: string | null; vulnerabilities: { id: string }[] }[];
   undetermined: { reason: string; why: string; what_to_do: string; count: number; examples: string[] }[];
-  coverage: { sources: { label: string; state: string; error: string | null }[]; statements: string[] };
+  coverage: { sources: { label: string; state: string; error: string | null; key_exchange?: string | null }[]; statements: string[] };
 }
 
 const STATE = { open: "answered", closed: "refused (nothing listening)", filtered: "no answer: not checked" } as Record<string, string>;
+/** 443's key-exchange group in words; the same ML-KEM test as an agent's link (linkState, DECISIONS 179). */
+const kex = (g: string) => (/mlkem/i.test(g) ? `quantum-safe key exchange (${g})` : `not quantum-safe: classical key exchange (${g})`);
 
 /** What the last scan of a target found, couldn't determine, and saw on each port; nothing here reads as clean that wasn't checked. */
 export function TargetReportView({ r }: { r: TargetReport }) {
@@ -38,7 +40,7 @@ export function TargetReportView({ r }: { r: TargetReport }) {
       <table className="w-full text-left">
         <caption className="sr-only">Each port the scan tried</caption>
         <thead><tr><th scope="col" className="font-medium">Port</th><th scope="col" className="font-medium">What it did</th></tr></thead>
-        <tbody>{r.coverage.sources.map((src) => <tr key={src.label} className="border-t border-line"><td className="py-1 pr-4">{src.label}</td><td>{src.error && src.state !== "filtered" ? src.error : STATE[src.state] ?? src.state}</td></tr>)}</tbody>
+        <tbody>{r.coverage.sources.map((src) => <tr key={src.label} className="border-t border-line"><td className="py-1 pr-4">{src.label}</td><td>{src.error && src.state !== "filtered" ? src.error : STATE[src.state] ?? src.state}{src.key_exchange && ` · ${kex(src.key_exchange)}`}</td></tr>)}</tbody>
       </table>
     </div>
   );

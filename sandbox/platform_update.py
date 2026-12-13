@@ -1,6 +1,6 @@
 """Signed updates end to end, in a disposable WSL Debian distro (DECISIONS 31-32). Destroyed after.
 
-Builds a git history from this working tree with a test release key pinned in the agent, and four releases above it:
+Builds a git history from this working tree with test release keys (Ed25519 and SLH-DSA) pinned in the agent, and four releases above it:
   A (running)  ->  C: forged signature  ->  D: migrates the database, then fails to start  ->  B: good, newer agent
 then proves, with the real Docker Compose install and the real agent:
   - deploy/update.sh refuses C and changes nothing;
@@ -54,6 +54,16 @@ def fresh_code(email):
     return mfa.code(secret, step)
 
 
+def the_host(jar="/root/jar"):
+    """The one host. The agent also reports this machine's Compose containers, and their images are assets too."""
+    [host] = [a for a in api("GET", "/api/assets", jar=jar) if a["kind"] == "host"]
+    return host
+
+
+def assets(jar):
+    return sorted((a["kind"], a["id"]) for a in api("GET", "/api/assets", jar=jar))
+
+
 def sign_in(email, password, jar):
     """Password sign-in as the admin, enrolling TOTP as a person would (admins must have it since 0.4.0)."""
     body = {"email": email, "password": password}
@@ -80,6 +90,11 @@ PUB=$(python3 scripts/sign_release.py keygen /keys | sed -n 's/^public key to pi
 export NIMSTEAD_RELEASE_KEY=$(cat /keys/release-*.key)
 sed -i "s/^RELEASE_KEYS = .*/RELEASE_KEYS = [\"$PUB\"]/" agent/nimstead_agent.py  # a test key in place of the real ones
 grep -q "$PUB" agent/nimstead_agent.py
+# and an SLH-DSA test key: once the agent pins one, a release needs both signatures (DECISIONS 174), and update.sh checks both
+SLHPUB=$(python3 scripts/sign_release.py keygen --alg slh-dsa /keys | sed -n 's/^public key to pin in RELEASE_KEYS_SLH: //p')
+export NIMSTEAD_RELEASE_SLH_KEY=$(cat /keys/slh-release-*.key)
+sed -i "s/^RELEASE_KEYS_SLH = .*/RELEASE_KEYS_SLH = [\"$SLHPUB\"]/" agent/nimstead_agent.py
+grep -q "$SLHPUB" agent/nimstead_agent.py
 BASE=$(sed -n 's/^version = "\(.*\)"$/\1/p' api/pyproject.toml)
 bump() {  # bump NEW_VERSION: pyproject, uv.lock and the compose image tag, as a real release does
   OLD=$(sed -n 's/^version = "\(.*\)"$/\1/p' api/pyproject.toml)
@@ -177,8 +192,9 @@ def main() -> int:
         sign_in(email, password, "/root/jar")  # sign-up gives no session: the admin signs in and sets up TOTP
         tok = api("POST", "/api/enroll-tokens", {"sandbox": True})["token"]
         wsl(f"export NIMSTEAD_TOKEN={tok}; curl -fsSL http://localhost:8000/install.sh | sh 2>&1")
-        host = api("GET", "/api/assets")[0]
+        host = the_host()
         assert host["agent_version"] == old_agent, host
+        before = assets("/root/jar")  # the backup update.sh takes before D holds exactly these
         channel = json.loads(wsl("cat /etc/nimstead/agent.json"))["channel"]
         assert channel == "beta", channel
         step("real agent installed and reporting", agent=host["agent_version"], agent_update=host["agent_update"], channel=channel)
@@ -208,10 +224,10 @@ def main() -> int:
         probe = wsl("cd /app && docker-compose exec -T db psql -U nimstead -d nimstead -tAc \"select to_regclass('broken_probe')\"").strip()
         status = json.loads(wsl("cat /app/deploy/last-update.json"))
         sign_in(email, password, "/root/jar2")
-        n = len(api("GET", "/api/assets", jar="/root/jar2"))
-        assert rc == 1 and status["outcome"] == "rolled_back" and health()["version"] == a and probe == "" and n == 1, (out, status, probe, n)
+        after = assets("/root/jar2")
+        assert rc == 1 and status["outcome"] == "rolled_back" and health()["version"] == a and probe == "" and after == before, (out, status, probe, before, after)
         step("broken release rolled back: old version healthy, database restored from the backup", outcome=status["outcome"],
-             error=status["error"][:200], health=health(), broken_table=probe or "absent", assets=n,
+             error=status["error"][:200], health=health(), broken_table=probe or "absent", assets=len(after),
              backups=wsl("ls /app/backups").split())
 
         # a local branch named like the good tag, pointing at the broken commit: `git checkout v{b}` would build it
@@ -227,10 +243,10 @@ def main() -> int:
         step("good release installed and healthy", health=health(), settings_shows=platform["last_update"])
         rel = api("GET", "/api/settings", jar="/root/jar2")["signed_agent_release"]
         assert rel, "server isn't relaying the signed release"
-        assert api("GET", "/api/assets", jar="/root/jar2")[0]["agent_update"] == "updating"
+        assert the_host("/root/jar2")["agent_update"] == "updating"
 
         out = wsl("python3 -I /usr/local/lib/nimstead/nimstead_agent.py --insecure-http report 2>&1")
-        host = api("GET", "/api/assets", jar="/root/jar2")[0]
+        host = the_host("/root/jar2")
         prev = wsl("python3 -c \"import re;print(re.search(r'AGENT_VERSION = \\\"(.*?)\\\"', open('/usr/local/lib/nimstead/nimstead_agent.py.prev').read()).group(1))\"").strip()
         assert f"{old_agent} -> {new_agent}" in out and host["agent_version"] == new_agent and host["agent_update"] == "current" and prev == old_agent, (out, host)
         step("agent replaced itself with the new release's agent through the server", output=out.strip().splitlines(), agent=host["agent_version"],

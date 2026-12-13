@@ -105,13 +105,16 @@ def main() -> int:
         step("hourly feeds service running", state=feeds_running)
 
         fp = api("GET", "/api/evidence/public-key")["fingerprint_sha256"]  # creates the signing key on first use
+        before = sorted((a["kind"], a["id"]) for a in api("GET", "/api/assets"))  # the host and the images it runs
         wsl("cd /src && docker-compose restart app >/dev/null 2>&1 && for i in $(seq 60); do curl -sf -o /dev/null http://localhost:8000/ && exit 0; sleep 2; done; exit 1")
         sign_in(email, password, "/root/jar2")
-        n = len(api("GET", "/api/assets", jar="/root/jar2"))
+        after = sorted((a["kind"], a["id"]) for a in api("GET", "/api/assets", jar="/root/jar2"))
+        kinds = [k for k, _ in after]
         keys = wsl("cd /src && docker-compose exec -T app ls /data").split()
         fp2 = api("GET", "/api/evidence/public-key", jar="/root/jar2")["fingerprint_sha256"]
-        assert n == 1 and "nimstead-signing.pem" in keys and fp2 == fp, (n, keys, fp, fp2)
-        step("restart: login, host and evidence signing key survived", assets=n, data=keys, fingerprint=fp)
+        assert after == before and kinds.count("host") == 1 and "nimstead-signing.pem" in keys and fp2 == fp, (before, after, keys, fp, fp2)
+        step("restart: login, assets and evidence signing key survived", assets={k: kinds.count(k) for k in sorted(set(kinds))}, data=keys,
+             fingerprint=fp)
         step("non-root", user=wsl("cd /src && docker-compose exec -T app id -un").strip())
         port = wsl("cd /src && docker-compose port app 8000").strip()
         assert port.startswith("127.0.0.1:"), port  # loopback only: nobody else on the network can create the first account
@@ -127,11 +130,11 @@ def main() -> int:
             "-v \"$HOME/nimstead-data:/restore:ro\" --entrypoint sh app -c 'cp -R /restore/. /data/ && chown -R nimstead /data && chmod -R go-rwx /data'")
         wsl("cd /src && docker-compose up -d >/dev/null 2>&1 && for i in $(seq 120); do curl -sf -o /dev/null http://localhost:8000/api/health && exit 0; sleep 2; done; exit 1")
         sign_in(email, password, "/root/jar3")
-        n3 = len(api("GET", "/api/assets", jar="/root/jar3"))
+        restored = sorted((a["kind"], a["id"]) for a in api("GET", "/api/assets", jar="/root/jar3"))
         fp3 = api("GET", "/api/evidence/public-key", jar="/root/jar3")["fingerprint_sha256"]
         chain = api("GET", "/api/evidence/ledger?limit=1", jar="/root/jar3")["problems"]
-        assert n3 == 1 and fp3 == fp and chain == [], (n3, fp3, chain)
-        step("backup and restore onto fresh volumes, as documented", assets=n3, fingerprint_unchanged=True, chain_problems=chain)
+        assert restored == before and fp3 == fp and chain == [], (before, restored, fp3, chain)
+        step("backup and restore onto fresh volumes, as documented", assets=len(restored), fingerprint_unchanged=True, chain_problems=chain)
         result = {"result": "PASS", "steps": steps}
         rc = 0
     except Exception as e:

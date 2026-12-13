@@ -5,11 +5,11 @@
       "step": "versions",
       "docker": "Docker version 26.1.5+dfsg1, build a72d7cd",
       "compose": "2.26.1-4",
-      "files": 208
+      "files": 795
     },
     {
       "step": "compose up: built and serving",
-      "seconds": 34,
+      "seconds": 37,
       "ps": [
         "app running",
         "db running",
@@ -19,35 +19,39 @@
     },
     {
       "step": "migrations",
-      "current": "b41c7d9e2a58 (head)"
+      "current": "c7e9a1b3d5f7 (head)"
     },
     {
       "step": "real agent installed from install.sh, enrolled and reported",
       "agent_output": [
-        "reported 238 packages",
+        "reported 3 containers in 2 images",
         "scheduled: inventory every 6 hours",
         "Nimstead agent installed."
       ],
       "hostname": "DESKTOP-H2C7SKP",
-      "agent_version": "0.3.0",
+      "agent_version": "0.14.0",
       "outdated": false
     },
     {
       "step": "real feed pulled inside the container (CISA KEV)",
-      "result": "1760"
+      "result": "1826"
     },
     {
       "step": "hourly feeds service running",
       "state": "running"
     },
     {
-      "step": "restart: login, host and evidence signing key survived",
-      "assets": 1,
+      "step": "restart: login, assets and evidence signing key survived",
+      "assets": {
+        "host": 1,
+        "image": 2
+      },
       "data": [
         "nimstead-secret.key",
+        "nimstead-signing-slh.key",
         "nimstead-signing.pem"
       ],
-      "fingerprint": "511bd9b4e24ff6551f12a292577f2b9b7d67e44d4bc8ae5ff524651bcdbc9521"
+      "fingerprint": "4816256977e964c3e339e0ca27a01b0d60080951b4ecaf3209559d6dd11c2684"
     },
     {
       "step": "non-root",
@@ -59,7 +63,7 @@
     },
     {
       "step": "backup and restore onto fresh volumes, as documented",
-      "assets": 1,
+      "assets": 3,
       "fingerprint_unchanged": true,
       "chain_problems": []
     }

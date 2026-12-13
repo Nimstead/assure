@@ -1,0 +1,3 @@
+# The agent runs on hosts' own Python, 3.9 and up (the server needs 3.15): same rules, judged against 3.9.
+extend = "../api/pyproject.toml"
+target-version = "py39"

@@ -159,8 +159,8 @@ def test_authorized_keys_options_are_read_and_comments_dropped():
         f'expiry-time="tomorrow" {ed[0]} {ed[1]} unreadable',
         "",
     ])
-    keys, skipped, long_from = agent.parse_authorized_keys(text)
-    assert skipped == 4 and long_from == 0  # the certificate authority (V2), the broken line, the expired key and its garbled date
+    keys, skipped, long_from, unknown = agent.parse_authorized_keys(text)
+    assert skipped == 4 and long_from == 0 and unknown == 0  # the certificate authority (V2), the broken line, the expired key and its garbled date
     assert keys[0] == {"type": "ssh-ed25519", "fp": oracle()["ed25519"], "from": [], "forced": False, "restrict": False}
     assert keys[1]["from"] == ["10.89.7.0/24", "!10.89.7.99", "*.lab"] and keys[1]["fp"] == oracle()["rsa"]
     assert keys[2]["forced"] and keys[2]["restrict"] and keys[2]["fp"] == oracle()["ecdsa"]
@@ -173,9 +173,34 @@ def test_a_from_longer_than_is_read_leaves_the_line_out():
     more places than it is."""
     ed = fx("ed25519.pub").split()[:2]
     many = ",".join(f"10.0.{i}.0/24" for i in range(40)) + ",!10.0.0.5"
-    keys, _, long_from = agent.parse_authorized_keys(f'from="{many}" {ed[0]} {ed[1]}\nfrom="{"a" * 65}" {ed[0]} {ed[1]}\n'
+    keys, _, long_from, _ = agent.parse_authorized_keys(f'from="{many}" {ed[0]} {ed[1]}\nfrom="{"a" * 65}" {ed[0]} {ed[1]}\n'
                                                      f'from="10.0.0.0/8,!10.0.0.5" {ed[0]} {ed[1]}')
     assert long_from == 2 and [k["from"] for k in keys] == [["10.0.0.0/8", "!10.0.0.5"]]
+
+
+def _new_type_key(kind):
+    """A public key line of a type the agent doesn't know: its blob names the same type, as a real key's does."""
+    blob = len(kind).to_bytes(4, "big") + kind.encode() + (32).to_bytes(4, "big") + bytes(range(32))
+    return f"{kind} {base64.b64encode(blob).decode()}"
+
+
+def test_a_key_of_a_type_not_known_is_counted_apart_not_dropped():
+    """A newer sshd may take a key type this agent doesn't know: the line was counted with the broken ones and dropped,
+    so a key that lets someone in vanished from the report without a word."""
+    ed = fx("ed25519.pub").split()[:2]
+    text = "\n".join([
+        f"{ed[0]} {ed[1]}",
+        f"{_new_type_key('ssh-mldsa65@openssh.com')} someone",
+        f'from="10.0.0.0/8",restrict {_new_type_key("ssh-newkind")}',
+        "ssh-newkind AAAAnotvalid broken",  # not a key of any type: broken, as before
+        f"ssh-other {_new_type_key('ssh-newkind').split()[1]}",  # the blob names another type: broken, as sshd reads it
+        f'expiry-time="20200101" {_new_type_key("ssh-newkind")}',  # expired: sshd refuses it whatever its type
+        f'cert-authority {_new_type_key("ssh-newkind")}',  # certificate trust: skipped (V2), as for a known type
+        "",
+    ])
+    keys, skipped, long_from, unknown = agent.parse_authorized_keys(text)
+    assert unknown == 2 and skipped == 4 and long_from == 0
+    assert [k["fp"] for k in keys] == [oracle()["ed25519"]]
 
 
 def test_expiry_time_is_judged_as_sshd_does():
@@ -443,6 +468,14 @@ def test_a_long_from_makes_the_read_partial(tmp_path):
     a = agent.access_read(root=str(b), run=runner(b)[0], euid=0)
     assert a["state"] == "partial" and "from= patterns or a longer one: not counted" in a["problem"]
     assert not [t for t in a["trusted"] if t["account"] == "deploy"]
+
+
+@ROOT_ONLY
+def test_a_key_of_a_type_not_known_makes_the_read_partial(tmp_path):
+    b = machine(tmp_path)
+    write(b, "/home/deploy/.ssh/authorized_keys", _new_type_key("ssh-mldsa65@openssh.com") + "\n", 0o600, uid=DEPLOY)
+    a = agent.access_read(root=str(b), run=runner(b)[0], euid=0)
+    assert a["state"] == "partial" and "an authorized_keys line of a key type not read: not counted" in a["problem"]
 
 
 @ROOT_ONLY

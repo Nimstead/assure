@@ -2228,7 +2228,7 @@ def _unknown_key(line):
     """Whether a line is "<type> <base64> ..." of a type not in KEY_TYPES whose blob names that same type: a key a newer
     sshd may take, not a broken line. No I/O."""
     f = line.split()
-    if len(f) < 2 or f[0] in KEY_TYPES or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.@-]{0,63}", f[0]):
+    if len(f) < 2 or f[0] in KEY_TYPES:
         return False
     try:
         return _blob_type(base64.b64decode(f[1], validate=True)) == f[0]
@@ -2793,10 +2793,10 @@ def access_read(root="/", run=None, euid=None, clock=time.monotonic):
                 if strict and not _strict_ok(st, p(path), p(home.rstrip("/")) if inside else base, uid):
                     say("sshd ignores an authorized_keys file (StrictModes: bad ownership or modes)")
                     continue
-                keys, _, long_from, unknown = parse_authorized_keys(data.decode("utf-8", "replace"))
+                keys, _, long_from, new_types = parse_authorized_keys(data.decode("utf-8", "replace"))
                 if long_from:
                     say(f"an authorized_keys line with more than {ACCESS_FROM} from= patterns or a longer one: not counted", stop=True)
-                if unknown:
+                if new_types:
                     say("an authorized_keys line of a key type not read: not counted", stop=True)
                 for k in keys:
                     if mine >= ACCESS_TRUSTED or len(trusted) >= ACCESS_TRUSTED_TOTAL:

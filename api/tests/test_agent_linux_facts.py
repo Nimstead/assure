@@ -194,10 +194,12 @@ def test_a_key_of_a_type_not_known_is_counted_apart_not_dropped():
         f'from="10.0.0.0/8",restrict {_new_type_key("ssh-newkind")}',
         "ssh-newkind AAAAnotvalid broken",  # not a key of any type: broken, as before
         f"ssh-other {_new_type_key('ssh-newkind').split()[1]}",  # the blob names another type: broken, as sshd reads it
+        f'expiry-time="20200101" {_new_type_key("ssh-newkind")}',  # expired: sshd refuses it whatever its type
+        f'cert-authority {_new_type_key("ssh-newkind")}',  # certificate trust: skipped (V2), as for a known type
         "",
     ])
     keys, skipped, long_from, unknown = agent.parse_authorized_keys(text)
-    assert unknown == 2 and skipped == 2 and long_from == 0
+    assert unknown == 2 and skipped == 4 and long_from == 0
     assert [k["fp"] for k in keys] == [oracle()["ed25519"]]
 
 

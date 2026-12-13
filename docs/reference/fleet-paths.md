@@ -85,7 +85,7 @@ A key way is `reasonable`, or `confirmed` when the source was seen connected to 
 - the key is `ssh-dss` (off by default since OpenSSH 7.0) or a security-key type (it also needs its hardware)
 - a non-root account holds the key and its private half couldn't be checked against its public half
 
-The agent checks an unencrypted Ed25519 or RSA key, and doesn't count a file whose private half belongs to another key. A key line whose `from=` has more than 16 patterns, or one over 64 characters, isn't counted, and the read is partial: the pattern left out could be the negation that refuses. `restrict` alone keeps the grade and is said in `because`. No key, comment or forced command ever leaves a machine: only fingerprints do. Nothing here signs in anywhere.
+The agent checks an unencrypted Ed25519 or RSA key, and doesn't count a file whose private half belongs to another key. A key line whose `from=` has more than 16 patterns, or one over 64 characters, isn't counted, and the read is partial: the pattern left out could be the negation that refuses. A key of a type the agent doesn't know (one a newer OpenSSH may add) isn't counted either, and the read is partial too. `restrict` alone keeps the grade and is said in `because`. No key, comment or forced command ever leaves a machine: only fingerprints do. Nothing here signs in anywhere.
 
 The listener and connection observations can come from different report times. They do not establish current routing, a successful sign-in, or exploitation.
 

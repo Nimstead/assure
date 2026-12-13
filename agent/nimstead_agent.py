@@ -2224,30 +2224,49 @@ def _split_options(opts):
     return pairs
 
 
+def _unknown_key(line):
+    """Whether a line is "<type> <base64> ..." of a type not in KEY_TYPES whose blob names that same type: a key a newer
+    sshd may take, not a broken line. No I/O."""
+    f = line.split()
+    if len(f) < 2 or f[0] in KEY_TYPES or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.@-]{0,63}", f[0]):
+        return False
+    try:
+        return _blob_type(base64.b64decode(f[1], validate=True)) == f[0]
+    except (ValueError, UnicodeDecodeError, binascii.Error):
+        return False
+
+
 def parse_authorized_keys(text):
-    """(keys, skipped, long from=) from authorized_keys text: each key's fp, type, from= patterns, and whether command=
-    (forced) or restrict applies. Comments are dropped; cert-authority lines (certificate trust, V2), expired keys and lines
-    that don't parse are counted as skipped, and lines whose from= is longer than is read are counted apart. No I/O."""
-    keys, skipped, long_from = [], 0, 0
+    """(keys, skipped, long from=, unknown type) from authorized_keys text: each key's fp, type, from= patterns, and whether
+    command= (forced) or restrict applies. Comments are dropped; cert-authority lines (certificate trust, V2), expired keys
+    and lines that don't parse are counted as skipped; lines whose from= is longer than is read, and well-formed keys of a
+    type this agent doesn't know, are counted apart. No I/O."""
+    keys, skipped, long_from, unknown = [], 0, 0, 0
     for raw in text.splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
         opts = []
-        if line.split(None, 1)[0] not in KEY_TYPES:
+        if line.split(None, 1)[0] not in KEY_TYPES and not _unknown_key(line):
             otext, line = _key_options(line)
             opts = _split_options(otext)
         names = {n for n, _ in opts}
         parsed = parse_public_key(line)
-        if parsed is None or "cert-authority" in names or any(n == "expiry-time" and _expired(v) for n, v in opts):
+        if "cert-authority" in names or any(n == "expiry-time" and _expired(v) for n, v in opts):
             skipped += 1
+            continue
+        if parsed is None:
+            if _unknown_key(line):
+                unknown += 1  # sshd may let it in, so the read can't call itself complete
+            else:
+                skipped += 1
             continue
         frm = [p.strip() for n, v in opts if n == "from" and v for p in v.split(",") if p.strip()]
         if len(frm) > ACCESS_FROM or any(len(x) > 64 for x in frm):
             long_from += 1  # read in part, the one left out could be the negation that refuses: not counted (test review)
             continue
         keys.append({"type": parsed[0], "fp": parsed[1], "from": frm, "forced": "command" in names, "restrict": "restrict" in names})
-    return keys, skipped, long_from
+    return keys, skipped, long_from, unknown
 
 
 def _expired(value, now=None):
@@ -2774,9 +2793,11 @@ def access_read(root="/", run=None, euid=None, clock=time.monotonic):
                 if strict and not _strict_ok(st, p(path), p(home.rstrip("/")) if inside else base, uid):
                     say("sshd ignores an authorized_keys file (StrictModes: bad ownership or modes)")
                     continue
-                keys, _, long_from = parse_authorized_keys(data.decode("utf-8", "replace"))
+                keys, _, long_from, unknown = parse_authorized_keys(data.decode("utf-8", "replace"))
                 if long_from:
                     say(f"an authorized_keys line with more than {ACCESS_FROM} from= patterns or a longer one: not counted", stop=True)
+                if unknown:
+                    say("an authorized_keys line of a key type not read: not counted", stop=True)
                 for k in keys:
                     if mine >= ACCESS_TRUSTED or len(trusted) >= ACCESS_TRUSTED_TOTAL:
                         say(f"more than {ACCESS_TRUSTED} trusted keys for an account or {ACCESS_TRUSTED_TOTAL} in all: the rest not read", stop=True)

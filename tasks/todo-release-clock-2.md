@@ -72,7 +72,7 @@ IASME's guidance on vendor words: not found, what was tried is recorded there.
 
 ## Phase 1: facts on the finding
 
-- [ ] **T3 Three columns and their migration** (M). `finding.released`, `fix_seen`, `vendor_severity`, nullable.
+- [x] **T3 Three columns and their migration** (M). `finding.released`, `fix_seen`, `vendor_severity`, nullable.
   - Acceptance: migration up and down on SQLite and PostgreSQL 17; resolved findings get `released` from stored
     advisories (V1's lookup, moved here); OSV rows' `modified` blanked so the next sync rewrites them.
   - Acceptance: the backfill timed on a 537,000-finding database and the time written here.

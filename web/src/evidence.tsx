@@ -161,7 +161,8 @@ function Exceptions({ resolved, overdue, ce }: { resolved: number; overdue: numb
         {quiet > 0 && <Link to="/assets" search={{ show: "quiet" }} className="font-medium underline">{plural(quiet, "machine")} not reporting</Link>}.</>}</>}>
         {overdue > 0 && <p>A deadline control isn't met while any open finding is past its deadline, however quickly the findings that were resolved went.</p>}
         {/* Cyber Essentials' own 14-day count is said once, on its control's card */}
-        {!!ce && ce !== overdue && <p>Cyber Essentials' card counts by its own 14-day rule, whatever the priority, so its number differs.</p>}
+        {!!ce && <p>Cyber Essentials' card counts 14 days from the vendor's release date where Nimstead holds one, whatever the priority, so its number can differ from Overdue.</p>}
+        {!!ce && <p>It covers the machines and software Nimstead reads, by CVSS score: vendors' own severity ratings aren't read. It is Nimstead's count, not an assessor's test.</p>}
         {resolved < SMALL_SAMPLE && overdue > 0 && <p>Timeliness controls rest on {plural(resolved, "resolved finding")} in this period, too few to show a trend.</p>}
         <p>Controls are judged on the period, so what's wrong right now may not show in them yet.</p>
       </HowJudged>

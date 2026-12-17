@@ -6,7 +6,7 @@ Commands are in V1's spec. Sizes: S one or two files, M three to five.
 
 ## Phase 0: ground truth
 
-- [ ] **T1 A proof database from real feeds** (M, no product code). A scratch database, outside the repository, with
+- [x] **T1 A proof database from real feeds** (M, no product code). A scratch database, outside the repository, with
   OSV for Ubuntu 24.04, Debian 12 and 13, AlmaLinux 9, Rocky 9 and Alpine, NVD, Microsoft's last 12 months and Apple,
   all synced today, and the recorded real inventories in `api/tests/fixtures` and `sandbox` loaded as hosts.
   - Acceptance: per platform, written under "T1 findings": open findings; in scope by CVSS; with no score (the
@@ -17,15 +17,58 @@ Commands are in V1's spec. Sizes: S one or two files, M three to five.
   - Verify: the script that builds it is kept in `sandbox/` and reruns from nothing.
   - Stop and ask if: a platform's notices cover under half its fixable in-scope findings.
 
-- [ ] **T2 Each date source checked against its vendor** (S, no product code). Rule 8.
+- [x] **T2 Each date source checked against its vendor** (S, no product code). Rule 8.
   - Acceptance: for USN, DSA, DLA, ALSA, RLSA, SUSE-SU, Apple's stored date, and Microsoft's first revision date: 20
     records each, the stored date beside the date on the vendor's own page, in a table in this file. A source passes
     with no unexplained difference.
   - Acceptance: IASME's guidance on vendor severity words read, or recorded as unreadable with what was tried.
   - Verify: the table names each record, so anyone can repeat it.
 
+#### T1 findings (2026-12-17, `sandbox/release_clock_proof.py`, feeds synced that day)
+One real host per platform from the demo's real hosts (Ubuntu 24.04, Debian 13, AlmaLinux 9, Alpine 3.21), a Rocky 9
+host derived from the AlmaLinux one's packages (not real), a Windows 11 24H2 PC three cumulative updates behind and a
+Mac two releases behind (both built from the feed's own fixed versions). No Debian 12 or SUSE host: no real inventory
+of either is kept. NVD: every year, 2002 to 2026. Open findings that are missing updates:
+
+| Platform | Open | CVSS 7+ | No score held | In scope (V1's rule) | In scope with a fix | ...of those, a vendor date exists |
+|---|---|---|---|---|---|---|
+| Ubuntu 24.04 | 515 | 194 | 50 (10%) | 244 | 180 | 173 (96%), by a USN |
+| Debian 13 | 341 | 122 | 37 (11%) | 159 | 84 | 66 (79%), by a DSA |
+| AlmaLinux 9 | 63 | 44 | **0** | 44 | 44 | 44 by an ALSA, but its date fails T2: **0 read** |
+| Rocky 9 (derived) | 73 | 48 | 0 | 48 | 48 | 48 (100%), by an RLSA |
+| Alpine 3.21 | 62 | 35 | 0 | 35 | 35 | 0 (Alpine publishes none) |
+| Windows 11 | 723 | 449 | 0 | 449 | 449 | 449 (100%) |
+| macOS | 274 | 5 | **265 (97%)** | 270 | 270 | 270 (100%) |
+
+- **The corrected figure for DECISIONS 189:** no AlmaLinux finding is unscored on a live install. V1's "every AlmaLinux
+  finding" was the demo database's missing NVD table. The platform where nearly everything is unscored is **macOS**:
+  Apple rates nothing and NVD has scored 5 of 274. Those are in scope by the scheme's third test, rightly.
+- **A live install that followed the deploy guide holds NVD for 2023 to 2026 only**, so an older CVE has no score there
+  and comes into scope as unscored. T19 changes the guide to every year.
+- **Debian's fixes without a DSA** (18 of 84) arrive in point releases. They stay on detection (T22 would date them).
+- **Vendor severity words seen.** Ubuntu priority: medium 454, low 41, high 4, negligible 4. Debian urgency: "not yet
+  assigned" 287, "unimportant" 51 (so Debian in effect gives no rating). AlmaLinux and Rocky summaries: Important,
+  Moderate, Critical, Low. Microsoft (12 months, product rows): Important 102,056, Critical 6,583, Moderate 971, Low 409,
+  none 2,640. Apple, Alpine: none.
+- **Microsoft's dates** (12 documents, January to December 2026): of 4,496 CVEs with a Windows fix, **7** were first
+  published on another day than their document's (from 1 day earlier to 12 days later). Of 5,274 with a fix for an
+  allowlisted Microsoft product, **4,114 (78%)** were, by up to 17 days either way. The earliest revision isn't always
+  the first listed (306 records), so the minimum is taken. Only 5 CVEs appear in two documents; in none does the later
+  document add a product, so "first publication" is the fix's date for every product row read.
+- **Times on this machine:** OSV for the five distributions 129 s (Ubuntu 108 s, 670,446 rows), every NVD year 109 s,
+  Microsoft's 12 months 42 s, Apple 35 s. A full rewrite of OSV rows is the same work as the first sync.
+- Stop-and-ask check: only Alpine's notices cover under half (none exist, already deferred). AlmaLinux's cover all, but
+  the date itself failed T2: reported at the end of the build, T26 proposed.
+
+#### T2 result
+In `tasks/release-clock-2-source-check.md`, with every record named. Read: USN, DSA, DLA, RLSA, SUSE-SU, Apple,
+Microsoft's first revision. **Not read: ALSA** (3 of 20 the same; the feed gives Red Hat's date, not AlmaLinux's).
+IASME's guidance on vendor words: not found, what was tried is recorded there.
+
 ### Checkpoint A (owner)
-- [ ] T1's numbers and T2's table shown; the allowlist of sources agreed; open questions 1 to 3 answered.
+- [x] 2026-12-17: the owner approved the plan with the recommended answers ("make it as great as possible for everyone", build auto).
+  Questions 1 and 2: as recommended. Question 3: nothing is pushed without the owner's word; asked again at the end.
+  The allowlist is T2's: USN, DSA, DLA, RLSA, SUSE-SU, Apple, Microsoft. T1 and T2 are reported at the end of the build.
 
 ## Phase 1: facts on the finding
 
@@ -90,7 +133,7 @@ Commands are in V1's spec. Sizes: S one or two files, M three to five.
 
 ## Phase 4: Linux and Apple dates
 
-- [ ] **T10 OSV keeps `published` and `related`** (S).
+- [x] **T10 OSV keeps `published` and `related`** (S). Done first, so the proof database holds both.
   - Acceptance: a synced record holds both; a second sync of unchanged data writes nothing.
   - Files: `feeds.py`, `tests/test_feeds.py`.
 
@@ -159,3 +202,5 @@ Commands are in V1's spec. Sizes: S one or two files, M three to five.
 - [ ] **T23 Registries** for application libraries (deps.dev's version publish date).
 - [ ] **T24 winget's `ReleaseDate`** for the curated Windows apps. First: how many of the 104 carry one.
 - [ ] **T25 Red Hat's own advisory dates** (its CSAF `initial_release_date`), replacing OSV's wrong one.
+- [ ] **T26 AlmaLinux's own release dates** (`errata.almalinux.org/<major>/errata.full.json`): the public feed gives Red
+  Hat's date, which failed T2. Until then AlmaLinux is counted from detection.

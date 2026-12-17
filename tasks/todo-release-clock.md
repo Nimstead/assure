@@ -5,7 +5,7 @@ Commands run from `api/` unless they say otherwise.
 
 ## Phase 1: the clock
 
-- [ ] **T1 Read and measure** — answer the plan's five "Check while building" items. No product code.
+- [x] **T1 Read and measure** — answer the plan's five "Check while building" items. No product code.
   - Acceptance: each of the five has a written answer in this file under "T1 findings", with the file and line or the
     command that showed it. The demo database numbers are recorded: open findings by ecosystem with no CVSS, with no
     fixed version, and Windows findings with a release date. A same-session baseline of the 1,000-host evidence pack
@@ -15,7 +15,7 @@ Commands run from `api/` unless they say otherwise.
   - Verify: `uv run python ../sandbox/perf.py --assets 1000` (baseline); the queries used are pasted beside each number.
   - Files: `tasks/todo-release-clock.md` only. Depends on: none. Size: S.
 
-- [ ] **T2 Release date on each finding's row** — `build_pack` gives each row `released`.
+- [x] **T2 Release date on each finding's row** — `build_pack` gives each row `released`.
   - Acceptance: a Windows finding fixed by a Microsoft update carries its MSRC date; a finding with two advisory
     records carries the earliest; a Linux finding, and one whose record has a malformed or missing date, carries null.
     No metric or control changes yet.
@@ -134,5 +134,40 @@ Commands run from `api/` unless they say otherwise.
   - Verify: the release routine in memory (`windows-round-2-resume`).
   - Files: version files, `CHANGELOG.md`, `STATUS.md`. Depends on: Checkpoint C. Size: S.
 
-## T1 findings
-(to be filled in by T1)
+## T1 findings (2026-12-16)
+
+1. **What `Finding.advisory_ids` holds.** The ids of the advisory records that matched: `scan.py:328`
+   (`f.advisory_ids = sorted(m.advisory_ids)`) from `match.py:155-159` (`rec["id"]`). For Windows and Microsoft products
+   that is `MSRC-<cve>-<product id>[-hotpatch]` (`feeds.py:520`), for Microsoft 365 Apps `M365-<cve>-<line>`
+   (`office.py`). The lookup by id works; no fallback needed.
+2. **Can `released` move later? Yes, rarely. Open for the owner.** `sync_msrc` replaces a stored row when a different
+   month's document carries the same CVE and product (`feeds.py:534`), and the row takes that document's date. Read from
+   Microsoft's live feed, five months (2026-Aug to 2026-Dec): 9 of 110,476 CVE-and-product pairs with a fix sit in more
+   than one month, all nine one Office CVE (CVE-2026-64918, September and December, same fixed build). For such a CVE
+   the stored date depends on which month was read last. **Not fixed here** (the plan marks a stored first date as
+   ask-first). What this branch does instead: a release date later than Assure's own first detection is never used
+   (T3), so a date that moved can't give a finding more time than it has today.
+3. **Out-of-band fixes.** The stored date is the month's first release (Patch Tuesday), not each fix's own. Same five
+   months, CVEs with a Windows build fix: 3,596 of 3,601 were first published on the document's date; four were
+   published 2, 2, 6 and 12 days later (counted from Patch Tuesday: strict by those days); one was published a day
+   earlier (lenient by one day). The pack's basis says the date is the monthly release the fix was listed in.
+4. **"Ended" on a stored finding.** `ecosystem == "Lifecycle"` and `priority == "fix-now"`. `scan.py:118-119` gives
+   an ended Windows or app product `fix-now` (90) and an approaching one `planned` (40); the engine opens a Linux or
+   macOS end-of-support finding only when support has ended and `scan.py:202` gives it the same fixed `fix-now`.
+   Nothing else rewrites a Lifecycle finding's priority (`"_risk"` skips `risk.context`). A machine enrolled in
+   Extended Security Updates gets no finding, or an "ending" one (`lifecycle.verdict`).
+5. **How many findings are unscored: 9.1%, under the 20% line.** `api/demo/nimstead-demo-big.db` (206 assets,
+   43,952 open advisory findings): 3,995 have no CVSS and aren't known exploited. By ecosystem: Ubuntu 24.04 1,516
+   of 31,094; Debian 13 194 of 9,005; **AlmaLinux 9 2,285 of 2,285**; Alpine and Maven none. AlmaLinux's
+   advisories carry the vendor's severity word and no CVSS, and Assure doesn't read the word, so on an AlmaLinux estate
+   every finding comes into scope. Named in the control's sentence; flagged to the owner.
+   No fixed version: Ubuntu 21,685 of 31,094; Debian 5,413 of 9,005; the others none.
+   **No demo database holds a Windows machine**, so "Windows findings with a release date" could not be measured on
+   real data; the tests use the recorded MSRC fixtures.
+   Queries: `measure.py`, `msrc_live.py` and `msrc_live2.py` in the session scratchpad (sqlite read-only; MSRC's public
+   CVRF API).
+6. **Findings that aren't a missing update** (never in scope for want of a score, never "no fix known"): `Lifecycle`,
+   `WinConfig`, `LinuxConfig`, `WinDriver`, `External`, `Network`. Network exposures carry a CVSS and no fixed version
+   (`NIM-EXPOSED-TELNET` 9.0), so those with 7 or more stay in scope as they are today.
+7. **Baseline.** `sandbox/perf.py --assets 1000` times the pack once, which is too noisy for a 10% gate. Checkpoint B
+   times `build_pack` several times with `main`'s code and this branch's on the one database that run builds.

@@ -1405,6 +1405,20 @@
       "EvidenceFinding": {
         "additionalProperties": false,
         "properties": {
+          "ce_clock": {
+            "anyOf": [
+              {
+                "enum": [
+                  "release",
+                  "detection"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "cvss": {
             "type": [
               "number",
@@ -1428,6 +1442,12 @@
           },
           "priority": {
             "type": "string"
+          },
+          "released": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "resolved_at": {
             "type": [
@@ -1458,6 +1478,8 @@
           "cvss",
           "kev",
           "resolved_at",
+          "released",
+          "ce_clock",
           "days_open",
           "sla_days",
           "within_sla"
@@ -1511,6 +1533,12 @@
           "assets_silent_now": {
             "type": "integer"
           },
+          "ce_from_detection": {
+            "type": "integer"
+          },
+          "ce_from_release": {
+            "type": "integer"
+          },
           "ce_in_scope_overdue": {
             "type": "integer"
           },
@@ -1520,6 +1548,18 @@
           "ce_in_scope_resolved_in_14d": {
             "type": "integer"
           },
+          "ce_open_no_fix": {
+            "type": "integer"
+          },
+          "ce_unscored": {
+            "type": "integer"
+          },
+          "ce_unsupported_accepted": {
+            "type": "integer"
+          },
+          "ce_unsupported_open": {
+            "type": "integer"
+          },
           "changes": {
             "type": "integer"
           },
@@ -1527,6 +1567,12 @@
             "type": "integer"
           },
           "changes_self_approved": {
+            "type": "integer"
+          },
+          "critical_from_detection": {
+            "type": "integer"
+          },
+          "critical_from_release": {
             "type": "integer"
           },
           "critical_overdue_30d": {
@@ -1543,6 +1589,9 @@
               "number",
               "null"
             ]
+          },
+          "network_devices": {
+            "type": "integer"
           },
           "overdue_open": {
             "type": "integer"
@@ -1564,9 +1613,18 @@
           "ce_in_scope_resolved",
           "ce_in_scope_resolved_in_14d",
           "ce_in_scope_overdue",
+          "ce_from_release",
+          "ce_from_detection",
+          "ce_unscored",
+          "ce_open_no_fix",
+          "ce_unsupported_open",
+          "ce_unsupported_accepted",
           "critical_overdue_30d",
+          "critical_from_release",
+          "critical_from_detection",
           "findings_without_ledger_record",
           "assets",
+          "network_devices",
           "assets_reporting",
           "assets_silent_now",
           "changes",

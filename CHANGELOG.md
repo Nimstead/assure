@@ -10,8 +10,8 @@ Agent 0.15.0, unchanged. No database migration.
 - **Your Cyber Essentials result can change when you upgrade, in four ways.** Nothing about your machines changes; the count now follows the scheme's own rules (NCSC *Requirements for IT Infrastructure* v3.3). The control's sentence on the Evidence page gives each number.
   - **Stricter: counted from the vendor's release.** On Windows and Microsoft products, the 14 days now start when Microsoft released the fix, not when Nimstead first saw it missing. An update that was already old when a machine first reported is late at once.
   - **Stricter: updates with no score are in scope.** A missing update with no CVSS score held now counts, as the scheme counts an update whose vendor gives no severity. On AlmaLinux that is every finding, because its advisories carry a severity word and no score.
-  - **Stricter: unsupported software fails the control.** Any machine running software past its vendor's end of support makes the control Not met.
-  - **More lenient: no fix, not late.** An open finding with no fix known to Nimstead is no longer counted as past 14 days. The sentence says how many there are.
+  - **Stricter: unsupported software fails the control.** Any open finding for software past its vendor's end of support makes the control Not met. One whose risk you have accepted doesn't, and the sentence counts those.
+  - **More lenient: no fix, not late.** An open finding with no fix known to Nimstead is no longer counted as past 14 days. The sentence says how many there are. When a fix appears, the finding is counted from when it was first detected, so it can be past 14 days that same day.
 - PCI DSS 6.3.3 also counts from the vendor's release date where one is held, so its number can rise.
 - Priority deadlines, Overdue, Progress, tickets and the other controls are unchanged.
 - Packs made by this version verify with the same verifier. Old packs still verify. A pack's findings rows and metrics gain fields; none is removed or renamed. `ce_in_scope_resolved`, `ce_in_scope_resolved_in_14d`, `ce_in_scope_overdue` and `critical_overdue_30d` keep their names with the meanings above.
@@ -32,11 +32,13 @@ Agent 0.15.0, unchanged. No database migration.
 
 ### Added
 - Evidence pack finding rows carry `released` (the vendor's release date of the fix, or null) and `ce_clock` (`release`, `detection` or null).
-- Evidence metrics `ce_from_release`, `ce_from_detection`, `ce_unscored`, `ce_open_no_fix`, `ce_unsupported_open`, `critical_from_release` and `critical_from_detection`.
+- Evidence metrics `ce_from_release`, `ce_from_detection`, `ce_unscored`, `ce_open_no_fix`, `ce_unsupported_open`, `ce_unsupported_accepted`, `critical_from_release` and `critical_from_detection`.
+- The API reference (`openapi.json`) lists the new evidence fields, and `network_devices`, which it had missed.
 
 ### Known limits
-- A release date is held for Windows and Microsoft products only. Linux distributions, curated apps and Macs are counted from detection.
-- The date is that of the Microsoft monthly release that listed the fix. A fix issued later in the month is counted from the earlier date, which is strict by a few days.
+- A release date is read for Windows and Microsoft products only. Linux distributions, curated apps and Macs are counted from detection.
+- The date is that of the Microsoft monthly release that listed the fix. A fix issued on another day is counted from that date: usually a few days early, and in one case seen a day late. A fix Microsoft lists again in a later month carries the later month's date.
+- Nimstead doesn't record the day a fix first appeared, so a finding that had no fix is counted from its detection once one arrives.
 - Nimstead reads CVSS scores, not vendors' own severity ratings.
 
 ## [0.19.0] - 2026-12-13 (preview)

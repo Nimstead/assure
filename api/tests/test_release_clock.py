@@ -3,12 +3,13 @@ import json
 import random
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import sessionmaker
 from test_api import enrol, user
 
-from nimstead import evidence
+from nimstead import apple, evidence
 from nimstead.db import Advisory, Asset, Finding, make_engine
 
 END = datetime(2026, 12, 1, 12)  # the period's end in every test here: a fixed day, so dates read plainly
@@ -310,9 +311,9 @@ def test_the_sentence_gives_every_count_a_reader_needs_to_judge_the_number(env):
     finding(s, a, "CVE-2026-0104", END - timedelta(days=20), eco="Ubuntu:24.04", package="vim", fixed=None)  # no fix known
     finding(s, a, "EOL:win10-22h2", END - timedelta(days=2), eco="Lifecycle", package="Windows 10 22H2", cvss=None, fixed=None, priority="fix-now")
     text = ce(pack(s, a))["evidence"]
-    for part in ("1/1 in-scope fixes within 14 days", "2 open past 14 days", "1 open end-of-support finding",
-                 "1 counted from the vendor's release date, 3 from first detection", "no score held (1)",
-                 "1 more, open over 14 days, with no fix known to Nimstead", "a different measure from the priority deadlines"):
+    for part in ("1/1 in-scope fixes within 14 days", "2 open past 14 days", "1 open findings for software past its end of support (unsupported software), 0 more accepted",
+                 "1 counted from the vendor's release date, 3 from detection (no release date read, a date later than detection, or a finding that came back after a fix)", "no score held (1)",
+                 "1 more, past 14 days with no fix known to Nimstead, are not counted as late", "a different measure from the priority deadlines"):
         assert part in text, (part, text)
 
 
@@ -339,4 +340,74 @@ def test_pci_6_3_3_counts_its_month_from_the_release_date_where_one_is_held(env)
     assert (m["critical_overdue_30d"], m["critical_from_release"], m["critical_from_detection"]) == (1, 2, 1)
     pci = next(c for c in p["controls"] if c["control"] == "6.3.3")
     assert pci["status"] == "not_met"
-    assert "2 open critical findings counted from the vendor's release date, 1 from first detection" in pci["evidence"]
+    assert "1 critical findings open past 30 days (2 open critical findings counted from the vendor's release date, 1 from detection: no release date read," in pci["evidence"]
+
+
+# Review and mutation check (T11)
+
+def test_a_microsoft_365_finding_is_counted_from_its_release_date_too(env):
+    s, a = fleet(env)
+    m365 = "Microsoft 365 Apps (Current Channel)"
+    advisory(s, "M365-CVE-2026-0131-current", "2026-11-10", eco="Microsoft", package=m365)
+    finding(s, a, "CVE-2026-0131", END - timedelta(days=3), ids=["M365-CVE-2026-0131-current"], eco="Microsoft", package=m365)
+    r = row(pack(s, a), "CVE-2026-0131")
+    assert (r["released"], r["ce_clock"]) == ("2026-11-10", "release")
+
+
+def test_a_mac_finding_is_counted_from_detection_though_apples_feed_stores_a_date(env):
+    # only Microsoft's dates were checked against the vendor's own record (T1 in tasks/todo-release-clock.md)
+    s, a = fleet(env)
+    advisory(s, "APPLE-126000-CVE-2026-0132", "2026-11-10", eco=apple.ECOSYSTEM, package="macOS 26")
+    finding(s, a, "CVE-2026-0132", END - timedelta(days=3), ids=["APPLE-126000-CVE-2026-0132"], eco=apple.ECOSYSTEM, package="macOS 26")
+    r = row(pack(s, a), "CVE-2026-0132")
+    assert (r["released"], r["ce_clock"]) == (None, "detection")
+
+
+def test_one_advisory_id_stored_under_two_products_gives_the_earlier_date(env):
+    s, a = fleet(env)
+    advisory(s, "MSRC-CVE-2026-0133-1", "2026-11-10")
+    advisory(s, "MSRC-CVE-2026-0133-1", "2026-10-13", package=WIN + " (Hotpatch)")
+    finding(s, a, "CVE-2026-0133", END - timedelta(days=3), ids=["MSRC-CVE-2026-0133-1"])
+    assert row(pack(s, a), "CVE-2026-0133")["released"] == "2026-10-13"
+
+
+def test_an_accepted_finding_is_judged_by_neither_clock(env):
+    s, a = fleet(env)
+    finding(s, a, "CVE-2026-0134", END - timedelta(days=30)).status = "accepted"
+    s.commit()
+    p = pack(s, a)
+    m = p["metrics"]
+    assert row(p, "CVE-2026-0134")["ce_clock"] is None
+    assert (m["ce_from_release"], m["ce_from_detection"], m["ce_in_scope_overdue"]) == (0, 0, 0)
+
+
+def test_a_finding_out_of_scope_is_not_among_those_with_no_fix(env):
+    s, a = fleet(env)
+    finding(s, a, "CVE-2026-0135", END - timedelta(days=30), eco="Ubuntu:24.04", package="vim", cvss=5.0, fixed=None)
+    assert pack(s, a)["metrics"]["ce_open_no_fix"] == 0
+
+
+def test_a_fix_now_finding_that_is_not_end_of_support_is_not_unsupported_software(env):
+    s, a = fleet(env)
+    finding(s, a, "CVE-2026-0136", END - timedelta(days=1), kev=True, priority="fix-now")
+    assert pack(s, a)["metrics"]["ce_unsupported_open"] == 0
+
+
+def test_accepted_unsupported_software_does_not_fail_the_control_and_is_named(env):
+    # accepting a risk is a recorded decision the pack already shows; the scheme has no such allowance, so the count is said
+    s, a = fleet(env)
+    eol(s, a, END - timedelta(days=2)).status = "accepted"
+    s.commit()
+    p = pack(s, a)
+    assert (p["metrics"]["ce_unsupported_open"], p["metrics"]["ce_unsupported_accepted"]) == (0, 1)
+    assert ce(p)["status"] != "not_met"
+    assert "0 open findings for software past its end of support (unsupported software), 1 more accepted" in ce(p)["evidence"]
+
+
+def test_the_published_api_schema_names_every_field_the_report_returns(env):
+    s, a = fleet(env)
+    finding(s, a, "CVE-2026-0137", END - timedelta(days=3))
+    p = pack(s, a)
+    schemas = json.loads((Path(__file__).parents[2] / "docs/reference/openapi.json").read_text(encoding="utf-8"))["components"]["schemas"]
+    assert set(p["findings"][0]) <= set(schemas["EvidenceFinding"]["properties"])
+    assert set(p["metrics"]) <= set(schemas["EvidenceMetrics"]["properties"])

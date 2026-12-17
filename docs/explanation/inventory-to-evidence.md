@@ -38,4 +38,6 @@ The ledger links events by hashes. Signed checkpoints outside the database help 
 
 The trusted key fingerprint must reach the reviewer separately. Otherwise, an attacker could replace both the pack and its signing key. A valid signature proves integrity and origin under that key; the reviewer still needs to assess coverage and control claims.
 
+Most controls in a pack count time from Assure's first detection. UK Cyber Essentials and PCI DSS 6.3.3 set their limits from the vendor's release of a fix, so those two count from that date where Assure holds one, and say how many findings were counted each way. The [evidence format reference](../reference/evidence-format.md#uk-cyber-essentials-and-pci-dss-633-which-date-the-count-starts-from) gives the rules.
+
 For procedures, use [Install](../install.md), [scan troubleshooting](../how-to/troubleshoot-scans.md), and [evidence verification](../how-to/verify-evidence.md). [STATUS](../../STATUS.md) records platform proofs and known limits.

@@ -122,6 +122,21 @@ These are Assure's computed indicators. Read the declared basis and time window 
 
 Inventory indicators use current asset report timestamps in or after the selected period. They do not establish complete collection or an actual scan within that period. Change authorization counts jobs with a recorded approver. It does not establish execution, health checks, rollback, or independent approval.
 
+### UK Cyber Essentials and PCI DSS 6.3.3: which date the count starts from
+
+Priority deadlines, `overdue_open`, `mttr_days` and every other control count from first detection. Two controls count from the vendor's release date where one is held.
+
+| Rule | How the pack applies it |
+| --- | --- |
+| Start date | The finding's `released` date, where one is held. First detection (`first_seen`) where none is held, where the finding came back after a fix, or where the held date is later than the first detection. `ce_clock` on each row says which |
+| Counting from a release | Whole UTC days. A fix on the 14th day after the release date is within 14 days; the next day is late. PCI DSS 6.3.3 counts 30 days the same way |
+| Where a release date comes from | Windows and Microsoft products only: the date of the Microsoft monthly release that listed the fix. A fix Microsoft issued later in that month is counted from the earlier date |
+| Cyber Essentials scope | CVSS 7 or more; known exploited, which is Assure's addition to the scheme; or an update with no CVSS score held (`ce_unscored`). Assure reads CVSS scores. It does not read vendors' own severity ratings |
+| No fix known | An open in-scope update with no fixed version held is not counted as past 14 days. `ce_open_no_fix` counts those |
+| Unsupported software | Any open end-of-support finding whose support has ended (`ce_unsupported_open`) makes the Cyber Essentials control `not_met` |
+
+The Cyber Essentials requirement text names the version of NCSC's *Requirements for IT Infrastructure* it was written against. The control is Assure's count of what it reads. It is not the result of a Cyber Essentials or Cyber Essentials Plus assessment, and an assessor's own scan can find things Assure does not read.
+
 ## Ledger variants
 
 Ledger entry records contain `seq` (integer), `ts`, `kind`, `subject`, `prev_hash`, `hash` (strings), and `data` (event-specific JSON). Entries in a pack are oldest first.

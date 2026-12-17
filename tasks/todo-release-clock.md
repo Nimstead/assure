@@ -75,11 +75,14 @@ Commands run from `api/` unless they say otherwise.
 
 ## Phase 3: surfaces and release
 
-- [ ] **T8 Evidence page and Settings say the same as the pack**
+- [x] **T8 Evidence page and Settings say the same as the pack**
   - Acceptance: the Cyber Essentials card shows the new sentence; the line under the tiles no longer says "whatever
     the priority" and says the count runs from the vendor's release date where one is held; "How this is judged" says
     the numbers cover only what Assure reads, that vendors' severity words aren't read, and that this is not the
     assessor's scan; Settings' deadline sentence matches. Types carry the new metrics.
+  - Done differently: the card shows the pack's own sentence, so the new counts need no page code and no new types.
+    The "not an assessor's test" statement is in that sentence, so it shows on every card, not only when the
+    "How this is judged" block does. e2e runs at Checkpoint C.
   - Verify: `cd web && npm test && npm run build && npm run e2e` (axe at 1440 and 375, light and dark, unchanged tests).
   - Files: `web/src/evidence.tsx`, `web/src/settings.tsx`, `web/src/lib.ts`, the page's unit test. Depends on: T7. Size: M.
 

@@ -7,7 +7,7 @@ import json
 import os
 import re
 import zipfile
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from nimstead import keys, slhdsa, verify_pack
-from nimstead.db import Asset, Finding, LedgerEntry, Org, RemediationJob
+from nimstead.db import Advisory, Asset, Finding, LedgerEntry, Org, RemediationJob
 from nimstead.verify_pack import canonical, entry_hash
 
 GENESIS = "0" * 64
@@ -395,6 +395,30 @@ def _controls(m: dict, sla: dict) -> list[dict]:
     ]
 
 
+RELEASE_DATED = ("Windows", "Microsoft")  # ecosystems whose advisory records carry the vendor's release date (feeds.sync_msrc, office.sync)
+
+
+def release_dates(s: Session, org_id: str, end: datetime) -> dict[str, date]:
+    """Return finding id -> the vendor's release date of its fix, for org_id's findings first seen by end.
+
+    Only Microsoft's feed gives a date (RELEASE_DATED), so only those findings' advisory lists are read. A finding with
+    several advisory records takes the earliest date, the first fix its host could have installed. A missing or
+    malformed date is no date: the finding is absent from the result. Database errors propagate."""
+    ids_of = dict(s.execute(select(Finding.id, Finding.advisory_ids).where(
+        Finding.org_id == org_id, Finding.first_seen <= end, Finding.ecosystem.in_(RELEASE_DATED))).all())
+    wanted = sorted({i for ids in ids_of.values() for i in ids or ()})
+    dates: dict[str, date] = {}
+    for i in range(0, len(wanted), 500):  # stay under SQL parameter limits, as remediate.py does
+        for aid, rec in s.execute(select(Advisory.id, Advisory.record).where(
+                Advisory.ecosystem.in_(RELEASE_DATED), Advisory.id.in_(wanted[i:i + 500]))):
+            try:
+                d = date.fromisoformat(str((rec.get("database_specific") or {}).get("released")))
+            except ValueError:
+                continue
+            dates[aid] = min(d, dates.get(aid, d))
+    return {fid: min(ds) for fid, ids in ids_of.items() if (ds := [dates[i] for i in ids or () if i in dates])}
+
+
 def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_entries: bool = True) -> dict:
     """Build the evidence dictionary for org_id and inclusive period start through end.
 
@@ -433,6 +457,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
             opened.setdefault(e.subject, ts)
     # Each finding is held to the deadline in force when it was detected.
     sla_at = sla_history(s, org_id)
+    released = release_dates(s, org_id, end)
     rows, ttr = [], []
     m = dict.fromkeys(["resolved", "resolved_within_sla", "overdue_open", "ce_in_scope_resolved",
                        "ce_in_scope_resolved_in_14d", "ce_in_scope_overdue", "critical_overdue_30d"], 0)
@@ -463,6 +488,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
             "vuln_id": f.vuln_id, "package": f.package, "host": host.get(f.asset_id, "?"), "priority": f.priority,
             "cvss": f.cvss, "kev": f.kev, "status": "resolved" if closed else f.status,
             "first_seen": first_seen.isoformat(), "resolved_at": closed.isoformat() if closed else None,
+            "released": released[f.id].isoformat() if f.id in released else None,
             "days_open": round(days, 1), "sla_days": sla, "within_sla": within,
         })
     m["findings_without_ledger_record"] = sum(1 for f in findings if f.id not in opened)

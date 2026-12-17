@@ -68,6 +68,7 @@ A finding resolved before the review period is excluded. Findings without a life
 | `status` | Current stored finding status. Use `resolved_at` for resolution within the selected period |
 | `first_seen` | Naive UTC timestamp string from the lifecycle ledger: the first `finding_opened`, or the latest `finding_reopened` after a regression (DECISIONS 137) |
 | `resolved_at` | Naive UTC timestamp string, or `null` if not resolved by the period end |
+| `released` | Date string (`YYYY-MM-DD`), or `null` where none is held: the vendor's release date of the fix, the earliest among the finding's advisory records. Held for Windows and Microsoft products only; it is the date of the Microsoft monthly release that listed the fix |
 | `days_open` | Number rounded to one decimal; first detection to resolution or period end |
 | `sla_days` | Deadline in force at first detection, in days |
 | `within_sla` | Boolean comparison of elapsed time with that deadline |

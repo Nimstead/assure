@@ -332,6 +332,11 @@ def test_nothing_in_the_pack_reads_as_a_cyber_essentials_plus_result(env):
     said = json.dumps([p["basis"], p["controls"]])
     assert "Cyber Essentials Plus" not in said and "CE+" not in said and "certif" not in said.lower()
     assert "UK Cyber Essentials and PCI DSS 6.3.3 count from the vendor's release date where one is held" in p["basis"]
+    # the signed basis names every source a date is read from, and the platforms left on detection
+    for part in ("from the day a fix was first seen", "Microsoft's first publication of each CVE", "the Apple release that first carried the fix",
+                 "Ubuntu's, Debian's, Rocky Linux's and SUSE's security notices", "None is read for AlmaLinux, Alpine, application packages or third-party apps"):
+        assert part in p["basis"], part
+    assert "products only" not in p["basis"]
 
 
 def test_pci_6_3_3_counts_its_month_from_the_release_date_where_one_is_held(env):

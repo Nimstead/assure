@@ -1,6 +1,6 @@
 # Spec: evidence counted from the vendor's release, round 2 — every platform, every scope test
 
-Status: **proposed 2026-12-17, waiting for the owner.** Follows `tasks/spec-release-clock.md` (V1, approved 2026-12-16,
+Status: **approved 2026-12-17 with the four recommended answers; Phases 0 to 6 built on branch `release-clock` the same day (not pushed, not released). Phase 7 waits for the owner.** Follows `tasks/spec-release-clock.md` (V1, approved 2026-12-16,
 built on branch `release-clock`, not pushed). Plan: `tasks/plan-release-clock-2.md`. Tasks:
 `tasks/todo-release-clock-2.md`. DECISIONS would start at 193. Everything V1's spec says still holds unless this file
 changes it; only the differences are written here.

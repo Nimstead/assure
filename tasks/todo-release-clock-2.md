@@ -181,7 +181,18 @@ IASME's guidance on vendor words: not found, what was tried is recorded there.
   Debian's 75% is under T1's 79%: three findings are named only by a notice whose fix the machine already has.
   Left on detection: AlmaLinux and Alpine wholly; Debian fixes that came in a point release with no DSA; Ubuntu fixes
   with no USN.
-- [ ] Performance: report at 1,000 hosts within 5% of `main` before V1; the hourly re-match no slower than 5%.
+- [x] Performance: report at 1,000 hosts within 5% of `main` before V1; the hourly re-match no slower than 5%.
+
+  Measured 2026-12-17 on the 2,000-host, 537,000-finding database (240,000 Windows findings with a release date: the
+  heavier of V1's two shapes), `main`'s source against the branch's, interleaved. The machine was busy, so CPU seconds
+  are given; wall-clock swung by a second or more either way for the same code.
+  - Report (`build_pack`, no ledger entries), 16 builds each: `main` 4.65 s, branch 4.68 s (+0.6%). It was 6.1 s
+    before the loop read each row once (commit 79d1f21); reading a dozen fields by name from 537,000 rows cost the rest.
+  - Hourly re-match of all 2,000 assets, three pairs: `main` 76.6, 68.3, 51.3; branch 73.2, 57.6, 49.8. Not slower in
+    any pair.
+  - The one-off fill: 240,000 findings dated in 7.0 s. Microsoft's twelve months re-read: 128,422 rows in 41 s.
+  - Not measured: PostgreSQL (CI runs the suite there; no timing), and a fleet with real Linux notices at this size
+    (the 7-host real-feed database re-matches in 0.8 s; notices are read once per package per pass).
 
 ## Phase 5: decisions and surfaces
 
@@ -217,7 +228,7 @@ IASME's guidance on vendor words: not found, what was tried is recorded there.
 
 ## Phase 6: proof and release
 
-- [ ] **T19 Docs** (M). `evidence-format.md`, the explanation page, DECISIONS 193 onward (189 to 191 corrected with a
+- [x] **T19 Docs** (M). `evidence-format.md`, the explanation page, DECISIONS 193 onward (189 to 191 corrected with a
   dated note each), CHANGELOG with Highlights and upgrade notes (each way a number can move; the one-off rewrite and
   its time), `pages.json` in the docs site if a page is added.
 - [ ] **T20 Review and proof** (M). An independent review; the mutation check on every rule; performance; the old

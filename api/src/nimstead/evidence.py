@@ -518,8 +518,9 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
         elif f.status == "open":
             m["overdue_open"] += not within
             # the scheme's 14 days run from a fix being available: with none known there is nothing to be late with, so
-            # the finding is counted beside the late ones (ce_open_no_fix), never dropped
-            no_fix = not f.fixed_version and f.ecosystem not in NOT_UPDATES
+            # the finding is counted beside the late ones (ce_open_no_fix), never dropped. A release date is the date of a
+            # fix, so a finding that has one is never called fixless
+            no_fix = not f.fixed_version and rel is None and f.ecosystem not in NOT_UPDATES
             m["ce_in_scope_overdue"] += ce and ce_late and not no_fix
             m["ce_open_no_fix"] += ce and ce_late and no_fix
             # software past its vendor's end of support: scan.py ranks an ended product fix-now and one that is only

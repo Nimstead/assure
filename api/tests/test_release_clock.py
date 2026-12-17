@@ -412,3 +412,53 @@ def test_the_published_api_schema_names_every_field_the_report_returns(env):
     schemas = json.loads((Path(__file__).parents[2] / "docs/reference/openapi.json").read_text(encoding="utf-8"))["components"]["schemas"]
     assert set(p["findings"][0]) <= set(schemas["EvidenceFinding"]["properties"])
     assert set(p["metrics"]) <= set(schemas["EvidenceMetrics"]["properties"])
+
+
+# Cases the review listed as untested
+
+def test_a_fix_with_a_release_date_is_never_excused_as_no_fix_known(env):
+    # a release date is the date the vendor released the fix: holding one, Nimstead can't say no fix is known
+    s, a = fleet(env)
+    advisory(s, "MSRC-CVE-2026-0141-1", "2026-11-01")
+    finding(s, a, "CVE-2026-0141", END - timedelta(days=3), ids=["MSRC-CVE-2026-0141-1"], fixed=None)
+    m = pack(s, a)["metrics"]
+    assert (m["ce_in_scope_overdue"], m["ce_open_no_fix"]) == (1, 0)
+
+
+def test_more_advisory_ids_than_one_lookup_holds_are_all_read(env):
+    s, a = fleet(env)
+    ids = [f"MSRC-CVE-2026-9000-{n:03d}" for n in range(501)]  # lookups go 500 ids at a time
+    advisory(s, ids[-1], "2026-11-10")
+    finding(s, a, "CVE-2026-9000", END - timedelta(days=3), ids=ids)
+    assert row(pack(s, a), "CVE-2026-9000")["released"] == "2026-11-10"
+
+
+def test_an_advisory_with_no_details_or_a_finding_with_no_list_has_no_date_and_breaks_nothing(env):
+    s, a = fleet(env)
+    s.merge(Advisory(id="MSRC-CVE-2026-0142-1", ecosystem="Windows", package=WIN, record={"id": "MSRC-CVE-2026-0142-1"}))
+    finding(s, a, "CVE-2026-0142", END - timedelta(days=3), ids=["MSRC-CVE-2026-0142-1"])
+    finding(s, a, "CVE-2026-0143", END - timedelta(days=3))
+    s.execute(update(Finding).where(Finding.vuln_id == "CVE-2026-0143").values(advisory_ids=None))
+    s.commit()
+    p = pack(s, a)
+    assert [(row(p, v)["released"], row(p, v)["ce_clock"]) for v in ("CVE-2026-0142", "CVE-2026-0143")] == [(None, "detection")] * 2
+
+
+def test_a_late_fix_counts_as_late_whether_or_not_its_fixed_version_was_recorded(env):
+    # "no fix known" excuses a finding still open; once it is fixed, a fix plainly existed
+    s, a = fleet(env)
+    finding(s, a, "CVE-2026-0144", END - timedelta(days=40), closed=END - timedelta(days=10), eco="Ubuntu:24.04", package="vim", fixed=None)
+    m = pack(s, a)["metrics"]
+    assert (m["ce_in_scope_resolved"], m["ce_in_scope_resolved_in_14d"], m["ce_open_no_fix"]) == (1, 0, 0)
+
+
+def test_once_a_fix_is_known_the_finding_is_counted_from_its_detection(env):
+    # a known limit (DECISIONS 190): the day the fix appeared isn't recorded, so the finding is late at once
+    s, a = fleet(env)
+    finding(s, a, "CVE-2026-0145", END - timedelta(days=20), eco="Ubuntu:24.04", package="vim", fixed=None)
+    m = pack(s, a)["metrics"]
+    assert (m["ce_in_scope_overdue"], m["ce_open_no_fix"]) == (0, 1)
+    s.execute(update(Finding).values(fixed_version="2:9.1.0016-1ubuntu7.9"))
+    s.commit()
+    m = pack(s, a)["metrics"]
+    assert (m["ce_in_scope_overdue"], m["ce_open_no_fix"]) == (1, 0)

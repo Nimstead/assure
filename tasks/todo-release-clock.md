@@ -247,3 +247,16 @@ of 32 caught. The six that survived were six missing tests (a Microsoft 365 row,
 one id under two products, an accepted finding, an out-of-scope finding with no fix, a fix-now finding that is not end
 of support); one was a filter that changed nothing and was removed. Final run: 35 of 35 caught.
 
+**Test round (2026-12-17, `/test`).** The cases the review listed as untested, written first:
+
+| Test | First run | Outcome |
+| --- | --- | --- |
+| A fix with a release date is never excused as "no fix known" | Failed: counted as no fix | Fixed: one term in the no-fix rule. Not reachable from today's feeds (every Microsoft row carries a fixed build), lenient if a feed ever sent one without |
+| More than 500 advisory ids in one lookup | Passed | Catches a broken batch |
+| An advisory row with no details; a finding with no id list | Passed | Catches two unguarded reads |
+| A late fix with no fixed version recorded | Passed | Catches excusing a resolved finding |
+| Once a fix is known, the finding is counted from detection | Passed | Pins the known limit in DECISIONS 190 |
+
+Six deliberate breaks of the lookup and the no-fix rule: six caught, each by the test written for it. 38 tests in
+`tests/test_release_clock.py`.
+

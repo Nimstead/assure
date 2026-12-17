@@ -89,7 +89,8 @@ All metrics are integer counts except `mttr_days`.
 | `overdue_open` | Included open findings beyond their original deadline |
 | `ce_in_scope_resolved` | Resolved findings in Cyber Essentials' scope: KEV membership, CVSS at least 7, or an update with no score held (`ce_unscored`) |
 | `ce_in_scope_resolved_in_14d` | Those findings resolved within 14 days of the date their `ce_clock` names: by whole UTC days from a release date (a fix on the 14th day after it is within), by elapsed time from a detection |
-| `ce_in_scope_overdue` | In-scope open findings more than 14 days past that date at the period end |
+| `ce_in_scope_overdue` | In-scope open findings more than 14 days past that date at the period end, with a fix known (`ce_open_no_fix` counts the rest) |
+| `ce_open_no_fix` | In-scope open findings more than 14 days past that date for which no fixed version is held, so they are not counted in `ce_in_scope_overdue`. It means no fix known to Nimstead, not that none exists. A setting, exposure, driver or end-of-support finding is never counted here |
 | `ce_from_release` | In-scope findings, resolved in the period or open, counted from the vendor's release date |
 | `ce_from_detection` | In-scope findings, resolved in the period or open, counted from first detection |
 | `ce_unscored` | In-scope findings, resolved in the period or open, that are in scope only because no CVSS score is held and they aren't known exploited. End-of-support, setting, driver and exposure findings are never in scope for this reason |

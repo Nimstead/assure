@@ -216,3 +216,29 @@ def test_a_finding_that_is_not_a_missing_update_is_not_in_scope_for_want_of_a_sc
 def test_the_ecosystems_that_are_not_updates_are_the_modules_own_names():
     from nimstead import external, lifecycle, linconfig, neighbours, winconfig, windrivers
     assert {m.ECOSYSTEM for m in (external, lifecycle, linconfig, neighbours, winconfig, windrivers)} == evidence.NOT_UPDATES
+
+
+def test_an_open_finding_with_no_fix_known_is_left_out_of_past_14_days_and_counted(env):
+    # the scheme's 14 days run from a fix being available; with none known to Assure there is nothing to be late with
+    s, a = fleet(env)
+    finding(s, a, "CVE-2026-0081", END - timedelta(days=20), eco="Ubuntu:24.04", package="vim", fixed=None)
+    finding(s, a, "CVE-2026-0082", END - timedelta(days=20), eco="Ubuntu:24.04", package="vim", fixed="")  # as good as none
+    finding(s, a, "CVE-2026-0083", END - timedelta(days=20), eco="Ubuntu:24.04", package="vim")  # a fix exists: late
+    finding(s, a, "CVE-2026-0084", END - timedelta(days=3), eco="Ubuntu:24.04", package="vim", fixed=None)  # not 14 days old: nothing left out
+    m = pack(s, a)["metrics"]
+    assert (m["ce_in_scope_overdue"], m["ce_open_no_fix"]) == (1, 2)
+
+
+def test_findings_with_no_fix_do_not_fail_the_control_and_are_still_named(env):
+    s, a = fleet(env)
+    finding(s, a, "CVE-2026-0085", END - timedelta(days=5), closed=END - timedelta(days=4), eco="Ubuntu:24.04", package="vim")
+    finding(s, a, "CVE-2026-0086", END - timedelta(days=60), eco="Ubuntu:24.04", package="vim", fixed=None)
+    p = pack(s, a)
+    assert ce(p)["status"] == "met" and p["metrics"]["ce_open_no_fix"] == 1
+
+
+def test_an_exposure_has_no_fixed_version_and_is_late_all_the_same(env):
+    s, a = fleet(env)  # it is put right by a change, not by an update that hasn't shipped
+    finding(s, a, "NIM-EXPOSED-TELNET", END - timedelta(days=20), eco="Network", package="tcp/23 Telnet", cvss=9.0, fixed=None)
+    m = pack(s, a)["metrics"]
+    assert (m["ce_in_scope_overdue"], m["ce_open_no_fix"]) == (1, 0)

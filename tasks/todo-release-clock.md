@@ -43,7 +43,7 @@ Commands run from `api/` unless they say otherwise.
   - Verify: `uv run pytest -q tests/test_evidence.py`.
   - Files: `api/src/nimstead/evidence.py`, `api/tests/test_evidence.py`. Depends on: T3. Size: S.
 
-- [ ] **T5 Open findings with no fix known** — left out of "past 14 days", counted in `ce_open_no_fix`.
+- [x] **T5 Open findings with no fix known** — left out of "past 14 days", counted in `ce_open_no_fix`.
   - Acceptance: an open in-scope finding with no fixed version older than 14 days doesn't fail the control and is in
     the count; the same finding with a fixed version does fail it; a setting finding is unaffected.
   - Verify: `uv run pytest -q tests/test_evidence.py`.

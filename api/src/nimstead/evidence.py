@@ -396,7 +396,8 @@ def _controls(m: dict, sla: dict) -> list[dict]:
 
 
 # Findings that aren't a missing update: an end of support, a setting, a listed driver file, an exposure. Cyber Essentials'
-# "no severity given" reading is about updates, so none of these comes into its scope for want of a score. Literal names:
+# "no severity given" and "a fix has been available" readings are about updates, so none of these comes into its scope
+# for want of a score, and none is excused for having no fixed version: a setting is put right by changing it. Literal names:
 # external.py and neighbours.py import this module (tests/test_release_clock.py holds them to the modules' own).
 NOT_UPDATES = frozenset({"Lifecycle", "WinConfig", "LinuxConfig", "WinDriver", "External", "Network"})
 RELEASE_DATED = ("Windows", "Microsoft")  # ecosystems whose advisory records carry the vendor's release date (feeds.sync_msrc, office.sync)
@@ -440,7 +441,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
     # counted on its own, so "assets" matches the Assets page (DECISIONS 133)
     assets = [a for a in every if a.kind != "device"]
     findings = s.execute(select(Finding.id, Finding.asset_id, Finding.vuln_id, Finding.package, Finding.status, Finding.priority,
-                                Finding.cvss, Finding.kev, Finding.ecosystem).where(Finding.org_id == org_id, Finding.first_seen <= end)).all()
+                                Finding.cvss, Finding.kev, Finding.ecosystem, Finding.fixed_version).where(Finding.org_id == org_id, Finding.first_seen <= end)).all()
     host = {a.id: "device" if a.kind == "device" else a.hostname for a in every}
     sla_by_priority = sla_days(org)
 
@@ -466,6 +467,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
     rows, ttr = [], []
     m = dict.fromkeys(["resolved", "resolved_within_sla", "overdue_open", "ce_in_scope_resolved",
                        "ce_in_scope_resolved_in_14d", "ce_in_scope_overdue", "ce_from_release", "ce_from_detection", "ce_unscored",
+                       "ce_open_no_fix",
                        "critical_overdue_30d"], 0)
     for f in findings:
         if f.id not in opened:
@@ -498,7 +500,11 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
                 m["ce_in_scope_resolved_in_14d"] += not ce_late
         elif f.status == "open":
             m["overdue_open"] += not within
-            m["ce_in_scope_overdue"] += ce and ce_late
+            # the scheme's 14 days run from a fix being available: with none known there is nothing to be late with, so
+            # the finding is counted beside the late ones (ce_open_no_fix), never dropped
+            no_fix = not f.fixed_version and f.ecosystem not in NOT_UPDATES
+            m["ce_in_scope_overdue"] += ce and ce_late and not no_fix
+            m["ce_open_no_fix"] += ce and ce_late and no_fix
             m["critical_overdue_30d"] += ((f.cvss or 0) >= 9 or f.kev) and days > 30
         counted = ce and (closed or f.status == "open")  # an accepted finding is judged by neither clock
         if counted:

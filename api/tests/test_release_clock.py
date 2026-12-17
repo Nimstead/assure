@@ -568,9 +568,12 @@ def test_findings_resolved_before_the_upgrade_get_their_facts_once_from_the_stor
     assert [found(s, v).released for v in ("CVE-2026-0204", "CVE-2026-0205")] == [date(2026, 11, 10), date(2026, 11, 1)]
 
 
-def test_the_feed_update_fills_old_findings_once_and_only_after_every_feed_was_read(env, monkeypatch):
+@pytest.mark.parametrize("feed", ["sync_msrc", "sync_office", "sync_apple", "sync_osv"])
+def test_the_feed_update_fills_old_findings_once_and_only_after_every_feed_was_read(env, monkeypatch, feed):
     from nimstead import feeds
     s, a = fleet(env)
+    s.add(InstalledPackage(asset_id=a.id, ecosystem="Apple", name="macOS", version="26.1"))  # so Apple's feed is read too
+    s.add(InstalledPackage(asset_id=a.id, ecosystem="Debian:12", name="openssl", version="3.0.11-1"))  # and a distribution's
     s.add(InstalledPackage(asset_id=a.id, ecosystem="Windows", name=WIN_FULL, version="10.0.26100.100"))
     advisory(s, "MSRC-CVE-2026-0206-1", "2026-11-10")
     finding(s, a, "CVE-2026-0206", day("2026-11-12"), closed=day("2026-11-20"), ids=["MSRC-CVE-2026-0206-1"])
@@ -579,18 +582,20 @@ def test_the_feed_update_fills_old_findings_once_and_only_after_every_feed_was_r
     monkeypatch.setattr(feeds, "rescan", lambda *a, **k: {})
     for name in ("sync_kev", "sync_epss", "sync_nvd", "sync_metasploit", "sync_exploitdb", "sync_loldrivers"):
         monkeypatch.setattr(feeds, name, lambda *a, **k: 0)
-    monkeypatch.setattr(feeds, "sync_office", lambda *a, **k: {})
+    for name in ("sync_msrc", "sync_office", "sync_apple", "sync_osv"):
+        monkeypatch.setattr(feeds, name, lambda *a, **k: {})
     monkeypatch.setattr(feeds.updates, "check", lambda session: {})
 
     def down(*a, **k):
-        raise OSError("Microsoft's feed is down")
-    monkeypatch.setattr(feeds, "sync_msrc", down)
+        raise OSError("this feed is down")
+    monkeypatch.setattr(feeds, feed, down)
     assert "release_backfill" not in feeds.update_all(s)  # the rows may not hold the new fields yet: wait for a whole update
     assert found(s, "CVE-2026-0206").released is None
-    monkeypatch.setattr(feeds, "sync_msrc", lambda *a, **k: {})
+    monkeypatch.setattr(feeds, feed, lambda *a, **k: {})
     assert feeds.update_all(s)["release_backfill"] == 1
     assert found(s, "CVE-2026-0206").released == date(2026, 11, 10)
     assert "release_backfill" not in feeds.update_all(s)  # once
+    assert s.get(Advisory, scan.RELEASE_BACKFILL) is None
 
 
 def nofix(s, cve):
@@ -607,6 +612,8 @@ def backdate(s, vuln, days):
     from nimstead.db import LedgerEntry
     f = found(s, vuln)
     f.first_seen -= timedelta(days=days)
+    if f.fix_seen:
+        f.fix_seen -= timedelta(days=days)
     for e in s.scalars(select(LedgerEntry).where(LedgerEntry.subject == f.id)):
         e.ts = (datetime.fromisoformat(e.ts) - timedelta(days=days)).isoformat()
     s.commit()
@@ -651,8 +658,10 @@ def test_a_finding_first_seen_with_its_fix_never_has_a_fix_seen_day(env):
     msrc(s, "CVE-2026-0213", None)
     rematch()
     rematch()
-    assert found(s, "CVE-2026-0213").fix_seen is None
+    f = found(s, "CVE-2026-0213")
+    assert f.fix_seen == f.first_seen  # held a fix from the start: recorded, and read as no arrival at all
     backdate(s, "CVE-2026-0213", 20)
+    assert row(pack_now(s, a), "CVE-2026-0213")["fix_seen"] is None
     assert (pack_now(s, a)["metrics"]["ce_in_scope_overdue"], row(pack_now(s, a), "CVE-2026-0213")["ce_clock"]) == (1, "detection")
 
 
@@ -666,8 +675,9 @@ def test_a_finding_that_comes_back_forgets_the_fix_it_once_waited_for(env):
     on_build("10.0.26100.200")
     on_build("10.0.26100.100")
     f = found(s, "CVE-2026-0214")
-    assert (f.status, f.fix_seen) == ("open", None)
-    assert row(pack_now(s, a), "CVE-2026-0214")["ce_clock"] == "detection"  # timed from its return (DECISIONS 137)
+    assert (f.status, f.fix_seen) == ("open", f.first_seen)  # back with its fix: held from that moment, no arrival to count from
+    r = row(pack_now(s, a), "CVE-2026-0214")
+    assert (r["ce_clock"], r["fix_seen"]) == ("detection", None)  # timed from its return (DECISIONS 137)
 
 
 def test_pci_counts_a_fix_that_arrived_from_the_day_it_was_seen_too(env):
@@ -693,6 +703,9 @@ def test_the_rematch_writes_the_vendors_own_rating_to_the_finding(env):
     msrc(s, "CVE-2026-0221", "2026-11-10", severity="critical")  # a rating is the vendor's current word: it follows the feed
     rematch()
     assert found(s, "CVE-2026-0221").vendor_severity == "critical"
+    msrc(s, "CVE-2026-0221", "2026-11-10")  # and a rating Microsoft withdraws goes
+    rematch()
+    assert found(s, "CVE-2026-0221").vendor_severity is None
 
 
 def test_the_most_severe_known_word_is_the_rating():
@@ -1028,6 +1041,11 @@ def test_a_finding_that_came_back_is_dated_from_its_return_on_the_finding_too(en
     assert (r["released"], r["ce_clock"]) == (released.isoformat(), "detection")
     assert r["ce_due"] == (found(s, "CVE-2026-0506").first_seen + timedelta(days=14)).date().isoformat()
     assert api_row(c, "CVE-2026-0506", ce_late="true") is None  # back today: not late, though the fix is 40 days old
+    # the finding's own page, the CSV and the answer to accepting it say the same as the list
+    one = c.get(f"/api/findings/{r['id']}").json()
+    line = next(x for x in csv.DictReader(io.StringIO(c.get("/api/findings.csv").text)) if x["vuln_id"] == "CVE-2026-0506")
+    accepted = c.post(f"/api/findings/{r['id']}/accept", json={"reason": "tested: a compensating control is in place"}).json()
+    assert (one["ce_clock"], one["ce_due"], line["ce_due"], accepted["ce_clock"]) == ("detection", r["ce_due"], r["ce_due"], "detection")
 
 
 def test_the_csv_has_the_release_date_and_the_deadline_last(env):
@@ -1146,3 +1164,113 @@ def test_a_finding_still_open_after_the_host_installs_one_fix_is_dated_by_the_fi
     s.expire_all()
     f = found(s, "CVE-2026-59843")
     assert (f.status, f.released) == ("open", date(2026, 11, 23))
+
+
+# --- What the three pre-ship reviews found (DECISIONS 201) ---
+
+def test_a_fix_that_leaves_the_feed_never_excuses_a_finding_first_seen_with_it(env):
+    # first seen with its fix and 20 days late. The feed drops the fix for a day: the finding is neither excused as
+    # "no fix known" meanwhile, nor counted afresh when the fix is back
+    s, a, rematch, _ = windows_pc(env)
+    msrc(s, "CVE-2026-0401", None)
+    rematch()
+    backdate(s, "CVE-2026-0401", 20)
+    assert pack_now(s, a)["metrics"]["ce_in_scope_overdue"] == 1
+    nofix(s, "CVE-2026-0401")
+    rematch()
+    m = pack_now(s, a)["metrics"]
+    assert (m["ce_in_scope_overdue"], m["ce_open_no_fix"]) == (1, 0)
+    msrc(s, "CVE-2026-0401", None)
+    rematch()
+    p = pack_now(s, a)
+    assert (p["metrics"]["ce_in_scope_overdue"], row(p, "CVE-2026-0401")["ce_clock"]) == (1, "detection")
+    listed = set(s.scalars(select(Finding.vuln_id).where(evidence.ce_late_sql(now()))))
+    assert listed == {"CVE-2026-0401"}
+
+
+def test_a_host_that_installs_the_fix_and_is_still_exposed_waits_for_the_next_fix(env):
+    # it did what was asked; with nothing left to install it is watched without a fix again, and a later fix starts the count
+    s, a, rematch, on_build = windows_pc(env)
+    msrc(s, "CVE-2026-0402", None)
+    rematch()
+    backdate(s, "CVE-2026-0402", 20)
+    nofix(s, "CVE-2026-0402")
+    on_build("10.0.26100.150")
+    f, m = found(s, "CVE-2026-0402"), pack_now(s, a)["metrics"]
+    assert (f.status, f.fix_seen, m["ce_in_scope_overdue"], m["ce_open_no_fix"]) == ("open", None, 0, 1)
+    msrc(s, "CVE-2026-0402", None)
+    rematch()
+    p = pack_now(s, a)
+    assert (p["metrics"]["ce_in_scope_overdue"], row(p, "CVE-2026-0402")["ce_clock"]) == (0, "fix_seen")
+
+
+def test_a_windows_finding_keeps_its_date_when_the_build_changes_whatever_the_row_now_says(env):
+    # a Microsoft or Apple date doesn't depend on what the host has installed, so a new build is no reason to read it
+    # afresh: a row restated later can't move an open finding's date later (rule 1)
+    s, a, rematch, on_build = windows_pc(env)
+    msrc(s, "CVE-2026-0403", "2026-11-10", fixed="10.0.26100.300")
+    rematch()
+    msrc(s, "CVE-2026-0403", "2026-11-25", fixed="10.0.26100.300")
+    on_build("10.0.26100.200")
+    f = found(s, "CVE-2026-0403")
+    assert (f.status, f.installed_version, f.released) == ("open", "10.0.26100.200", date(2026, 11, 10))
+
+
+def test_a_linux_finding_rated_in_the_upgrade_window_and_then_resolved_is_still_dated(env):
+    # re-matched after the upgrade and before its feed was read again: the rating was in the old rows, the date was not
+    s, a, _ = linux_pc(env, "Ubuntu:24.04", "libssh", "0.10.6-2ubuntu0.5")
+    rated = found(s, "CVE-2026-59843").vendor_severity
+    s.execute(update(Finding).values(released=None, status="resolved", resolved_at=now()))
+    s.commit()
+    assert rated and scan.backfill_vendor_facts(s) == 1
+    s.expire_all()
+    assert found(s, "CVE-2026-59843").released == date(2026, 11, 23)
+
+
+def test_notices_ignore_what_cannot_date_a_fix():
+    def notice(aid, **over):
+        return {"id": aid, "published": "2026-11-10T08:00:00Z", "upstream": ["CVE-2026-0500"],
+                "affected": [{"ranges": [{"events": [{"introduced": "0"}, {"fixed": "1.2"}]}]}], **over}
+    dated = {"CVE-2026-0500": [(date(2026, 11, 10), "1.2")]}
+    assert scan.notices([notice("USN-1")]) == dated
+    assert scan.notices([notice("DSA-1", upstream=[], related=["CVE-2026-0500"])]) == dated  # Debian names its CVEs as related
+    for bad in (notice("USN-1", withdrawn="2026-11-11T00:00:00Z"), notice("USN-1", published="soon"), notice("USN-1", published=None),
+                notice("GHSA-1"), notice("RHSA-2026:1"), notice("ALSA-2026:1"), notice("UBUNTU-CVE-2026-0500")):
+        assert scan.notices([bad]) == {}, bad["id"]
+    # a version that can't be compared dates nothing, and one the host already has neither
+    assert scan.vendor_facts("Alpine:v3.21", [], [(date(2026, 11, 10), "not a version")], "1.0")[0] is None
+    assert scan.vendor_facts("Ubuntu:24.04", [], dated["CVE-2026-0500"], "1.2")[0] is None
+    assert scan.vendor_facts("Ubuntu:24.04", [], dated["CVE-2026-0500"], "1.1")[0] == date(2026, 11, 10)
+
+
+def test_a_vendors_rating_is_read_only_from_that_vendors_own_records():
+    urgency = [{"id": "X-1", "affected": [{"ecosystem_specific": {"urgency": "low"}}]}]
+    assert scan.vendor_facts("Debian:13", urgency)[1] == "low"
+    assert scan.vendor_facts("PyPI", urgency)[1] is None  # a stray field on another ecosystem's record is nobody's rating
+
+
+def test_a_malformed_record_dates_nothing_and_stops_nothing(env):
+    # one bad record upstream must not fail the re-match of every host that has the package, or the fill
+    s, a, dates = linux_pc(env, "Ubuntu:24.04", "libssh", "0.10.6-2ubuntu0.5")
+    s.merge(Advisory(id="USN-BAD-1", ecosystem="Ubuntu:24.04", package="libssh", modified="x", record={
+        "id": "USN-BAD-1", "published": "2026-11-01T00:00:00Z", "related": 7, "affected": [{"ranges": [{"events": [{"fixed": 5}]}]}]}))
+    s.execute(update(Finding).values(released=None))
+    s.commit()
+    scan.rescan(s, a, inventory_received=False)
+    s.expire_all()
+    assert found(s, "CVE-2026-59843").status == "open"
+    s.execute(update(Finding).values(released=None, vendor_severity=None, advisory_ids=5))  # and a finding whose id list is no list
+    s.commit()
+    scan.backfill_vendor_facts(s)  # no records to read without the list; the package's notices still date it
+    s.expire_all()
+    assert found(s, "CVE-2026-59843").released == date(2026, 11, 23)
+
+
+def test_the_fill_skips_a_withdrawn_record_as_the_rematch_does(env):
+    s, a = fleet(env)
+    advisory(s, "MSRC-CVE-2026-0404-1", "2026-11-10")
+    s.flush()
+    row_ = s.get(Advisory, ("MSRC-CVE-2026-0404-1", "Windows", WIN))
+    row_.record = {**row_.record, "withdrawn": "2026-11-20T00:00:00Z"}
+    finding(s, a, "CVE-2026-0404", day("2026-11-12"), closed=day("2026-11-20"), ids=["MSRC-CVE-2026-0404-1"])
+    assert scan.backfill_vendor_facts(s) == 0 and found(s, "CVE-2026-0404").released is None

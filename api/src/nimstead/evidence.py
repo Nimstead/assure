@@ -494,11 +494,13 @@ def days_since(since: date | datetime, stop: datetime) -> float:
     return (stop - since).total_seconds() / 86400 if isinstance(since, datetime) else (stop.date() - since).days
 
 
-def ce_no_fix(fixed_version: str | None, released: date | None, ecosystem: str) -> bool:
+def ce_no_fix(fixed_version: str | None, released: date | None, fix_seen: datetime | None, ecosystem: str) -> bool:
     """Whether a missing update has no fix known to Nimstead: nothing to be late with, so it is counted beside the late
     findings (ce_open_no_fix), never among them. A release date is the date of a fix, so a finding with one is never
-    fixless; a setting, exposure or end-of-support finding has no fixed version by nature and is never called fixless."""
-    return not fixed_version and released is None and ecosystem not in NOT_UPDATES
+    fixless; nor is one that has held a fix for what the host still has installed (fix_seen): a fix that drops out of a
+    feed is no excuse. A setting, exposure or end-of-support finding has no fixed version by nature and is never called
+    fixless."""
+    return not fixed_version and released is None and fix_seen is None and ecosystem not in NOT_UPDATES
 
 
 def ce_deadline(f: Finding, came_back: bool) -> tuple[str | None, str | None, date | None]:
@@ -511,7 +513,7 @@ def ce_deadline(f: Finding, came_back: bool) -> tuple[str | None, str | None, da
         return None, None, None
     clock, since = ce_clock(f.first_seen, f.released, f.fix_seen, came_back)
     last = since + timedelta(days=14)
-    counted = f.status == "open" and not ce_no_fix(f.fixed_version, f.released, f.ecosystem)
+    counted = f.status == "open" and not ce_no_fix(f.fixed_version, f.released, f.fix_seen, f.ecosystem)
     return why, clock, (last.date() if isinstance(last, datetime) else last) if counted else None
 
 
@@ -539,7 +541,7 @@ def ce_late_sql(t: datetime):
     late = case((from_release, Finding.released < cut.date()), (from_fix_seen, Finding.fix_seen < cut), else_=Finding.first_seen < cut)
     in_scope = or_(Finding.vendor_severity.in_(VENDOR_HIGH), Finding.cvss >= 7, Finding.kev,
                    and_(Finding.vendor_severity.is_(None), Finding.cvss.is_(None), Finding.ecosystem.not_in(NOT_UPDATES)))
-    no_fix = and_(or_(Finding.fixed_version.is_(None), Finding.fixed_version == ""), Finding.released.is_(None), Finding.ecosystem.not_in(NOT_UPDATES))
+    no_fix = and_(or_(Finding.fixed_version.is_(None), Finding.fixed_version == ""), Finding.released.is_(None), Finding.fix_seen.is_(None), Finding.ecosystem.not_in(NOT_UPDATES))
     return and_(Finding.status == "open", in_scope, late, ~no_fix)
 
 
@@ -565,8 +567,9 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
     host = {a.id: "device" if a.kind == "device" else a.hostname for a in every}
     sla_by_priority = sla_days(org)
 
-    # Lifecycle times come from the hash-chained ledger, not the mutable findings table: editing a
-    # finding's dates in the database can't make a control pass without breaking the chain.
+    # Lifecycle times (opened, resolved, came back) come from the hash-chained ledger, not the mutable findings table:
+    # editing those in the database can't make a control pass without breaking the chain. The vendor's facts (release
+    # date, rating, the moment a fix was first held) are read from the finding, as its score and status always were.
     opened, closed_at, reopened = {}, {}, set()
     for e in s.execute(select(LedgerEntry.ts, LedgerEntry.kind, LedgerEntry.subject).where(LedgerEntry.org_id == org_id,
                                                  LedgerEntry.kind.in_(("finding_opened", "finding_reopened", "finding_resolved")))
@@ -623,7 +626,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
             m["overdue_open"] += not within
             # the scheme's 14 days run from a fix being available: with none known there is nothing to be late with, so
             # the finding is counted beside the late ones (ce_open_no_fix), never dropped
-            no_fix = ce_no_fix(fixed_version, rel, eco)
+            no_fix = ce_no_fix(fixed_version, rel, fix_seen, eco)
             m["ce_in_scope_overdue"] += ce and ce_late and not no_fix
             m["ce_open_no_fix"] += ce and ce_late and no_fix
             # software past its vendor's end of support: scan.py ranks an ended product fix-now and one that is only
@@ -649,7 +652,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
             # the facts the finding was judged by, on the signed row: the vendor's release date and rating, when a fix first
             # appeared, why it is in Cyber Essentials' scope and which date its 14 days ran from
             "released": rel.isoformat() if rel else None,
-            "fix_seen": fix_seen.isoformat() if fix_seen else None,
+            "fix_seen": fix_seen.isoformat() if fix_seen and fix_seen > first_seen else None,  # held from the start: no arrival to tell
             "vendor_severity": vendor,
             "ce_scope": why if counted else None,
             "ce_clock": clock if counted else None,

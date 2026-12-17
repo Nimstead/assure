@@ -431,7 +431,10 @@ def msrc_released(v: dict, document: str) -> str:
     The earliest date in v's own RevisionHistory: the first entry isn't always the earliest, and a CVE added to a month's
     document later, or published before it, is off the document's date by days (tasks/release-clock-2-source-check.md).
     document, the document's own InitialReleaseDate, is the answer where v carries no readable history."""
-    days = [d for r in v.get("RevisionHistory") or [] if re.fullmatch(r"\d{4}-\d{2}-\d{2}", d := str(r.get("Date") or "")[:10])]
+    # an id can be reserved the year before it is published, never earlier: a date before that is a slip, and the earliest
+    # date sticks for good, so it is left out
+    floor = f"{int(m[1]) - 1}-01-01" if (m := re.match(r"CVE-(\d{4})-", str(v.get("CVE") or ""))) else ""
+    days = [d for r in v.get("RevisionHistory") or [] if re.fullmatch(r"\d{4}-\d{2}-\d{2}", d := str(r.get("Date") or "")[:10]) and d >= floor]
     return min(days, default=document[:10])
 
 
@@ -481,7 +484,10 @@ def sync_msrc(session: Session, months: int = 12, client=None, month: str | None
                    and (d["ID"] == month if month else d["InitialReleaseDate"] >= apps_cutoff)), key=lambda d: d["InitialReleaseDate"])
     have = {(i, p): m for i, p, m in session.execute(
         select(Advisory.id, Advisory.package, Advisory.modified).where(Advisory.ecosystem.in_(("Windows", msproducts.ECOSYSTEM))))}
-    stored = set(have.values())
+    # the months already read, by their rows' marker. Not office.sync's M365 rows: they carry their month's marker whether
+    # or not this function has read that month again since the release-clock upgrade blanked its own rows
+    stored = {m for (i, _), m in have.items() if not i.startswith("M365-")}
+    marked = {k for k, m in have.items() if m == ""}  # rows that upgrade blanked: each is read once more in this run
     state = session.get(Advisory, ("MSRC-APPS-STATE", "State", "msrc-apps"))
     apps_done = set((state.record if state else {}).get("done", []))
     n = {"documents": 0, "skipped_documents": 0, "inserted": 0, "updated": 0, "skipped": 0}
@@ -544,7 +550,7 @@ def sync_msrc(session: Session, months: int = 12, client=None, month: str | None
                 if re.match(r"Windows (10|11|Server)\b", name):
                     # Windows fixes are cumulative: the recent months already carry the newest build. A row the
                     # release-clock upgrade marked is still read once more, or it would keep its month's date and no rating
-                    if apps_only and have.get((f"MSRC-{cve}-{pid}{'-hotpatch' if suffix else ''}", name + suffix)) != "":
+                    if apps_only and (f"MSRC-{cve}-{pid}{'-hotpatch' if suffix else ''}", name + suffix) not in marked:
                         continue
                 else:
                     if suffix or not (mk := msproducts.key_for(names.get(pid, ""), build)):
@@ -569,7 +575,8 @@ def sync_msrc(session: Session, months: int = 12, client=None, month: str | None
                 if (rec["id"], name) not in have:
                     ins.append(row)
                     n["inserted"] += 1
-                elif have[(rec["id"], name)] == "":  # blanked by the release-clock migration: read once more, whatever the month
+                elif (rec["id"], name) in marked:  # blanked by the release-clock migration: read once more, whatever the month,
+                    # and by every month of this run that carries it, oldest first, so it ends as the newest says
                     redated.append(row)
                     n["updated"] += 1
                 elif have[(rec["id"], name)] != mod and not keep:
@@ -750,7 +757,7 @@ def update_all(session: Session, client=None) -> dict:
             out["cvelist"] = {"error": str(e)[:200]}
     # findings resolved before the release-date columns existed are never matched again: filled once after the upgrade, and
     # only from an update that read every dated feed, so the rows hold what the fill reads (tasks/spec-release-clock-2.md)
-    dated = (*out["osv"].values(), out.get("msrc"), out.get("apple"))
+    dated = (*out["osv"].values(), out.get("msrc"), out.get("office"), out.get("apple"))
     if not any(isinstance(v, dict) and "error" in v for v in dated) and session.get(Advisory, RELEASE_BACKFILL) is not None:
         def fill():
             n = backfill_vendor_facts(session)

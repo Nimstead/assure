@@ -8,7 +8,7 @@ import re
 from collections import defaultdict
 from datetime import date, timedelta
 
-from sqlalchemy import Text, and_, cast, or_, select, tuple_, update
+from sqlalchemy import Text, cast, or_, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from nimstead import apple, containers, evidence, lifecycle, linconfig, macapps, msproducts, risk, runtime, winapps, winconfig, windrivers
@@ -118,18 +118,21 @@ def notices(recs: list[dict]) -> dict[str, list[tuple[date, str]]]:
     """One package's dated vendor notices among its records recs, by each CVE a notice names: [(its day, a version it fixes)].
 
     recs are the records stored for one package in one release of a distribution, so a notice for another release is
-    not among them. A withdrawn notice, one with no readable date, and one that fixes no version of this package give
-    nothing. No I/O; recs is not changed."""
+    not among them. A withdrawn notice, one with no readable date, one that fixes no version of this package and one
+    that isn't shaped as a record give nothing: a bad record upstream must not stop every host that has the package.
+    No I/O; recs is not changed."""
     out: dict[str, list[tuple[date, str]]] = defaultdict(list)
     for r in recs:
         if r.get("withdrawn") or not str(r.get("id", "")).startswith(NOTICE_DATED):
             continue
         try:
             day = date.fromisoformat(str(r.get("published") or "")[:10])
-        except ValueError:
+            fixed = [e["fixed"] for a in r.get("affected") or [] for rg in a.get("ranges") or [] for e in rg.get("events") or []
+                     if isinstance(e.get("fixed"), str)]
+            cves = {i for k in ("aliases", "upstream", "related") for i in r.get(k) or [] if str(i).startswith("CVE-")}
+        except (ValueError, TypeError, AttributeError):
             continue
-        fixed = [e["fixed"] for a in r.get("affected") or [] for rg in a.get("ranges") or [] for e in rg.get("events") or [] if e.get("fixed")]
-        for cve in {i for k in ("aliases", "upstream", "related") for i in r.get(k) or [] if str(i).startswith("CVE-")}:
+        for cve in cves:
             out[cve] += [(day, f) for f in fixed]
     return out
 
@@ -145,19 +148,24 @@ def vendor_facts(eco: str, recs: list[dict], named: list[tuple[date, str]] = (),
     date. Never a CVE's publication date or a feed's own timestamps (DECISIONS 188, 197).
     The rating is the vendor's own word, read where each vendor's records carry it, the most severe where records differ;
     a word that isn't a known rating ("not yet assigned") is none (risk.vendor_word). Never a third party's: a GitHub
-    advisory's severity is GitHub's reading, not the package's vendor's."""
+    advisory's severity is GitHub's reading, not the package's vendor's, and Debian's urgency is read on Debian only.
+    A record that isn't shaped as one says nothing."""
     released, words = None, []
     cmp = comparator_for(eco) if named and installed else None
     for day, fixed in named if cmp else ():
         try:
             lacks = cmp(fixed, installed) > 0
-        except ValueError:
+        except (ValueError, TypeError, AttributeError):
             continue
         if lacks and (released is None or day < released):
             released = day
     for r in recs:
-        words += [s.get("score") for s in r.get("severity") or [] if s.get("type") == "Ubuntu"]  # Ubuntu's priority
-        words += [(a.get("ecosystem_specific") or {}).get("urgency") for a in r.get("affected") or []]  # Debian's urgency
+        try:
+            words += [s.get("score") for s in r.get("severity") or [] if s.get("type") == "Ubuntu"]  # Ubuntu's priority
+            if eco.startswith("Debian"):
+                words += [(a.get("ecosystem_specific") or {}).get("urgency") for a in r.get("affected") or []]  # Debian's urgency
+        except (TypeError, AttributeError):
+            continue
         if str(r.get("id", "")).startswith(NOTICE_RATED):
             words.append(str(r.get("summary") or "").partition(":")[0])
         if eco not in RELEASE_DATED:
@@ -181,15 +189,16 @@ def backfill_vendor_facts(s: Session) -> int:
     once after an upgrade). It reads what the re-match reads: the live records each finding's id list names, stored for
     its own package (a Windows product's hotpatch rows with it), and the vendor notices stored for that package, against
     the version it had installed. Never another package's rows under the same id: Debian rates each package apart, and
-    one kernel CVE is stored once per flavour. A fact already held is kept, except Microsoft's: a re-match between the
-    upgrade and the re-read of Microsoft's months wrote the month's date the row still held, which the re-match alone
-    would never move later, so those are restated from the rows as read again. Thousands of findings share one answer,
-    so each is worked out once. Commits s batch by batch. Database errors propagate."""
-    microsoft = ("Windows", msproducts.ECOSYSTEM)
+    one kernel CVE is stored once per flavour. It works on every finding with no date, and on every Microsoft and Apple
+    one: a re-match between the upgrade and the feeds being read again wrote what the old rows held (for Microsoft the
+    month's date, which the re-match alone would never move later; for a Linux finding a rating and no date), so those
+    are restated from the rows as read again. Thousands of findings share one answer, so each is worked out once.
+    A finding whose id list is no list is left alone. Commits s batch by batch. Database errors propagate."""
+    # in id order, as the re-match's own writes take their row locks: the two can't deadlock on PostgreSQL
     rows = s.execute(select(Finding.id, Finding.ecosystem, Finding.package, Finding.vuln_id, Finding.installed_version,
                             cast(Finding.advisory_ids, Text), Finding.released, Finding.vendor_severity)
-                     .where(or_(and_(Finding.released.is_(None), Finding.vendor_severity.is_(None)), Finding.ecosystem.in_(microsoft)))).all()
-    lists = {r[5]: json.loads(r[5]) or () for r in rows if r[5]}
+                     .where(or_(Finding.released.is_(None), Finding.ecosystem.in_(RELEASE_DATED))).order_by(Finding.id)).all()
+    lists = {raw: ids if isinstance(ids := json.loads(raw), list) else () for raw in {r[5] for r in rows if r[5]}}
     wanted = sorted({(i, eco, p) for _, eco, pkg, _, _, raw, *_ in rows for i in lists.get(raw, ())
                      for p in ((pkg, pkg + HOTPATCH) if eco == "Windows" else (pkg,))})
     recs: dict[tuple, list] = defaultdict(list)
@@ -441,6 +450,7 @@ def rescan(s: Session, asset: Asset, inventory_received: bool = True, cache: dic
                              listening=next((why for keys, why in listeners if eco in (winapps.ECOSYSTEM, msproducts.ECOSYSTEM) and name.startswith(keys)), None))
         f = existing.get(key)
         was_fix_now = f is not None and f.status == "open" and f.priority == "fix-now"
+        fresh = f is None or f.status == "resolved"  # opened or back now: its first_seen is this moment
         if f is None:
             f = Finding(org_id=asset.org_id, asset_id=asset.id, ecosystem=eco, package=name, vuln_id=m.vuln_id, first_seen=t)
             s.add(f)
@@ -453,13 +463,18 @@ def rescan(s: Session, asset: Asset, inventory_received: bool = True, cache: dic
         elif f.status == "accepted" and f.accepted_until and f.accepted_until < t:
             f.status, f.accepted_until = "open", None
             events.append(("acceptance_expired", f))
-        if f.installed_version and f.installed_version != version:
-            f.released = None  # the host installed something else and is still open: dated afresh by the fix it lacks now
+        if f.installed_version and f.installed_version != version:  # the host installed something else and is still open
+            if eco not in RELEASE_DATED:
+                f.released = None  # a notice's date is that of the fix the host lacks: read afresh. Microsoft's and Apple's
+                # don't depend on what is installed, and keep to "only ever earlier"
+            if not m.fixed:
+                f.fix_seen = None  # nothing fixes what it has now: watched without a fix again
         f.installed_version = version  # normalised for WinApp (Python: 3.14-64 -> 3.14.5)
         f.advisory_ids = sorted(m.advisory_ids)
-        if key in was_open and not f.fixed_version and m.fixed and f.fix_seen is None:
-            # watched with nothing to install until now: the fix arrived, and its 14 days start (DECISIONS 194). Only the
-            # first time: a fix that drops out of the feed and returns doesn't start them again
+        if m.fixed and f.fix_seen is None and (fresh or (key in was_open and not f.fixed_version)):
+            # the moment a fix was first held. At detection for a finding seen with its fix, which reads as no arrival;
+            # later for one watched with nothing to install, whose 14 days then start (DECISIONS 194). Written once: a
+            # fix that drops out of the feed and returns is not a fix arriving (DECISIONS 201)
             f.fix_seen = t
         f.fixed_version = m.fixed
         # while a finding stays open its release date only ever moves earlier: a feed restating the fix can't buy time

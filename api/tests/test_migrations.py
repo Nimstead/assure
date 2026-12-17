@@ -83,7 +83,18 @@ def test_the_release_clock_migration_adds_the_facts_and_has_every_dated_feed_rea
             conn.execute(text("INSERT INTO advisory (id, ecosystem, package, modified, record) VALUES (:i, :e, :p, '2026-12-01', '{}')"),
                          {"i": i, "e": eco, "p": pkg})
         conn.execute(text("INSERT INTO org (id, name, created, remediation_mode, canary_soak_hours) SELECT 'o1', 'o', '2026-01-01', 'approve', 24"))
+        for i, fixed in (("f1", "1.2"), ("f2", None), ("f3", "")):  # findings an existing install holds: with a fix, and without one
+            conn.execute(text("INSERT INTO finding (id, org_id, asset_id, ecosystem, package, installed_version, vuln_id, advisory_ids, fixed_version, summary,"
+                              " kev, score, priority, reasons, status, first_seen, last_seen) VALUES (:i, 'o1', 'a1', 'PyPI', 'requests', '1.0', :i, '[]', :f, '',"
+                              " 0, 0, 'low', '[]', 'open', '2026-11-01 09:00:00.000000', '2026-12-01 09:00:00.000000')"), {"i": i, "f": fixed})
     alembic("upgrade", "head")
+    with eng.connect() as conn:
+        # a finding that holds a fix has held it since it was seen, as far as anyone knows: recorded, so a fix that leaves
+        # a feed and returns can't pass for one arriving (DECISIONS 201)
+        assert dict(conn.execute(text("SELECT id, fix_seen = first_seen FROM finding")).all()) == {"f1": 1, "f2": None, "f3": None}
+        from nimstead.scan import RELEASE_BACKFILL
+        assert conn.execute(text("SELECT count(*) FROM advisory WHERE id = :i AND ecosystem = :e AND package = :p"),
+                            dict(zip("iep", RELEASE_BACKFILL, strict=True))).scalar() == 1  # the row the feed update looks for
     with eng.connect() as conn:
         modified = {i: m for i, m in conn.execute(text("SELECT id, modified FROM advisory"))}
         cols = {r[1] for r in conn.execute(text("PRAGMA table_info(finding)"))}
@@ -95,6 +106,7 @@ def test_the_release_clock_migration_adds_the_facts_and_has_every_dated_feed_rea
     alembic("downgrade", "c7e9a1b3d5f7")
     with eng.connect() as conn:
         assert not {"released", "fix_seen", "vendor_severity"} & {r[1] for r in conn.execute(text("PRAGMA table_info(finding)"))}
+        assert conn.execute(text("SELECT count(*) FROM finding")).scalar() == 3  # the table is rebuilt on SQLite: its rows survive
     alembic("upgrade", "head")
     with eng.connect() as conn:
         assert compare_metadata(MigrationContext.configure(conn), Base.metadata) == []

@@ -4,7 +4,7 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
-Agent 0.15.0, unchanged. One database migration: three new columns on findings. It is quick; the work that follows it is done by the first hourly feed run (see the upgrade notes).
+Agent 0.15.0, unchanged. One database migration: three new columns on findings, and one pass over them to note which already hold a fix. It is quick; the work that follows it is done by the first hourly feed run (see the upgrade notes).
 
 ### Upgrade notes
 - **The first hourly feed run after the upgrade does one extra job, once.** It reads Microsoft's and the Linux distributions' records again to pick up each fix's release date and the vendor's rating, then fills both in on your existing findings. On our test machine: Microsoft's twelve months took 41 seconds, the five Linux distributions about two minutes (the same work as a first sync), and filling 240,000 of 537,000 findings about 10 seconds. Until that run finishes, findings carry no release date and Cyber Essentials counts from detection (a Windows finding reported in between can show its month's date, which the run then puts right), so read the control after it. If a feed fails, the job waits for the next run.
@@ -51,6 +51,8 @@ Agent 0.15.0, unchanged. One database migration: three new columns on findings. 
 - Microsoft 365 Apps and Office LTSC are dated by the monthly release that listed the fix, which can be a few days from the build's own day.
 - Vendor ratings are read from Microsoft, Ubuntu, Debian, AlmaLinux and Rocky Linux. Apple and Alpine give none. In practice Debian rates almost nothing ("not yet assigned").
 - Automatic updates turned off are read on Windows only.
+- The vendor's release date and rating, and the moment a fix was first held, are read from the findings table, as a finding's score and status always were. Opening, fixing and coming back are read from the ledger. Someone with write access to the database can change the first group without breaking the ledger's chain.
+- A finding that has held a fix stays counted if that fix later drops out of the vendor's feed, until the host installs something else.
 - A Microsoft fix is dated by its CVE's first publication. Where Microsoft added a product to a CVE later, that product's fix is counted from the earlier day: early, never late.
 - On the last day of a count that started at a moment (detection, or a fix first seen), a finding's page says its 14 days end today while the filter already lists it as past. The pack and the filter count to the moment, the page to the day.
 - The Findings filter reads a finding's own first-seen time and the pack reads the ledger's record of the same moment. A finding with no ledger record is in the filter and not in the pack.

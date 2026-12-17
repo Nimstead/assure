@@ -26,6 +26,9 @@ def upgrade() -> None:
         b.add_column(sa.Column('released', sa.Date(), nullable=True))
         b.add_column(sa.Column('fix_seen', sa.DateTime(), nullable=True))
         b.add_column(sa.Column('vendor_severity', sa.String(length=20), nullable=True))
+    # a finding that holds a fix has held it since it was first seen, as far as anyone knows. Recorded, so a fix that
+    # drops out of a feed and returns can't pass for one arriving and start the 14 days again (DECISIONS 201)
+    op.execute(sa.text("UPDATE finding SET fix_seen = first_seen WHERE fixed_version IS NOT NULL AND fixed_version != ''"))
     advisory = sa.table('advisory', sa.column('id', sa.String), sa.column('ecosystem', sa.String), sa.column('package', sa.String),
                         sa.column('modified', sa.String), sa.column('record', sa.JSON))
     # OSV rows gain `published` and `related`, Microsoft's the CVE's own date and severity, only when their feed writes

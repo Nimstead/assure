@@ -256,6 +256,14 @@ IASME's guidance on vendor words: not found, what was tried is recorded there.
     by this code.
   - Not done: a real Windows host and a real Linux host through an upgrade (none is at hand in this session), and
     PostgreSQL 17, which only CI runs. Both wait for the push.
+  - Pre-ship review, 2026-12-17 (three reviewers in parallel: code, security, tests; DECISIONS 201). No critical
+    finding. Fixed, test first: a Microsoft re-read cut short was never finished once Office had synced; a fix leaving
+    a feed excused, then restarted, a finding first seen with it; a Windows build change re-read a restated date; the
+    fill missed findings rated but undated in the upgrade window; a row two old months carry kept the older build; a
+    revision date before the CVE existed was used; a malformed record could stop a package's re-match; the drawer's
+    test passed only in a British locale. Tests added for rules that had none (notices that can't date a fix, the
+    fill's gate for every feed, the migration on a database that holds findings, came-back on the finding's own page
+    and the CSV). The mutation list is now 66 changes.
 - [ ] **T21 Release** — only on the owner's word. The routine in memory (`windows-round-2-resume`).
 
 ## Phase 7: more date sources (each only on the owner's word, after T1)

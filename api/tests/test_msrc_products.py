@@ -479,6 +479,57 @@ def test_a_windows_row_from_a_month_now_read_for_apps_only_is_still_read_once_mo
     assert sync_msrc(s, 0, dated("2026-Oct"), apps_months=60)["documents"] == 0
 
 
+def test_a_re_read_cut_short_carries_on_after_office_has_synced():
+    # Microsoft's feed failed partway through the first update after the upgrade; the same run's Office sync then wrote
+    # its M365 rows with the month's own marker. The month's Windows rows are still to be read: it must not be skipped
+    s = make_sessionmaker("sqlite://")()
+    sync_msrc(s, 60, dated("2026-Oct"))
+    month = json.loads((FIX / "dates-2026-Oct.json").read_text())["DocumentTracking"]["CurrentReleaseDate"]
+    as_upgraded(s)
+    s.add(Advisory(id="M365-CVE-2026-1-current", ecosystem="Microsoft", package="Microsoft 365 Apps", modified=month, record={}))
+    s.commit()
+    n = sync_msrc(s, 60, dated("2026-Oct"))
+    assert (n["documents"], n["updated"]) == (1, 3) and fact(s, "CVE-2026-111497") == "2026-10-25"
+
+
+def test_a_row_two_old_months_carry_ends_the_re_read_as_the_newer_month_says():
+    # read whole when both months were recent, the row held the newer month's build. Both months are now read for apps
+    # only: the one re-read must not leave it at the older month's build, or a host between the two reads as fixed
+    old = json.loads((FIX / "dates-2026-Oct.json").read_text())
+    old["DocumentTracking"] |= {"InitialReleaseDate": "2026-05-12T07:00:00Z", "CurrentReleaseDate": "2026-05-20T07:00:00Z"}
+    for v in old["Vulnerability"]:
+        for r in v.get("Remediations", []):
+            if (r.get("FixedBuild") or "").count(".") == 3:
+                r["FixedBuild"] = r["FixedBuild"].rsplit(".", 1)[0] + ".1"
+    docs = {"2026-May": old, "2026-Oct": json.loads((FIX / "dates-2026-Oct.json").read_text())}
+
+    def client():
+        def handler(req):
+            if req.url.path.endswith("/updates"):
+                return httpx.Response(200, json={"value": [{"ID": m, "DocumentTitle": d["DocumentTitle"], **d["DocumentTracking"]} for m, d in docs.items()]})
+            return httpx.Response(200, json=docs[req.url.path.rsplit("/", 1)[-1]])
+        return httpx.Client(transport=httpx.MockTransport(handler))
+
+    def builds():
+        s.expire_all()
+        return sorted((a.id, a.record["affected"][0]["ranges"][0]["events"][-1]["fixed"]) for a in s.scalars(select(Advisory).where(Advisory.package == W11)))
+    s = make_sessionmaker("sqlite://")()
+    sync_msrc(s, 60, client())
+    whole = builds()
+    assert whole and not any(b.endswith(".1") for _, b in whole)
+    as_upgraded(s)
+    sync_msrc(s, 0, client(), apps_months=60)
+    assert builds() == whole
+    assert sync_msrc(s, 0, client(), apps_months=60)["documents"] == 0
+
+
+def test_a_revision_dated_before_the_cve_could_exist_is_not_its_release_date():
+    from nimstead.feeds import msrc_released
+    v = {"CVE": "CVE-2026-0600", "RevisionHistory": [{"Date": "2000-01-01T08:00:00"}, {"Date": "2026-10-16T07:00:00"}, {"Date": "2025-12-30T08:00:00"}]}
+    assert msrc_released(v, "2026-10-13T07:00:00Z") == "2025-12-30"  # an id can be reserved the year before; never earlier
+    assert msrc_released({"CVE": "CVE-2026-0600", "RevisionHistory": [{"Date": "0001-01-01T00:00:00"}]}, "2026-10-13T07:00:00Z") == "2026-10-13"
+
+
 def test_microsofts_own_rating_of_each_product_is_kept_with_its_fix():
     s = make_sessionmaker("sqlite://")()
     sync_msrc(s, 60, dated("2026-May", "2026-Oct"))

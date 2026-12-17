@@ -379,6 +379,7 @@ def test_an_accepted_finding_is_judged_by_neither_clock(env):
     m = p["metrics"]
     assert row(p, "CVE-2026-0134")["ce_clock"] is None
     assert (m["ce_from_release"], m["ce_from_detection"], m["ce_in_scope_overdue"]) == (0, 0, 0)
+    assert m["ce_unsupported_accepted"] == 0  # accepted, but not unsupported software
 
 
 def test_a_finding_out_of_scope_is_not_among_those_with_no_fix(env):

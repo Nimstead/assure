@@ -56,7 +56,7 @@ Commands run from `api/` unless they say otherwise.
   - Files: `api/src/nimstead/evidence.py`, `api/tests/test_evidence.py`. Depends on: T5, T1 (check 4). Size: S.
   - Cuttable without touching the rest (answered question 6).
 
-- [ ] **T7 The control's text, and PCI DSS 6.3.3 on the same clock**
+- [x] **T7 The control's text, and PCI DSS 6.3.3 on the same clock**
   - Acceptance: the Cyber Essentials `requirement` states the scheme's three tests and the unsupported-software rule
     and names "Requirements for IT Infrastructure v3.3" from one constant; its `evidence` sentence carries every new
     count; PCI 6.3.3 counts 30 days from release where held and says how many were; the pack's `basis` says which two

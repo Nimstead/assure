@@ -1,5 +1,7 @@
 """Cyber Essentials counted from the vendor's release date (tasks/spec-release-clock.md)."""
+import json
 import random
+from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select, update
@@ -289,3 +291,52 @@ def test_a_real_windows_10_host_fails_the_control_until_it_has_extended_updates(
 
     assert report(False) == (1, "not_met")
     assert report(True)[0] == 0
+
+
+def test_the_requirement_is_the_schemes_and_names_the_version_it_was_read_from():
+    req = evidence._controls(defaultdict(int, mttr_days=None), evidence.SLA_DAYS)[0]["requirement"]
+    for part in ("within 14 days of release", "critical or high risk", "CVSS v3 base score of 7 or more", "no severity", "unsupported software"):
+        assert part in req, part
+    assert evidence.CE_VERSION == "v3.3" and f"Requirements for IT Infrastructure {evidence.CE_VERSION}" in req
+    assert "known exploited" not in req  # that is Nimstead's addition, said in the evidence, not the scheme's requirement
+
+
+def test_the_sentence_gives_every_count_a_reader_needs_to_judge_the_number(env):
+    s, a = fleet(env)
+    advisory(s, "MSRC-CVE-2026-0101-1", "2026-11-10")
+    finding(s, a, "CVE-2026-0101", day("2026-11-12"), closed=day("2026-11-20"), ids=["MSRC-CVE-2026-0101-1"])  # from release, in time
+    finding(s, a, "CVE-2026-0102", END - timedelta(days=20), eco="Debian:12", package="openssl")  # from detection, late
+    finding(s, a, "ALSA-2026:0103", END - timedelta(days=20), eco="AlmaLinux:9", package="openssl", cvss=None)  # unscored, late
+    finding(s, a, "CVE-2026-0104", END - timedelta(days=20), eco="Ubuntu:24.04", package="vim", fixed=None)  # no fix known
+    finding(s, a, "EOL:win10-22h2", END - timedelta(days=2), eco="Lifecycle", package="Windows 10 22H2", cvss=None, fixed=None, priority="fix-now")
+    text = ce(pack(s, a))["evidence"]
+    for part in ("1/1 in-scope fixes within 14 days", "2 open past 14 days", "1 open end-of-support finding",
+                 "1 counted from the vendor's release date, 3 from first detection", "no score held (1)",
+                 "1 more, open over 14 days, with no fix known to Nimstead", "a different measure from the priority deadlines"):
+        assert part in text, (part, text)
+
+
+def test_nothing_in_the_pack_reads_as_a_cyber_essentials_plus_result(env):
+    s, a = fleet(env)
+    finding(s, a, "CVE-2026-0111", END - timedelta(days=5), closed=END - timedelta(days=4), eco="Debian:12", package="openssl")
+    p = pack(s, a)
+    assert ce(p)["status"] == "met" and "not an assessor's test" in ce(p)["evidence"]
+    said = json.dumps([p["basis"], p["controls"]])
+    assert "Cyber Essentials Plus" not in said and "CE+" not in said and "certif" not in said.lower()
+    assert "UK Cyber Essentials and PCI DSS 6.3.3 count from the vendor's release date where one is held" in p["basis"]
+
+
+def test_pci_6_3_3_counts_its_month_from_the_release_date_where_one_is_held(env):
+    s, a = fleet(env)  # the period ends on 2026-12-01
+    advisory(s, "MSRC-CVE-2026-0121-1", "2026-11-01")  # the 30th day
+    advisory(s, "MSRC-CVE-2026-0122-1", "2026-10-31")  # the 31st
+    finding(s, a, "CVE-2026-0121", END - timedelta(days=3), ids=["MSRC-CVE-2026-0121-1"], cvss=9.8)
+    finding(s, a, "CVE-2026-0122", END - timedelta(days=3), ids=["MSRC-CVE-2026-0122-1"], cvss=9.8)
+    finding(s, a, "CVE-2026-0123", END - timedelta(days=3), eco="Debian:12", package="openssl", cvss=9.8)  # no date: three days old
+    finding(s, a, "CVE-2026-0124", END - timedelta(days=3), ids=["MSRC-CVE-2026-0122-1"], cvss=8.0)  # high, not critical
+    p = pack(s, a)
+    m = p["metrics"]
+    assert (m["critical_overdue_30d"], m["critical_from_release"], m["critical_from_detection"]) == (1, 2, 1)
+    pci = next(c for c in p["controls"] if c["control"] == "6.3.3")
+    assert pci["status"] == "not_met"
+    assert "2 open critical findings counted from the vendor's release date, 1 from first detection" in pci["evidence"]

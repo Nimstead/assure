@@ -22,6 +22,9 @@ from nimstead.verify_pack import canonical, entry_hash
 GENESIS = "0" * 64
 # Remediation deadlines by priority (days from detection). fix-now = Cyber Essentials 14 days.
 SLA_DAYS = {"fix-now": 14, "next": 30, "planned": 90, "low": 180}  # defaults; each org can set its own (Org.sla_days)
+# the version of NCSC's "Requirements for IT Infrastructure" the Cyber Essentials control below was written against (in force
+# from 27 April 2026). The scheme is revised each April: read the new section on security update management before changing it.
+CE_VERSION = "v3.3"
 SLA_LABEL = {"fix-now": "fix now", "next": "next", "planned": "routine", "low": "low"}  # as the UI names them (DECISIONS 50)
 
 
@@ -365,9 +368,18 @@ def _controls(m: dict, sla: dict) -> list[dict]:
 
     return [
         {"framework": "UK Cyber Essentials", "control": "Security update management",
-         "requirement": "High/critical updates (CVSS ≥ 7 or known exploited) applied within 14 days",
+         "requirement": "Updates applied within 14 days of release where the vendor rates the vulnerability critical or high risk, "
+                        "it has a CVSS v3 base score of 7 or more, or the vendor gives no severity; no unsupported software "
+                        f"(NCSC Requirements for IT Infrastructure {CE_VERSION})",
          "status": timely(ce_ok, m["ce_in_scope_resolved"]),
-         "evidence": f"{m['ce_in_scope_resolved_in_14d']}/{m['ce_in_scope_resolved']} in-scope fixes within 14 days; {m['ce_in_scope_overdue']} open past 14 days (high or critical findings, a different measure from the priority deadlines)"},
+         # every count that can move a reader's judgement of the number is in the sentence, and what the number is not
+         "evidence": f"{m['ce_in_scope_resolved_in_14d']}/{m['ce_in_scope_resolved']} in-scope fixes within 14 days; {m['ce_in_scope_overdue']} open past 14 days; "
+                     f"{m['ce_unsupported_open']} open end-of-support findings (unsupported software). "
+                     f"{m['ce_from_release']} counted from the vendor's release date, {m['ce_from_detection']} from first detection (no release date held). "
+                     f"In scope: CVSS 7 or more, known exploited (Nimstead's addition), or an update with no score held ({m['ce_unscored']}). "
+                     f"{m['ce_open_no_fix']} more, open over 14 days, with no fix known to Nimstead, are not counted as late. "
+                     "Nimstead's count of what it reads, by CVSS score and not vendors' severity ratings: not an assessor's test, "
+                     "and a different measure from the priority deadlines"},
         {"framework": "ISO/IEC 27001:2022", "control": "A.8.8", "requirement": "Management of technical vulnerabilities",
          "status": st(scanned and sla_ok),
          "evidence": f"{m['assets_reporting']}/{m['assets']} assets with a report timestamp in or after the period; {m['overdue_open']} findings past SLA"},
@@ -380,7 +392,8 @@ def _controls(m: dict, sla: dict) -> list[dict]:
                      + (f"; deadlines changed {m['sla_changes']} times in the period (sla_changes)" if m.get("sla_changes") else "")},
         {"framework": "PCI DSS v4.0.1", "control": "6.3.3", "requirement": "Critical security patches installed within one month of release",
          "status": st(m["critical_overdue_30d"] == 0),
-         "evidence": f"{m['critical_overdue_30d']} critical findings open longer than 30 days (measured from first detection, not the vendor's release date)"},
+         "evidence": f"{m['critical_overdue_30d']} critical findings open longer than 30 days ({m['critical_from_release']} open critical findings "
+                     f"counted from the vendor's release date, {m['critical_from_detection']} from first detection, where no release date is held)"},
         {"framework": "SOC 2 (TSC 2017)", "control": "CC7.1", "requirement": "Detection and monitoring procedures identify susceptibilities to newly discovered vulnerabilities",
          "status": st(scanned and sla_ok), "evidence": f"{m['assets_reporting']}/{m['assets']} assets with a report timestamp in or after the period, assessed against stored advisories; {m['overdue_open']} findings past SLA"},
         {"framework": "SOC 2 (TSC 2017)", "control": "CC8.1", "requirement": "Changes are authorised, tested and approved before implementation",
@@ -469,7 +482,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
     m = dict.fromkeys(["resolved", "resolved_within_sla", "overdue_open", "ce_in_scope_resolved",
                        "ce_in_scope_resolved_in_14d", "ce_in_scope_overdue", "ce_from_release", "ce_from_detection", "ce_unscored",
                        "ce_open_no_fix", "ce_unsupported_open",
-                       "critical_overdue_30d"], 0)
+                       "critical_overdue_30d", "critical_from_release", "critical_from_detection"], 0)
     for f in findings:
         if f.id not in opened:
             continue  # no ledger record: not evidence (counted in metrics below)
@@ -485,13 +498,15 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
         unscored = f.cvss is None and not f.kev and f.ecosystem not in NOT_UPDATES
         ce = f.kev or (f.cvss or 0) >= 7 or unscored
         within = days <= sla
-        # Cyber Essentials allows 14 days from the vendor's release, so that date starts its count where one is held.
+        # Cyber Essentials allows 14 days from the vendor's release and PCI DSS 6.3.3 a month, so that date starts their
+        # counts where one is held.
         # A finding that came back is timed from its return (DECISIONS 137). A date after our own first detection is
         # never used: the feed's date can move later (a later month restating a CVE), and that must not buy time.
         rel = released.get(f.id)
         by_release = rel is not None and f.id not in reopened and rel <= first_seen.date()
         # from a release, whole UTC days: a fix on the 14th day after it is within, whatever the hour
-        ce_late = ((closed or end).date() - rel).days > 14 if by_release else days > 14
+        age = ((closed or end).date() - rel).days if by_release else days
+        ce_late = age > 14
         if closed:
             m["resolved"] += 1
             m["resolved_within_sla"] += within
@@ -509,7 +524,9 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
             # software past its vendor's end of support: scan.py ranks an ended product fix-now and one that is only
             # ending planned, and nothing else sets an end-of-support finding's priority
             m["ce_unsupported_open"] += f.ecosystem == "Lifecycle" and f.priority == "fix-now"
-            m["critical_overdue_30d"] += ((f.cvss or 0) >= 9 or f.kev) and days > 30
+            if (f.cvss or 0) >= 9 or f.kev:
+                m["critical_overdue_30d"] += age > 30
+                m["critical_from_release" if by_release else "critical_from_detection"] += 1
         counted = ce and (closed or f.status == "open")  # an accepted finding is judged by neither clock
         if counted:
             m["ce_from_release" if by_release else "ce_from_detection"] += 1
@@ -570,7 +587,11 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
         "generated_at": datetime.now(UTC).isoformat(),
         "period": {"from": s_iso, "to": e_iso},
         "basis": ("Findings reflect stored agent, SBOM and external-scan observations evaluated against current detection data. "
-                  "Time to remediate measures first recorded detection to recorded resolution, not the vendor's release date. "
+                  "Time to remediate and the priority deadlines measure first recorded detection to recorded resolution. "
+                  "UK Cyber Essentials and PCI DSS 6.3.3 count from the vendor's release date where one is held and from first "
+                  "detection where none is; each finding's row says which. A release date is held for Windows and Microsoft "
+                  "products only: the date of the Microsoft monthly release that listed the fix, which for a fix issued later "
+                  "in the month is some days before the fix itself. "
                   "Resolution can reflect changes in observations or advisory data. "
                   "The ledger records detections, resolutions and received inventory events under its logging policy. "
                   + ("This pack is signed with Ed25519 and SLH-DSA-SHA2-192s (quantum-safe): both signatures must verify."

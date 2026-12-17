@@ -95,7 +95,9 @@ All metrics are integer counts except `mttr_days`.
 | `ce_from_release` | In-scope findings, resolved in the period or open, counted from the vendor's release date |
 | `ce_from_detection` | In-scope findings, resolved in the period or open, counted from first detection |
 | `ce_unscored` | In-scope findings, resolved in the period or open, that are in scope only because no CVSS score is held and they aren't known exploited. End-of-support, setting, driver and exposure findings are never in scope for this reason |
-| `critical_overdue_30d` | Open findings older than 30 days with KEV membership or CVSS at least 9 |
+| `critical_overdue_30d` | Open findings with KEV membership or CVSS at least 9, more than 30 days past the vendor's release date where one is held (whole UTC days) or past first detection where none is |
+| `critical_from_release` | Open findings with KEV membership or CVSS at least 9 counted from the vendor's release date |
+| `critical_from_detection` | Open findings with KEV membership or CVSS at least 9 counted from first detection |
 | `findings_without_ledger_record` | Candidate findings with no recorded opening event |
 | `assets` | Current organisation asset count: machines, applications and external targets, as on the Assets page |
 | `network_devices` | Devices with no agent that a network check has looked at, counted apart from `assets` |

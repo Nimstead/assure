@@ -37,7 +37,7 @@ Commands run from `api/` unless they say otherwise.
 
 ## Phase 2: the scope
 
-- [ ] **T4 Unscored findings are in scope** — and counted in `ce_unscored`.
+- [x] **T4 Unscored findings are in scope** — and counted in `ce_unscored`.
   - Acceptance: an advisory finding with no score is in scope and in the count; a setting, an exposure and an
     end-of-support finding with no score are not; known-exploited findings stay in scope.
   - Verify: `uv run pytest -q tests/test_evidence.py`.

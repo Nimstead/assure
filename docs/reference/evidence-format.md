@@ -87,11 +87,12 @@ All metrics are integer counts except `mttr_days`.
 | `resolved` | Included findings resolved by the period end |
 | `resolved_within_sla` | Those resolutions within their original policy deadline |
 | `overdue_open` | Included open findings beyond their original deadline |
-| `ce_in_scope_resolved` | Resolved findings with KEV membership or CVSS at least 7 |
+| `ce_in_scope_resolved` | Resolved findings in Cyber Essentials' scope: KEV membership, CVSS at least 7, or an update with no score held (`ce_unscored`) |
 | `ce_in_scope_resolved_in_14d` | Those findings resolved within 14 days of the date their `ce_clock` names: by whole UTC days from a release date (a fix on the 14th day after it is within), by elapsed time from a detection |
 | `ce_in_scope_overdue` | In-scope open findings more than 14 days past that date at the period end |
 | `ce_from_release` | In-scope findings, resolved in the period or open, counted from the vendor's release date |
 | `ce_from_detection` | In-scope findings, resolved in the period or open, counted from first detection |
+| `ce_unscored` | In-scope findings, resolved in the period or open, that are in scope only because no CVSS score is held and they aren't known exploited. End-of-support, setting, driver and exposure findings are never in scope for this reason |
 | `critical_overdue_30d` | Open findings older than 30 days with KEV membership or CVSS at least 9 |
 | `findings_without_ledger_record` | Candidate findings with no recorded opening event |
 | `assets` | Current organisation asset count: machines, applications and external targets, as on the Assets page |

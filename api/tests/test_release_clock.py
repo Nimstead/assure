@@ -183,3 +183,36 @@ def test_generated_histories_match_the_rule_written_out_and_are_never_more_lenie
     m = pack(s, a)["metrics"]
     assert {k: m[k] for k in want} == want
     assert min(want.values()) > 10  # every count is exercised
+
+
+def test_an_advisory_finding_with_no_score_is_in_scope_and_counted_as_unscored(env):
+    # the scheme puts an update in scope when its vendor gives no severity; Assure can't tell that from a score it failed to find
+    s, a = fleet(env)
+    finding(s, a, "ALSA-2026:0001", END - timedelta(days=20), eco="AlmaLinux:9", package="openssl", cvss=None)
+    finding(s, a, "ALSA-2026:0002", END - timedelta(days=20), closed=END - timedelta(days=18), eco="AlmaLinux:9", package="openssl", cvss=None)
+    p = pack(s, a)
+    m = p["metrics"]
+    assert (m["ce_in_scope_overdue"], m["ce_in_scope_resolved"], m["ce_in_scope_resolved_in_14d"], m["ce_unscored"]) == (1, 1, 1, 2)
+    assert row(p, "ALSA-2026:0001")["ce_clock"] == "detection"
+
+
+def test_a_known_exploited_or_high_finding_is_not_counted_as_unscored(env):
+    s, a = fleet(env)
+    finding(s, a, "CVE-2026-0071", END - timedelta(days=20), eco="Debian:12", package="openssl", cvss=4.0, kev=True)  # Assure's addition to the scheme
+    finding(s, a, "CVE-2026-0072", END - timedelta(days=20), eco="Debian:12", package="openssl", cvss=None, kev=True)
+    finding(s, a, "CVE-2026-0073", END - timedelta(days=20), eco="Debian:12", package="openssl", cvss=6.9)  # scored below 7: out
+    m = pack(s, a)["metrics"]
+    assert (m["ce_in_scope_overdue"], m["ce_unscored"]) == (2, 0)
+
+
+def test_a_finding_that_is_not_a_missing_update_is_not_in_scope_for_want_of_a_score(env):
+    s, a = fleet(env)
+    for eco in sorted(evidence.NOT_UPDATES):  # a setting, an exposure, a listed driver, an end of support that is only approaching
+        finding(s, a, "NIM-" + eco, END - timedelta(days=20), eco=eco, package="x", cvss=None, fixed=None, priority="planned")
+    m = pack(s, a)["metrics"]
+    assert (m["ce_in_scope_overdue"], m["ce_unscored"], m["ce_from_detection"]) == (0, 0, 0)
+
+
+def test_the_ecosystems_that_are_not_updates_are_the_modules_own_names():
+    from nimstead import external, lifecycle, linconfig, neighbours, winconfig, windrivers
+    assert {m.ECOSYSTEM for m in (external, lifecycle, linconfig, neighbours, winconfig, windrivers)} == evidence.NOT_UPDATES

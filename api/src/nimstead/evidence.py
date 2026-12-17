@@ -395,6 +395,10 @@ def _controls(m: dict, sla: dict) -> list[dict]:
     ]
 
 
+# Findings that aren't a missing update: an end of support, a setting, a listed driver file, an exposure. Cyber Essentials'
+# "no severity given" reading is about updates, so none of these comes into its scope for want of a score. Literal names:
+# external.py and neighbours.py import this module (tests/test_release_clock.py holds them to the modules' own).
+NOT_UPDATES = frozenset({"Lifecycle", "WinConfig", "LinuxConfig", "WinDriver", "External", "Network"})
 RELEASE_DATED = ("Windows", "Microsoft")  # ecosystems whose advisory records carry the vendor's release date (feeds.sync_msrc, office.sync)
 
 
@@ -436,7 +440,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
     # counted on its own, so "assets" matches the Assets page (DECISIONS 133)
     assets = [a for a in every if a.kind != "device"]
     findings = s.execute(select(Finding.id, Finding.asset_id, Finding.vuln_id, Finding.package, Finding.status, Finding.priority,
-                                Finding.cvss, Finding.kev).where(Finding.org_id == org_id, Finding.first_seen <= end)).all()
+                                Finding.cvss, Finding.kev, Finding.ecosystem).where(Finding.org_id == org_id, Finding.first_seen <= end)).all()
     host = {a.id: "device" if a.kind == "device" else a.hostname for a in every}
     sla_by_priority = sla_days(org)
 
@@ -461,7 +465,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
     released = release_dates(s, org_id, end)
     rows, ttr = [], []
     m = dict.fromkeys(["resolved", "resolved_within_sla", "overdue_open", "ce_in_scope_resolved",
-                       "ce_in_scope_resolved_in_14d", "ce_in_scope_overdue", "ce_from_release", "ce_from_detection",
+                       "ce_in_scope_resolved_in_14d", "ce_in_scope_overdue", "ce_from_release", "ce_from_detection", "ce_unscored",
                        "critical_overdue_30d"], 0)
     for f in findings:
         if f.id not in opened:
@@ -473,7 +477,10 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
             continue  # closed before the period: out of scope
         days = ((closed or end) - first_seen).total_seconds() / 86400
         sla = sla_at(first_seen).get(f.priority, 180)
-        ce = f.kev or (f.cvss or 0) >= 7
+        # the scheme puts an update in scope when its vendor gives no severity. Assure can't tell that from a score it
+        # doesn't hold, so an update with no score is in scope and counted apart (ce_unscored)
+        unscored = f.cvss is None and not f.kev and f.ecosystem not in NOT_UPDATES
+        ce = f.kev or (f.cvss or 0) >= 7 or unscored
         within = days <= sla
         # Cyber Essentials allows 14 days from the vendor's release, so that date starts its count where one is held.
         # A finding that came back is timed from its return (DECISIONS 137). A date after our own first detection is
@@ -496,6 +503,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
         counted = ce and (closed or f.status == "open")  # an accepted finding is judged by neither clock
         if counted:
             m["ce_from_release" if by_release else "ce_from_detection"] += 1
+            m["ce_unscored"] += unscored
         rows.append({
             "vuln_id": f.vuln_id, "package": f.package, "host": host.get(f.asset_id, "?"), "priority": f.priority,
             "cvss": f.cvss, "kev": f.kev, "status": "resolved" if closed else f.status,

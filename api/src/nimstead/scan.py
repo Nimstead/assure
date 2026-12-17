@@ -111,15 +111,17 @@ def vendor_facts(eco: str, recs: list[dict]) -> tuple[date | None, str | None]:
 
     Several records (a cumulative and a hotpatch track) give the earliest date: the first fix a host could have installed.
     A missing or malformed date is no date. Never a CVE's publication date or a feed's own timestamps (DECISIONS 188)."""
-    released = None
+    released, words = None, []
     if eco in RELEASE_DATED:
         for r in recs:
+            ds = r.get("database_specific") or {}
+            words.append(ds.get("severity"))  # Microsoft's rating of this product (feeds.sync_msrc)
             try:
-                d = date.fromisoformat(str((r.get("database_specific") or {}).get("released")))
+                d = date.fromisoformat(str(ds.get("released")))
             except ValueError:
                 continue
             released = d if released is None else min(released, d)
-    return released, None
+    return released, risk.vendor_word(words)
 
 
 def backfill_vendor_facts(s: Session) -> int:
@@ -384,6 +386,7 @@ def rescan(s: Session, asset: Asset, inventory_received: bool = True, cache: dic
         # while a finding stays open its release date only ever moves earlier: a feed restating the fix can't buy time
         if m.released and (f.released is None or m.released < f.released):
             f.released = m.released
+        f.vendor_severity = m.vendor_severity  # the vendor's current word, as the score beside it is the current score
         locs = (((asset.facts or {}).get("jar_scan") or {}).get("locations") or []) if eco == "Maven" else []
         loc = next((x[2] for x in locs if isinstance(x, list) and len(x) == 3 and x[:2] == [name, version]), None)
         others = [f"{v} (fixed in {fix})" if fix else v for v, fix in also.get(key, {}).items() if v != version]

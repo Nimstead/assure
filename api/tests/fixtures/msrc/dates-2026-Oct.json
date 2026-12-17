@@ -1,0 +1,185 @@
+{
+ "DocumentTitle": {
+  "Value": "October 2026 Security Updates"
+ },
+ "DocumentTracking": {
+  "InitialReleaseDate": "2026-10-13T07:00:00",
+  "CurrentReleaseDate": "2026-12-17T01:03:56"
+ },
+ "ProductTree": {
+  "FullProductName": [
+   {
+    "ProductID": "12390",
+    "CPE": "cpe:2.3:o:microsoft:windows_11_24H2:10.0.26100.9974:*:*:*:*:*:x64:*",
+    "Value": "Windows 11 Version 24H2 for x64-based Systems"
+   }
+  ]
+ },
+ "Vulnerability": [
+  {
+   "Title": {
+    "Value": "Google: CVE-2026-111497 Buffer overflow vulnerability in the Brotli decoder"
+   },
+   "CVE": "CVE-2026-111497",
+   "Notes": [
+    {
+     "Title": "Mariner",
+     "Type": 7,
+     "Ordinal": "20",
+     "Value": "Mariner"
+    }
+   ],
+   "Threats": [
+    {
+     "Description": {},
+     "ProductID": [
+      "12390"
+     ],
+     "Type": 3
+    }
+   ],
+   "CVSSScoreSets": [
+    {
+     "BaseScore": 8.1,
+     "TemporalScore": 7.1,
+     "EnvironmentalScore": 0,
+     "Vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H/E:U/RL:O/RC:C",
+     "ProductID": [
+      "12390"
+     ],
+     "IsTemporalScoreFieldSpecified": false
+    }
+   ],
+   "Remediations": [
+    {
+     "Description": {
+      "Value": "5132061"
+     },
+     "ProductID": [
+      "12390"
+     ],
+     "Type": 2,
+     "SubType": "Security Update",
+     "FixedBuild": "10.0.26100.9974"
+    },
+    {
+     "Description": {
+      "Value": "5132043"
+     },
+     "ProductID": [
+      "12390"
+     ],
+     "Type": 2,
+     "SubType": "Security Hotpatch Update",
+     "FixedBuild": "10.0.26100.9911"
+    }
+   ],
+   "RevisionHistory": [
+    {
+     "Number": "1.0",
+     "Date": "2026-10-25T07:00:00"
+    },
+    {
+     "Number": "6.0",
+     "Date": "2026-11-04T01:45:49"
+    },
+    {
+     "Number": "8.0",
+     "Date": "2026-11-13T20:42:11"
+    },
+    {
+     "Number": "7.0",
+     "Date": "2026-11-12T08:00:00"
+    },
+    {
+     "Number": "3.0",
+     "Date": "2026-10-30T01:02:42"
+    },
+    {
+     "Number": "1.1",
+     "Date": "2026-10-26T07:00:00"
+    },
+    {
+     "Number": "9.0",
+     "Date": "2026-11-14T01:10:54"
+    },
+    {
+     "Number": "5.0",
+     "Date": "2026-11-01T14:59:32"
+    },
+    {
+     "Number": "10.0",
+     "Date": "2026-11-16T22:39:28"
+    },
+    {
+     "Number": "11.0",
+     "Date": "2026-11-19T08:00:00"
+    },
+    {
+     "Number": "4.0",
+     "Date": "2026-10-31T01:13:53"
+    },
+    {
+     "Number": "12.0",
+     "Date": "2026-12-06T01:07:01"
+    }
+   ]
+  },
+  {
+   "Title": {
+    "Value": "Windows Message Queuing Queue Manager Remote Code Execution Vulnerability"
+   },
+   "CVE": "CVE-2026-100202",
+   "Notes": [
+    {
+     "Title": "Windows Message Queuing Queue Manager",
+     "Type": 7,
+     "Ordinal": "20",
+     "Value": "Windows Message Queuing Queue Manager"
+    }
+   ],
+   "Threats": [
+    {
+     "Description": {
+      "Value": "Critical"
+     },
+     "ProductID": [
+      "12390"
+     ],
+     "Type": 3
+    }
+   ],
+   "CVSSScoreSets": [
+    {
+     "BaseScore": 9.8,
+     "TemporalScore": 8.5,
+     "EnvironmentalScore": 0,
+     "Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:U/RL:O/RC:C",
+     "ProductID": [
+      "12390"
+     ],
+     "IsTemporalScoreFieldSpecified": false
+    }
+   ],
+   "Remediations": [
+    {
+     "Description": {
+      "Value": "5127648"
+     },
+     "ProductID": [
+      "12390"
+     ],
+     "Type": 2,
+     "SubType": "Security Update",
+     "FixedBuild": "10.0.26100.9711"
+    }
+   ],
+   "RevisionHistory": [
+    {
+     "Number": "1.0",
+     "Date": "2026-10-13T07:00:00"
+    }
+   ]
+  }
+ ]
+}

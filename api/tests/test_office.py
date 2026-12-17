@@ -113,3 +113,24 @@ def test_a_line_older_than_its_channel_still_lists_is_end_of_support(env):
         return [f["vuln_id"] for f in c.get("/api/findings").json() if f["status"] == "open"]
     assert inv("16.0.17928.20114") == ["EOL:m365-MonthlyEnterprise-17928"]  # two years behind on a channel listing 20228 onwards
     assert inv("16.0.20228.20276") == []
+
+
+def test_microsofts_rating_of_an_office_cve_reaches_each_channel_row(session):
+    # the rating is per product in MSRC's document and the fix build is per channel: the most severe word of the CVE's
+    # Office products, and of no other product, is kept with the CVE and carried to every line it is paired with
+    def rated(req):
+        if req.url.path.endswith("/updates"):
+            return httpx.Response(200, json={"value": [{"ID": "2026-Oct", "DocumentTitle": "Oct", "InitialReleaseDate": "2026-10-13T07:00:00Z",
+                                                        "CurrentReleaseDate": "2026-12-01T07:00:00Z"}]})
+        doc = json.loads((FIX / "2026-Oct-products.json").read_text())
+        v = next(v for v in doc["Vulnerability"] if v["CVE"] == "CVE-2026-100209")
+        pids = sorted(p["ProductID"] for p in doc["ProductTree"]["FullProductName"] if office.channels_for(p["Value"]))
+        v["Threats"] = [{"Type": 3, "Description": {"Value": "Important"}, "ProductID": pids},
+                        {"Type": 3, "Description": {"Value": "Critical"}, "ProductID": ["a-product-that-is-not-office"]}]
+        return httpx.Response(200, json=doc)
+    assert office.stored_cves(session)[0]["rating"] == "critical"  # Microsoft's own word in the real October document
+    sync_msrc(session, 60, httpx.Client(transport=httpx.MockTransport(rated)))
+    assert office.stored_cves(session)[0]["rating"] == "important"
+    sync_office(session, feed_client())
+    words = {a.record["database_specific"].get("severity") for a in session.scalars(select(Advisory).where(Advisory.package.like("Microsoft 365 Apps %")))}
+    assert words == {"important"}

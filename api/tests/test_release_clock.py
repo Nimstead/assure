@@ -667,3 +667,22 @@ def test_pci_counts_a_fix_that_arrived_from_the_day_it_was_seen_too(env):
     s.commit()
     m = pack_now(s, a)["metrics"]
     assert (m["critical_overdue_30d"], m["critical_from_fix_seen"]) == (0, 1)
+
+
+def test_the_rematch_writes_the_vendors_own_rating_to_the_finding(env):
+    s, a, rematch, _ = windows_pc(env)
+    msrc(s, "CVE-2026-0221", "2026-11-10", severity="important")
+    msrc(s, "CVE-2026-0222", "2026-11-10")  # Microsoft gives no rating
+    msrc(s, "CVE-2026-0223", "2026-11-10", severity="exploitation more likely")  # not a rating word: none is read, never a guess
+    rematch()
+    assert [found(s, v).vendor_severity for v in ("CVE-2026-0221", "CVE-2026-0222", "CVE-2026-0223")] == ["important", None, None]
+    msrc(s, "CVE-2026-0221", "2026-11-10", severity="critical")  # a rating is the vendor's current word: it follows the feed
+    rematch()
+    assert found(s, "CVE-2026-0221").vendor_severity == "critical"
+
+
+def test_the_most_severe_known_word_is_the_rating():
+    from nimstead import risk
+    assert risk.vendor_word(["Moderate", "Important ", None]) == "important"
+    assert risk.vendor_word(["low", "negligible"]) == "low"
+    assert risk.vendor_word(["not yet assigned", "", None]) is None and risk.vendor_word([]) is None

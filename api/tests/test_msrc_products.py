@@ -7,7 +7,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from test_agent import agent
 from test_api import user
 
@@ -363,3 +363,114 @@ def test_winjob_touches_only_its_own_kind_of_package(tmp_path):
 
 def test_a_two_part_sdk_version_is_no_band_not_an_error():
     assert msproducts._sdk("8.0") is None and msproducts._sdk("8.0.426") == ".NET 8.0 SDK 4xx"
+
+
+# The fix's release date and Microsoft's own rating (tasks/spec-release-clock-2.md, rules 9 and 11), on vulnerabilities cut
+# whole from Microsoft's real documents of October, May and December 2026 (fixtures/msrc/dates-*.json: one Windows product kept)
+
+W11 = "Windows 11 Version 24H2 for x64-based Systems"
+
+
+def dated(*months, change=None):
+    """Serve the real trimmed documents as the update index lists them. change(month, document) may alter one before it is served."""
+    docs = {m: json.loads((FIX / f"dates-{m}.json").read_text()) for m in months}
+    for m, d in docs.items():
+        if change:
+            change(m, d)
+
+    def handler(req):
+        if req.url.path.endswith("/updates"):
+            return httpx.Response(200, json={"value": [{"ID": m, "DocumentTitle": d["DocumentTitle"], **d["DocumentTracking"]} for m, d in docs.items()]})
+        return httpx.Response(200, json=docs[req.url.path.rsplit("/", 1)[-1]])
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def fact(s, cve, field="released", package=W11):
+    s.expire_all()
+    return s.scalars(select(Advisory).where(Advisory.id.like(f"MSRC-{cve}-%"), Advisory.package == package)).one().record["database_specific"].get(field)
+
+
+def test_a_fix_is_dated_by_its_cves_own_first_publication_not_its_documents():
+    s = make_sessionmaker("sqlite://")()
+    sync_msrc(s, 60, dated("2026-May", "2026-Oct", "2026-Dec"))
+    assert fact(s, "CVE-2026-100202") == "2026-10-13"  # published with its document
+    assert fact(s, "CVE-2026-111497") == "2026-10-25"  # added to October's document twelve days after it came out
+    assert fact(s, "CVE-2026-122184") == "2026-12-07"  # published the day before December's document
+    assert fact(s, "CVE-2026-45585") == "2026-05-19"  # the earliest entry of its history, which Microsoft lists third
+    assert fact(s, "CVE-2026-111497", package=W11 + " (Hotpatch)") == "2026-10-25"
+
+
+def test_a_vulnerability_with_no_revision_history_is_dated_by_its_document():
+    s = make_sessionmaker("sqlite://")()
+    sync_msrc(s, 60, client())  # the trimmed October document of the other tests here carries no histories
+    dates = {a.record["database_specific"]["released"] for a in s.scalars(select(Advisory).where(Advisory.ecosystem == "Microsoft"))}
+    assert dates == {"2026-10-13"}
+
+
+def test_a_reread_never_dates_a_fix_later_than_the_row_already_says():
+    # Microsoft restating a CVE can't buy time; an earlier date is a stricter truth and is taken
+    s = make_sessionmaker("sqlite://")()
+    sync_msrc(s, 60, dated("2026-Oct"))
+
+    def restated(day, current):
+        def change(_, d):
+            d["DocumentTracking"]["CurrentReleaseDate"] = current
+            next(v for v in d["Vulnerability"] if v["CVE"] == "CVE-2026-100202")["RevisionHistory"] = [{"Number": "1.0", "Date": day + "T08:00:00"}]
+        return dated("2026-Oct", change=change)
+    assert sync_msrc(s, 60, restated("2026-10-20", "2026-12-18T08:00:00"))["updated"] == 3
+    assert fact(s, "CVE-2026-100202") == "2026-10-13"
+    sync_msrc(s, 60, restated("2026-10-06", "2026-12-19T08:00:00"))
+    assert fact(s, "CVE-2026-100202") == "2026-10-06"
+
+
+def as_upgraded(s):
+    """What the release-clock migration leaves: every row to be read once more, dated as the release before stored it."""
+    for a in s.scalars(select(Advisory).where(Advisory.ecosystem.in_(("Windows", "Microsoft")))):
+        a.modified = ""
+        a.record = {**a.record, "database_specific": {**a.record["database_specific"], "released": "2026-10-13"}}
+    s.execute(delete(Advisory).where(Advisory.id == "MSRC-APPS-STATE"))
+    s.commit()
+
+
+def test_rows_stored_before_the_upgrade_are_read_once_more_and_take_the_cves_own_date():
+    s = make_sessionmaker("sqlite://")()
+    sync_msrc(s, 60, dated("2026-Oct"))
+    as_upgraded(s)
+    n = sync_msrc(s, 60, dated("2026-Oct"))
+    assert (n["documents"], n["updated"]) == (1, 3)
+    assert fact(s, "CVE-2026-111497") == "2026-10-25"  # its own date, though later than the document's the row held
+    assert sync_msrc(s, 60, dated("2026-Oct")) == {"documents": 0, "skipped_documents": 1, "inserted": 0, "updated": 0, "skipped": 0}
+
+
+def test_a_month_kept_for_apps_only_is_read_once_more_after_the_upgrade_too():
+    # an older month adds rows and never replaces them, except the one time the upgrade asks for it
+    def with_history(_, d):
+        for v in d["Vulnerability"]:
+            v["RevisionHistory"] = [{"Number": "1.0", "Date": "2026-10-16T07:00:00"}]
+
+    def apps(change=None):
+        doc = json.loads((FIX / "2026-Oct-products.json").read_text())
+        if change:
+            change("2026-Oct", doc)
+
+        def handler(req):
+            if req.url.path.endswith("/updates"):
+                return httpx.Response(200, json=json.loads((FIX / "updates.json").read_text()))
+            return httpx.Response(200, json=doc) if req.url.path.endswith("/cvrf/2026-Oct") else httpx.Response(404)
+        return httpx.Client(transport=httpx.MockTransport(handler))
+    s = make_sessionmaker("sqlite://")()
+    first = sync_msrc(s, 0, apps(), apps_months=60)
+    assert first["inserted"] and sync_msrc(s, 0, apps(with_history), apps_months=60)["documents"] == 0  # as before: read once
+    as_upgraded(s)
+    n = sync_msrc(s, 0, apps(with_history), apps_months=60)
+    assert (n["documents"], n["updated"], n["inserted"]) == (1, first["inserted"], 0)
+    assert {a.record["database_specific"]["released"] for a in s.scalars(select(Advisory).where(Advisory.ecosystem == "Microsoft", Advisory.package != "Office CVE"))} == {"2026-10-16"}
+    assert sync_msrc(s, 0, apps(with_history), apps_months=60)["documents"] == 0
+
+
+def test_microsofts_own_rating_of_each_product_is_kept_with_its_fix():
+    s = make_sessionmaker("sqlite://")()
+    sync_msrc(s, 60, dated("2026-May", "2026-Oct"))
+    assert fact(s, "CVE-2026-100202", "severity") == "critical"
+    assert fact(s, "CVE-2026-45585", "severity") == "important"
+    assert fact(s, "CVE-2026-111497", "severity") is None  # Microsoft gives this one no rating: none is stored

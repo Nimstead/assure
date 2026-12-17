@@ -1,0 +1,91 @@
+{
+ "DocumentTitle": {
+  "Value": "December 2026 Security Updates"
+ },
+ "DocumentTracking": {
+  "InitialReleaseDate": "2026-12-08T08:00:00",
+  "CurrentReleaseDate": "2026-12-17T01:10:06"
+ },
+ "ProductTree": {
+  "FullProductName": [
+   {
+    "ProductID": "12390",
+    "CPE": "cpe:2.3:o:microsoft:windows_11_24H2:10.0.26100.10248:*:*:*:*:*:x64:*",
+    "Value": "Windows 11 Version 24H2 for x64-based Systems"
+   }
+  ]
+ },
+ "Vulnerability": [
+  {
+   "Title": {
+    "Value": "Desktop Window Manager Elevation of Privilege Vulnerability"
+   },
+   "CVE": "CVE-2026-122184",
+   "Notes": [
+    {
+     "Title": "Desktop Window Manager",
+     "Type": 7,
+     "Ordinal": "20",
+     "Value": "Desktop Window Manager"
+    }
+   ],
+   "Threats": [
+    {
+     "Description": {
+      "Value": "Important"
+     },
+     "ProductID": [
+      "12390"
+     ],
+     "Type": 3
+    }
+   ],
+   "CVSSScoreSets": [
+    {
+     "BaseScore": 7.8,
+     "TemporalScore": 6.8,
+     "EnvironmentalScore": 0,
+     "Vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H/E:U/RL:O/RC:C",
+     "ProductID": [
+      "12390"
+     ],
+     "IsTemporalScoreFieldSpecified": false
+    }
+   ],
+   "Remediations": [
+    {
+     "Description": {
+      "Value": "5132061"
+     },
+     "ProductID": [
+      "12390"
+     ],
+     "Type": 2,
+     "SubType": "Security Update",
+     "FixedBuild": "10.0.26100.9974"
+    },
+    {
+     "Description": {
+      "Value": "5132043"
+     },
+     "ProductID": [
+      "12390"
+     ],
+     "Type": 2,
+     "SubType": "Security Hotpatch Update",
+     "FixedBuild": "10.0.26100.9911"
+    }
+   ],
+   "RevisionHistory": [
+    {
+     "Number": "1.1",
+     "Date": "2026-12-07T08:00:00"
+    },
+    {
+     "Number": "1.0",
+     "Date": "2026-12-07T08:00:00"
+    }
+   ]
+  }
+ ]
+}

@@ -95,11 +95,13 @@ IASME's guidance on vendor words: not found, what was tried is recorded there.
   - Files: `scan.py`, `evidence.py`, tests.
 
 ### Checkpoint B
-- [ ] Full API suite, lint; the demo database's pack byte-identical to V1's except the fields this phase adds.
+- [x] Full API suite, lint; the demo database's pack byte-identical to V1's except the fields this phase adds.
+  Done on the real-feed proof database (2,052 findings, 723 dated): V1's code and this code give the same rows and
+  counts, after a re-match and after the one-off fill; only the two new counts and two sentences differ.
 
 ## Phase 2: Microsoft exact
 
-- [ ] **T6 The CVE's own first publication date** (M).
+- [x] **T6 The CVE's own first publication date** (M).
   - Acceptance: tests failing first, on a fixture cut from a real document: a CVE first published ten days after its
     document is dated by its own date; one with no revision history by the document's; a re-read never stores a later
     date than the row holds.
@@ -107,7 +109,7 @@ IASME's guidance on vendor words: not found, what was tried is recorded there.
   - Verify: `tests/test_feeds.py`, `tests/test_release_clock.py`; `sync_msrc` against the live API once, by hand.
   - Files: `feeds.py`, `tests/fixtures/msrc/`, tests.
 
-- [ ] **T7 Microsoft's severity word stored** (S). Per product, from the document's threats.
+- [x] **T7 Microsoft's severity word stored** (S). Per product, from the document's threats.
   - Acceptance: the advisory row carries the word; the re-match writes it to `finding.vendor_severity`; a product with
     no word leaves it empty.
   - Files: `feeds.py`, `scan.py`, tests.

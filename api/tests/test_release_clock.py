@@ -561,9 +561,11 @@ def test_findings_resolved_before_the_upgrade_get_their_facts_once_from_the_stor
     finding(s, a, "CVE-2026-0205", day("2026-11-12"), closed=day("2026-11-20"), ids=["DEBIAN-CVE-2026-0205"], eco="Debian:12", package="openssl")
     assert scan.backfill_vendor_facts(s) == 1
     assert [found(s, v).released for v in ("CVE-2026-0204", "CVE-2026-0205")] == [date(2026, 11, 10), None]
-    s.execute(update(Finding).values(released=date(2026, 11, 1)))  # a date already held is never overwritten by the fill
+    assert scan.backfill_vendor_facts(s) == 0  # and a second run has nothing left to write
+    s.execute(update(Finding).values(released=date(2026, 11, 1), vendor_severity="low"))
     s.commit()
-    assert scan.backfill_vendor_facts(s) == 0
+    assert scan.backfill_vendor_facts(s) == 1  # Microsoft's is restated from its row (the test below); any other held fact is kept
+    assert [found(s, v).released for v in ("CVE-2026-0204", "CVE-2026-0205")] == [date(2026, 11, 10), date(2026, 11, 1)]
 
 
 def test_the_feed_update_fills_old_findings_once_and_only_after_every_feed_was_read(env, monkeypatch):
@@ -1080,3 +1082,67 @@ def test_the_filter_and_the_pack_agree_on_every_generated_finding(env):
             late.add(f.vuln_id)
     assert listed == late and len(late) == p["metrics"]["ce_in_scope_overdue"] and 40 < len(late) < 400
     assert {r["ce_clock"] for r in p["findings"]} == {None, "release", "fix_seen", "detection"}  # every count is among them
+
+
+# --- What the independent review of round 2 found (tasks/todo-release-clock-2.md, T20) ---
+
+def test_a_microsoft_date_written_between_the_upgrade_and_the_re_read_is_put_right_by_the_fill(env):
+    # an agent reported after the upgrade and before Microsoft's months were read again: its finding took the month's date
+    # the row still held, earlier than the CVE's own, and a date on an open finding never moves later by itself
+    s, a = fleet(env)
+    advisory(s, "MSRC-CVE-2026-0302-1", "2026-10-20")  # the row as read again: the CVE's own first publication
+    f = finding(s, a, "CVE-2026-0302", day("2026-11-12"), ids=["MSRC-CVE-2026-0302-1"])
+    f.released = date(2026, 10, 13)
+    s.commit()
+    assert scan.backfill_vendor_facts(s) == 1
+    assert found(s, "CVE-2026-0302").released == date(2026, 10, 20)
+
+
+def test_the_fill_reads_a_findings_own_package_never_another_stored_under_the_same_id(env):
+    # Debian rates each package of a CVE apart: one package's "high" is not another's "unimportant"
+    s, a = fleet(env)
+    for package, urgency in (("openssl", "unimportant"), ("nodejs", "high")):
+        s.merge(Advisory(id="DEBIAN-CVE-2026-0301", ecosystem="Debian:13", package=package, record={
+            "id": "DEBIAN-CVE-2026-0301", "affected": [{"package": {"ecosystem": "Debian:13", "name": package}, "ecosystem_specific": {"urgency": urgency}}]}))
+    finding(s, a, "CVE-2026-0301", day("2026-11-12"), closed=day("2026-11-20"), ids=["DEBIAN-CVE-2026-0301"], eco="Debian:13", package="openssl")
+    assert scan.backfill_vendor_facts(s) == 1
+    assert found(s, "CVE-2026-0301").vendor_severity == "unimportant"
+
+
+def test_a_vendor_date_later_than_the_day_a_fix_was_seen_does_not_restart_the_count():
+    # watched with no fix; a fix was seen on the 10th, so 14 days run from then. A notice dated the 17th arriving
+    # afterwards can't move the start: the earlier of the two is when the fix could first be installed
+    seen, fix = datetime(2026, 11, 1, 9), datetime(2026, 11, 10, 9)
+    assert evidence.ce_clock(seen, date(2026, 11, 17), fix, False) == ("fix_seen", fix)
+    assert evidence.ce_clock(seen, date(2026, 11, 10), fix, False) == ("release", date(2026, 11, 10))
+    assert evidence.ce_clock(seen, date(2026, 11, 5), fix, False) == ("release", date(2026, 11, 5))
+
+
+def test_a_fix_that_vanishes_from_the_feed_and_returns_does_not_restart_the_count(env):
+    s, a, rematch, _ = windows_pc(env)
+    nofix(s, "CVE-2026-0303")
+    rematch()
+    msrc(s, "CVE-2026-0303", None)
+    rematch()
+    f = found(s, "CVE-2026-0303")
+    f.fix_seen -= timedelta(days=10)
+    first = f.fix_seen
+    s.commit()
+    nofix(s, "CVE-2026-0303")
+    rematch()
+    msrc(s, "CVE-2026-0303", None)
+    rematch()
+    assert found(s, "CVE-2026-0303").fix_seen == first
+
+
+def test_a_finding_still_open_after_the_host_installs_one_fix_is_dated_by_the_fix_it_now_lacks(env):
+    # libssh: August's notice fixed CVE-2026-59843, November's fixed it further. The host installs August's and the finding
+    # stays open: what it is late with is now November's fix, not the one it has
+    s, a, dates = linux_pc(env, "Ubuntu:24.04", "libssh", "0.10.6-2ubuntu0.4")
+    assert dates["CVE-2026-59843"] == date(2026, 8, 31)
+    s.execute(update(InstalledPackage).values(version="0.10.6-2ubuntu0.5"))
+    s.commit()
+    scan.rescan(s, a, inventory_received=False)
+    s.expire_all()
+    f = found(s, "CVE-2026-59843")
+    assert (f.status, f.released) == ("open", date(2026, 11, 23))

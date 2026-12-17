@@ -8,7 +8,7 @@ import re
 from collections import defaultdict
 from datetime import date, timedelta
 
-from sqlalchemy import Text, cast, or_, select, tuple_, update
+from sqlalchemy import Text, and_, cast, or_, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from nimstead import apple, containers, evidence, lifecycle, linconfig, macapps, msproducts, risk, runtime, winapps, winconfig, windrivers
@@ -178,18 +178,26 @@ def backfill_vendor_facts(s: Session) -> int:
     """Fill the vendor's facts for findings that hold none, from the stored advisories. Return how many gained one.
 
     For findings the re-match will never reach again: those resolved before the columns existed (feeds.update_all runs it
-    once after an upgrade). It reads what the re-match reads: the records each finding's id list names, in its own
-    ecosystem, and the vendor notices stored for its package, against the version it had installed. A fact already held
-    is never overwritten. Thousands of findings share one answer, so each is worked out once. Commits s. Database
-    errors propagate."""
+    once after an upgrade). It reads what the re-match reads: the live records each finding's id list names, stored for
+    its own package (a Windows product's hotpatch rows with it), and the vendor notices stored for that package, against
+    the version it had installed. Never another package's rows under the same id: Debian rates each package apart, and
+    one kernel CVE is stored once per flavour. A fact already held is kept, except Microsoft's: a re-match between the
+    upgrade and the re-read of Microsoft's months wrote the month's date the row still held, which the re-match alone
+    would never move later, so those are restated from the rows as read again. Thousands of findings share one answer,
+    so each is worked out once. Commits s batch by batch. Database errors propagate."""
+    microsoft = ("Windows", msproducts.ECOSYSTEM)
     rows = s.execute(select(Finding.id, Finding.ecosystem, Finding.package, Finding.vuln_id, Finding.installed_version,
-                            cast(Finding.advisory_ids, Text)).where(Finding.released.is_(None), Finding.vendor_severity.is_(None))).all()
-    lists = {raw: json.loads(raw) or () for *_, raw in rows if raw}
-    wanted = sorted({i for ids in lists.values() for i in ids})
+                            cast(Finding.advisory_ids, Text), Finding.released, Finding.vendor_severity)
+                     .where(or_(and_(Finding.released.is_(None), Finding.vendor_severity.is_(None)), Finding.ecosystem.in_(microsoft)))).all()
+    lists = {r[5]: json.loads(r[5]) or () for r in rows if r[5]}
+    wanted = sorted({(i, eco, p) for _, eco, pkg, _, _, raw, *_ in rows for i in lists.get(raw, ())
+                     for p in ((pkg, pkg + HOTPATCH) if eco == "Windows" else (pkg,))})
     recs: dict[tuple, list] = defaultdict(list)
-    for i in range(0, len(wanted), 500):  # stay under SQL parameter limits
-        for aid, eco, rec in s.execute(select(Advisory.id, Advisory.ecosystem, Advisory.record).where(Advisory.id.in_(wanted[i:i + 500]))):
-            recs[aid, eco].append(rec)
+    for i in range(0, len(wanted), 300):  # stay under SQL parameter limits
+        for aid, eco, pkg, rec in s.execute(select(Advisory.id, Advisory.ecosystem, Advisory.package, Advisory.record)
+                                            .where(tuple_(Advisory.id, Advisory.ecosystem, Advisory.package).in_(wanted[i:i + 300]))):
+            if not rec.get("withdrawn"):
+                recs[aid, eco, pkg.removesuffix(HOTPATCH) if eco == "Windows" else pkg].append(rec)
     dated: dict[tuple, dict] = {}
     products = sorted({(eco, pkg) for _, eco, pkg, *_ in rows if eco not in RELEASE_DATED and comparator_for(eco)})
     is_notice = or_(*(Advisory.id.like(p + "%") for p in NOTICE_DATED))
@@ -201,17 +209,17 @@ def backfill_vendor_facts(s: Session) -> int:
         dated.update({k: notices(v) for k, v in by_product.items()})
     facts: dict[tuple, tuple] = {}
     found = []
-    for fid, eco, pkg, vuln, installed, raw in rows:
+    for fid, eco, pkg, vuln, installed, raw, *held in rows:
         key = (eco, pkg, vuln, installed, raw)
         if key not in facts:
-            facts[key] = vendor_facts(eco, [r for i in lists.get(raw, ()) for r in recs.get((i, eco), ())],
+            facts[key] = vendor_facts(eco, [r for i in lists.get(raw, ()) for r in recs.get((i, eco, pkg), ())],
                                       dated.get((eco, pkg), {}).get(vuln, ()), installed)
         released, severity = facts[key]
-        if released or severity:
+        if (released or severity) and [released, severity] != held:
             found.append({"id": fid, "released": released, "vendor_severity": severity})
     for i in range(0, len(found), 5000):
         s.execute(update(Finding), found[i:i + 5000])
-    s.commit()
+        s.commit()  # batch by batch: PostgreSQL holds each written row's lock until then, and agents' reports write these rows too
     return len(found)
 
 
@@ -445,10 +453,14 @@ def rescan(s: Session, asset: Asset, inventory_received: bool = True, cache: dic
         elif f.status == "accepted" and f.accepted_until and f.accepted_until < t:
             f.status, f.accepted_until = "open", None
             events.append(("acceptance_expired", f))
+        if f.installed_version and f.installed_version != version:
+            f.released = None  # the host installed something else and is still open: dated afresh by the fix it lacks now
         f.installed_version = version  # normalised for WinApp (Python: 3.14-64 -> 3.14.5)
         f.advisory_ids = sorted(m.advisory_ids)
-        if key in was_open and not f.fixed_version and m.fixed:
-            f.fix_seen = t  # watched with nothing to install until now: the fix arrived, and its 14 days start (DECISIONS 194)
+        if key in was_open and not f.fixed_version and m.fixed and f.fix_seen is None:
+            # watched with nothing to install until now: the fix arrived, and its 14 days start (DECISIONS 194). Only the
+            # first time: a fix that drops out of the feed and returns doesn't start them again
+            f.fix_seen = t
         f.fixed_version = m.fixed
         # while a finding stays open its release date only ever moves earlier: a feed restating the fix can't buy time
         if m.released and (f.released is None or m.released < f.released):

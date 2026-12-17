@@ -542,8 +542,10 @@ def sync_msrc(session: Session, months: int = 12, client=None, month: str | None
                 name = re.sub(r"^(Windows 11) version", r"\1 Version", names.get(pid, ""))
                 eco = "Windows"
                 if re.match(r"Windows (10|11|Server)\b", name):
-                    if apps_only:
-                        continue  # Windows fixes are cumulative: the recent months already carry the newest build
+                    # Windows fixes are cumulative: the recent months already carry the newest build. A row the
+                    # release-clock upgrade marked is still read once more, or it would keep its month's date and no rating
+                    if apps_only and have.get((f"MSRC-{cve}-{pid}{'-hotpatch' if suffix else ''}", name + suffix)) != "":
+                        continue
                 else:
                     if suffix or not (mk := msproducts.key_for(names.get(pid, ""), build)):
                         continue  # not an allowlisted Microsoft product (DECISIONS 53)

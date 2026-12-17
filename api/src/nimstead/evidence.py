@@ -476,13 +476,14 @@ def ce_clock(first_seen: datetime, released: date | None, fix_seen: datetime | N
     first_seen is the detection, or the return of a finding that came back (came_back). released is the vendor's release
     date of the fix and fix_seen the moment a fix first appeared for a finding watched without one; either may be None.
     In order: a release date on or before detection starts the count, unless the finding came back (it is then timed from
-    its return, DECISIONS 137). A release date after detection is used only when Nimstead saw the finding without a fix:
-    otherwise a feed's later date could buy time. With no release date, a fix seen arriving starts it that day. Otherwise
-    detection. Returns ("release", date), ("fix_seen", datetime) or ("detection", datetime)."""
+    its return, DECISIONS 137). A release date after detection is used only when Nimstead saw the finding without a fix
+    and the date is no later than the day that fix was seen: otherwise a feed's later date could buy time. With no such
+    date, a fix seen arriving starts it at that moment. Otherwise detection. Returns ("release", date),
+    ("fix_seen", datetime) or ("detection", datetime)."""
     day = first_seen.date()
-    if released is not None and ((released <= day and not came_back) or (released > day and fix_seen is not None)):
+    if released is not None and ((released <= day and not came_back) or (released > day and fix_seen is not None and released <= fix_seen.date())):
         return "release", released
-    if released is None and fix_seen is not None and fix_seen > first_seen:
+    if fix_seen is not None and fix_seen > first_seen and (released is None or released > day):
         return "fix_seen", fix_seen
     return "detection", first_seen
 
@@ -533,8 +534,8 @@ def ce_late_sql(t: datetime):
     seen_day = func.date(Finding.first_seen)  # the UTC day, on SQLite and PostgreSQL alike
     back = exists().where(LedgerEntry.org_id == Finding.org_id, LedgerEntry.kind == "finding_reopened", LedgerEntry.subject == Finding.id)
     from_release = and_(Finding.released.is_not(None), or_(and_(Finding.released <= seen_day, ~back),
-                                                          and_(Finding.released > seen_day, Finding.fix_seen.is_not(None))))
-    from_fix_seen = and_(Finding.released.is_(None), Finding.fix_seen.is_not(None), Finding.fix_seen > Finding.first_seen)
+                                                          and_(Finding.released > seen_day, Finding.fix_seen.is_not(None), Finding.released <= func.date(Finding.fix_seen))))
+    from_fix_seen = and_(Finding.fix_seen.is_not(None), Finding.fix_seen > Finding.first_seen, or_(Finding.released.is_(None), Finding.released > seen_day))
     late = case((from_release, Finding.released < cut.date()), (from_fix_seen, Finding.fix_seen < cut), else_=Finding.first_seen < cut)
     in_scope = or_(Finding.vendor_severity.in_(VENDOR_HIGH), Finding.cvss >= 7, Finding.kev,
                    and_(Finding.vendor_severity.is_(None), Finding.cvss.is_(None), Finding.ecosystem.not_in(NOT_UPDATES)))

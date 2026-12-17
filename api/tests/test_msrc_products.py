@@ -468,6 +468,17 @@ def test_a_month_kept_for_apps_only_is_read_once_more_after_the_upgrade_too():
     assert sync_msrc(s, 0, apps(with_history), apps_months=60)["documents"] == 0
 
 
+def test_a_windows_row_from_a_month_now_read_for_apps_only_is_still_read_once_more_after_the_upgrade():
+    # a server installed over a year ago holds Windows rows from months it now reads for apps only: without this they would
+    # keep the month's date and no rating for good, and a long-unpatched host's old fixes would be judged on less
+    s = make_sessionmaker("sqlite://")()
+    sync_msrc(s, 60, dated("2026-Oct"))
+    as_upgraded(s)
+    assert sync_msrc(s, 0, dated("2026-Oct"), apps_months=60)["updated"] == 3
+    assert fact(s, "CVE-2026-111497") == "2026-10-25"
+    assert sync_msrc(s, 0, dated("2026-Oct"), apps_months=60)["documents"] == 0
+
+
 def test_microsofts_own_rating_of_each_product_is_kept_with_its_fix():
     s = make_sessionmaker("sqlite://")()
     sync_msrc(s, 60, dated("2026-May", "2026-Oct"))

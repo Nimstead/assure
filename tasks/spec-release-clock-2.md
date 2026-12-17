@@ -73,7 +73,8 @@ are on **each finding**, where people work. Where no vendor date exists, the pac
    the release that first carried the fix. Never a CVE's publication date, a feed's sync time, or OSV's `modified`.
 10. **Which clock**, in this order: a finding that came back is timed from its return (DECISIONS 137). A release date
     on or before detection: from release. A release date after detection, on a finding Assure saw without a fix: from
-    release. No release date, and Assure saw the fix arrive: from that day (`fix_seen`), said as such. Otherwise from
+    release, unless the fix was seen before that date, then from the day it was seen (DECISIONS 200). No release date,
+    and Assure saw the fix arrive: from that day (`fix_seen`), said as such. Otherwise from
     detection. Each row names its clock.
 11. **Scope, in the scheme's order.** A vendor rating read: in scope when it is the vendor's critical or high
     (Microsoft: Critical and Important; open question 2). Else CVSS 7 or more. Else, with neither held, in scope as

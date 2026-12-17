@@ -231,8 +231,31 @@ IASME's guidance on vendor words: not found, what was tried is recorded there.
 - [x] **T19 Docs** (M). `evidence-format.md`, the explanation page, DECISIONS 193 onward (189 to 191 corrected with a
   dated note each), CHANGELOG with Highlights and upgrade notes (each way a number can move; the one-off rewrite and
   its time), `pages.json` in the docs site if a page is added.
-- [ ] **T20 Review and proof** (M). An independent review; the mutation check on every rule; performance; the old
+- [x] **T20 Review and proof** (M). An independent review; the mutation check on every rule; performance; the old
   verifier on a new pack; T1's database rerun; one real Windows host and one real Linux host through an upgrade.
+  Done 2026-12-17, except the two real hosts and PostgreSQL (below).
+  - Independent review (a reviewer given the diff and the spec, not our conclusions): no disagreement found between
+    the filter and the pack, nothing for PostgreSQL, tenant isolation, the CSV or the migration by reading. Six
+    faults in how a date or rating is stored, all fixed with a test that failed first (DECISIONS 200): the fill read
+    other packages' rows under a shared id; a Microsoft date written between the upgrade and the re-read stuck; a
+    vendor date later than the day a fix was seen restarted the count; `fix_seen` moved when a fix left a feed and
+    returned; a finding kept the date of a fix its host had since installed; Windows rows from months now read for
+    apps only were never read again. Four smaller points are left with their reasons in DECISIONS 200.
+  - Suites on the fixed code: API 3,090 passed, 96 skipped (964 s); web unit 157 passed; `tsc` clean; ruff clean; the
+    API reference check clean. One older test pinned the CSV's last column and was updated: `runtime` keeps its place
+    and the two new columns follow it.
+  - Browser tests (Playwright with axe): 24 passed, with new steps for the Evidence page's table and the filter.
+  - Mutation check (`sandbox/release_clock_mutants.py`, now 46 changes over scope, clocks, the SQL filter, notices,
+    the re-match, the fill, Microsoft's and Apple's dates, the deadline, unsupported software, automatic updates and
+    platforms): every one caught. One change first written could not alter any result (the own-package rule is held
+    by the query and the lookup together) and was replaced.
+  - The fill on a copy of T1's real-feed database: 1,816 of 2,052 findings filled before and after the fix, peak
+    memory 43 MB before and 22 MB after. On the 537,000-finding database: 240,000 filled in 10.7 s with other runs
+    competing (7.0 s on a quiet machine before the fix); a second run writes nothing.
+  - The old verifier on a new pack: `verify_pack.py` is byte for byte 0.19.0's, and the suite runs it on packs built
+    by this code.
+  - Not done: a real Windows host and a real Linux host through an upgrade (none is at hand in this session), and
+    PostgreSQL 17, which only CI runs. Both wait for the push.
 - [ ] **T21 Release** — only on the owner's word. The routine in memory (`windows-round-2-resume`).
 
 ## Phase 7: more date sources (each only on the owner's word, after T1)

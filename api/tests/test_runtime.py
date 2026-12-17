@@ -355,7 +355,7 @@ def test_findings_filter_csv_drawer_and_machine(env):
     assert c.get("/api/findings", params={"runtime": "bogus"}).status_code == 422
     assert c.get("/api/findings/count", params={"runtime": "listening"}).json()["total"] == len(listening)
     rows = list(csv.DictReader(io.StringIO(c.get("/api/findings.csv").text)))
-    assert list(rows[0])[-1] == "runtime" and {r["runtime"] for r in rows if r["hostname"] == "web-1"} == {"listening"}
+    assert list(rows[0])[-3:] == ["runtime", "released", "ce_due"] and {r["runtime"] for r in rows if r["hostname"] == "web-1"} == {"listening"}
     d = c.get(f"/api/findings/{listening[0]['id']}").json()["running"]
     assert d["state"] == "listening" and d["binary"] == "libssl3" and d["binaries"] == ["libssl3", "openssl"]
     assert d["programs"] == [{"name": "nginx.service", "users": ["www-data"], "listen": ["0.0.0.0:443/tcp", "[::]:443/tcp"], "loads": ["libssl3"], "replaced": []}]

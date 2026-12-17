@@ -309,7 +309,10 @@ def render() -> dict[str, str]:
                     "ce_unsupported_accepted", "critical_overdue_30d", "critical_from_release", "critical_from_fix_seen", "critical_from_detection",
                     "findings_without_ledger_record", "assets", "network_devices", "assets_reporting",
                     "assets_silent_now", "changes", "changes_authorised", "changes_self_approved", "forward_only_changes", "sla_changes")
-    metrics = record("EvidenceMetrics", {**{k: integer for k in metric_names}, "mttr_days": number_or_null})
+    platform_counts = record("EvidencePlatformCounts", {k: integer for k in ("in_scope", "from_release", "from_fix_seen", "from_detection")})
+    metrics = record("EvidenceMetrics", {**{k: integer for k in metric_names}, "mttr_days": number_or_null,
+                                         "ce_by_platform": {"type": "object", "additionalProperties": platform_counts,
+                                                            "description": "Cyber Essentials' in-scope findings for each platform present, by the date their 14 days ran from."}})
     asset = record("EvidenceAsset", {k: string for k in ("hostname", "os", "last_seen")})
     change = record("EvidenceForwardChange", {**{k: string for k in ("job", "host", "summary", "status", "updated")}, "approved_by": nullable_text})
     policy = record("EvidencePolicyChange", {"ts": string, "by": nullable_text, "sla_days": counts})

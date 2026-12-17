@@ -8,13 +8,14 @@ import re
 from collections import defaultdict
 from datetime import date, timedelta
 
-from sqlalchemy import Text, cast, select, update
+from sqlalchemy import Text, cast, or_, select, tuple_, update
 from sqlalchemy.orm import Session
 
-from nimstead import containers, evidence, lifecycle, linconfig, macapps, msproducts, risk, runtime, winapps, winconfig, windrivers
+from nimstead import apple, containers, evidence, lifecycle, linconfig, macapps, msproducts, risk, runtime, winapps, winconfig, windrivers
 from nimstead.db import Advisory, Asset, AssetAccess, Cvss, Epss, Finding, InstalledPackage, Kev, now
 from nimstead.match import Match, canonical_id
 from nimstead.notify import notify
+from nimstead.versions import comparator_for
 
 log = logging.getLogger(__name__)
 HOTPATCH = " (Hotpatch)"  # advisory package suffix for MSRC hotpatch fixes (DECISIONS 52)
@@ -100,24 +101,60 @@ def cve_ids(m: Match) -> list[str]:
     return sorted({m.vuln_id, *(i for i in (r.get("id", ""), *r.get("aliases", []), *r.get("upstream", [])) if i.startswith("CVE-"))})
 
 
-# ecosystems whose advisory rows carry the vendor's release date of the fix (feeds.sync_msrc, office.sync), each checked
+# ecosystems whose advisory rows carry the vendor's release date of the fix (feeds.sync_msrc, office.sync, apple.records), each checked
 # against the vendor's own record before it was read (tasks/release-clock-2-source-check.md)
-RELEASE_DATED = ("Windows", msproducts.ECOSYSTEM)
+RELEASE_DATED = ("Windows", msproducts.ECOSYSTEM, apple.ECOSYSTEM)
 RELEASE_BACKFILL = ("RELEASE-BACKFILL", "State", "release-clock")  # left by the migration: old findings are still to be filled
 
 
+# Vendor notices whose own `published` day is the day the fix was released, each checked against the vendor's own record
+# (tasks/release-clock-2-source-check.md). AlmaLinux's (ALSA) aren't here: OSV gives them Red Hat's day, not AlmaLinux's.
+# A CVE record's `published` (UBUNTU-CVE, DEBIAN-CVE, ALPINE-CVE) is the CVE's, never the fix's, and is never read.
+NOTICE_DATED = ("USN-", "DSA-", "DLA-", "RLSA-", "SUSE-SU-")
 NOTICE_RATED = ("ALSA-", "RLSA-", "RHSA-")  # Red Hat's family starts a notice's summary with its rating: "Important: ..."
 
 
-def vendor_facts(eco: str, recs: list[dict]) -> tuple[date | None, str | None]:
-    """What the vendor says of one finding's fix, from the advisory records it was matched on: (release date, rating word).
+def notices(recs: list[dict]) -> dict[str, list[tuple[date, str]]]:
+    """One package's dated vendor notices among its records recs, by each CVE a notice names: [(its day, a version it fixes)].
 
-    Several records (a cumulative and a hotpatch track) give the earliest date: the first fix a host could have installed.
-    A missing or malformed date is no date. Never a CVE's publication date or a feed's own timestamps (DECISIONS 188).
+    recs are the records stored for one package in one release of a distribution, so a notice for another release is
+    not among them. A withdrawn notice, one with no readable date, and one that fixes no version of this package give
+    nothing. No I/O; recs is not changed."""
+    out: dict[str, list[tuple[date, str]]] = defaultdict(list)
+    for r in recs:
+        if r.get("withdrawn") or not str(r.get("id", "")).startswith(NOTICE_DATED):
+            continue
+        try:
+            day = date.fromisoformat(str(r.get("published") or "")[:10])
+        except ValueError:
+            continue
+        fixed = [e["fixed"] for a in r.get("affected") or [] for rg in a.get("ranges") or [] for e in rg.get("events") or [] if e.get("fixed")]
+        for cve in {i for k in ("aliases", "upstream", "related") for i in r.get(k) or [] if str(i).startswith("CVE-")}:
+            out[cve] += [(day, f) for f in fixed]
+    return out
+
+
+def vendor_facts(eco: str, recs: list[dict], named: list[tuple[date, str]] = (), installed: str | None = None) -> tuple[date | None, str | None]:
+    """What the vendor says of one finding's fix: (release date, rating word).
+
+    recs are the advisory records the finding was matched on. named are the vendor notices naming its CVE for this
+    package (notices()) and installed the version the host has: the date is that of the earliest notice whose fix the
+    host still lacks. A notice it has installed says nothing of what it lacks now, which is a later fix. A version that
+    can't be compared dates nothing. For Windows and Microsoft products the date is the one feeds.sync_msrc stored.
+    Several dates give the earliest: the first fix the host could have installed. A missing or malformed date is no
+    date. Never a CVE's publication date or a feed's own timestamps (DECISIONS 188, 197).
     The rating is the vendor's own word, read where each vendor's records carry it, the most severe where records differ;
     a word that isn't a known rating ("not yet assigned") is none (risk.vendor_word). Never a third party's: a GitHub
     advisory's severity is GitHub's reading, not the package's vendor's."""
     released, words = None, []
+    cmp = comparator_for(eco) if named and installed else None
+    for day, fixed in named if cmp else ():
+        try:
+            lacks = cmp(fixed, installed) > 0
+        except ValueError:
+            continue
+        if lacks and (released is None or day < released):
+            released = day
     for r in recs:
         words += [s.get("score") for s in r.get("severity") or [] if s.get("type") == "Ubuntu"]  # Ubuntu's priority
         words += [(a.get("ecosystem_specific") or {}).get("urgency") for a in r.get("affected") or []]  # Debian's urgency
@@ -127,34 +164,49 @@ def vendor_facts(eco: str, recs: list[dict]) -> tuple[date | None, str | None]:
             continue
         ds = r.get("database_specific") or {}
         words.append(ds.get("severity"))  # Microsoft's rating of this product (feeds.sync_msrc)
-        try:
-            d = date.fromisoformat(str(ds.get("released")))
-        except ValueError:
-            continue
-        released = d if released is None else min(released, d)
+        # Apple: the release that first carried the fix, or a Background Security Improvement posted before it
+        for day in (ds.get("released"), *(b.get("date") for b in ds.get("bsi") or [])):
+            try:
+                d = date.fromisoformat(str(day))
+            except ValueError:
+                continue
+            released = d if released is None else min(released, d)
     return released, risk.vendor_word(words)
 
 
 def backfill_vendor_facts(s: Session) -> int:
-    """Fill the vendor's facts for findings that hold none, from the stored advisories their id lists name. Return how many gained one.
+    """Fill the vendor's facts for findings that hold none, from the stored advisories. Return how many gained one.
 
     For findings the re-match will never reach again: those resolved before the columns existed (feeds.update_all runs it
-    once after an upgrade). A fact already held is never overwritten. Thousands of findings share one id list, so each
-    distinct list is decoded and looked up once. Commits s. Database errors propagate."""
-    rows = s.execute(select(Finding.id, Finding.ecosystem, cast(Finding.advisory_ids, Text))
-                     .where(Finding.released.is_(None), Finding.vendor_severity.is_(None))).all()
-    lists = {raw: json.loads(raw) or () for _, _, raw in rows if raw}
+    once after an upgrade). It reads what the re-match reads: the records each finding's id list names, in its own
+    ecosystem, and the vendor notices stored for its package, against the version it had installed. A fact already held
+    is never overwritten. Thousands of findings share one answer, so each is worked out once. Commits s. Database
+    errors propagate."""
+    rows = s.execute(select(Finding.id, Finding.ecosystem, Finding.package, Finding.vuln_id, Finding.installed_version,
+                            cast(Finding.advisory_ids, Text)).where(Finding.released.is_(None), Finding.vendor_severity.is_(None))).all()
+    lists = {raw: json.loads(raw) or () for *_, raw in rows if raw}
     wanted = sorted({i for ids in lists.values() for i in ids})
-    recs: dict[str, list] = defaultdict(list)
+    recs: dict[tuple, list] = defaultdict(list)
     for i in range(0, len(wanted), 500):  # stay under SQL parameter limits
-        for aid, rec in s.execute(select(Advisory.id, Advisory.record).where(Advisory.id.in_(wanted[i:i + 500]))):
-            recs[aid].append(rec)
+        for aid, eco, rec in s.execute(select(Advisory.id, Advisory.ecosystem, Advisory.record).where(Advisory.id.in_(wanted[i:i + 500]))):
+            recs[aid, eco].append(rec)
+    dated: dict[tuple, dict] = {}
+    products = sorted({(eco, pkg) for _, eco, pkg, *_ in rows if eco not in RELEASE_DATED and comparator_for(eco)})
+    is_notice = or_(*(Advisory.id.like(p + "%") for p in NOTICE_DATED))
+    for i in range(0, len(products), 200):
+        by_product = defaultdict(list)
+        for eco, pkg, rec in s.execute(select(Advisory.ecosystem, Advisory.package, Advisory.record)
+                                       .where(tuple_(Advisory.ecosystem, Advisory.package).in_(products[i:i + 200]), is_notice)):
+            by_product[eco, pkg].append(rec)
+        dated.update({k: notices(v) for k, v in by_product.items()})
     facts: dict[tuple, tuple] = {}
     found = []
-    for fid, eco, raw in rows:
-        if (eco, raw) not in facts:
-            facts[eco, raw] = vendor_facts(eco, [r for i in lists.get(raw, ()) for r in recs.get(i, ())])
-        released, severity = facts[eco, raw]
+    for fid, eco, pkg, vuln, installed, raw in rows:
+        key = (eco, pkg, vuln, installed, raw)
+        if key not in facts:
+            facts[key] = vendor_facts(eco, [r for i in lists.get(raw, ()) for r in recs.get((i, eco), ())],
+                                      dated.get((eco, pkg), {}).get(vuln, ()), installed)
+        released, severity = facts[key]
         if released or severity:
             found.append({"id": fid, "released": released, "vendor_severity": severity})
     for i in range(0, len(found), 5000):
@@ -270,8 +322,10 @@ def _engine(s: Session, asset: Asset, pkgs: list, matches: list, seen: set, prio
             also[key] = {o.version: o.fixed for o in vs[1:]}
         v = vs[0]
         recs = _live_by_id(c, key[:2]).get(key[2]) or []
-        if (facts := c.memo.get(("scan", "facts", key))) is None:  # hosts on one product share the records: read once per pass
-            facts = c.memo["scan", "facts", key] = vendor_facts(key[0], recs)
+        if (facts := c.memo.get(("scan", "facts", key, v.version))) is None:  # hosts on one version share the answer: read once per pass
+            if (dated := c.memo.get(("scan", "notices", *key[:2]))) is None:
+                dated = c.memo["scan", "notices", *key[:2]] = notices(c.records.get(key[:2], []))
+            facts = c.memo["scan", "facts", key, v.version] = vendor_facts(key[0], recs, dated.get(key[2], ()), v.version)
         matches.append((key, key[0], key[1], v.version, Match(key[2], sorted(r["id"] for r in recs) or [key[2]], v.fixed, v.summary or "",
                                                              recs[0] if recs else {}, *facts)))
     return matches, also, verdicts

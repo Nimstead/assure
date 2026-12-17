@@ -359,13 +359,14 @@ def test_a_microsoft_365_finding_is_counted_from_its_release_date_too(env):
     assert (r["released"], r["ce_clock"]) == ("2026-11-10", "release")
 
 
-def test_a_mac_finding_is_counted_from_detection_though_apples_feed_stores_a_date(env):
-    # only Microsoft's dates were checked against the vendor's own record (T1 in tasks/todo-release-clock.md)
+def test_a_mac_finding_is_counted_from_the_release_that_first_carried_its_fix(env):
+    # Apple's stored dates were checked against Apple's own pages, 20 of 20 (tasks/release-clock-2-source-check.md)
     s, a = fleet(env)
     advisory(s, "APPLE-126000-CVE-2026-0132", "2026-11-10", eco=apple.ECOSYSTEM, package="macOS 26")
     finding(s, a, "CVE-2026-0132", END - timedelta(days=3), ids=["APPLE-126000-CVE-2026-0132"], eco=apple.ECOSYSTEM, package="macOS 26")
-    r = row(pack(s, a), "CVE-2026-0132")
-    assert (r["released"], r["ce_clock"]) == (None, "detection")
+    p = pack(s, a)
+    r = row(p, "CVE-2026-0132")
+    assert (r["released"], r["ce_clock"]) == ("2026-11-10", "release") and p["metrics"]["ce_in_scope_overdue"] == 1  # 21 days after it
 
 
 def test_one_advisory_id_stored_under_two_products_gives_the_earlier_date(env):
@@ -790,3 +791,122 @@ def test_the_sentence_says_whose_ratings_are_read(env):
     assert "In scope: an update its vendor rates critical or high (1; Microsoft's, Ubuntu's, Debian's, AlmaLinux's and Rocky Linux's ratings are read), " \
            "CVSS 7 or more, known exploited (Nimstead's addition), or an update with neither a rating nor a score held (0)." in c["evidence"]
     assert "not vendors' severity ratings" not in c["evidence"]
+
+
+# A vendor notice dates the fixes it names (spec rule 9), on records stored from the real feeds of 2026-12-17
+# (fixtures/notices.json: descriptions and binary lists cut; DLA-4630-1 from OSV's own API)
+
+NOTICES = json.loads((Path(__file__).parent / "fixtures" / "notices.json").read_text())
+
+
+def linux_pc(env, eco, package, version, *records_of):
+    """A Linux machine reporting one package, with the real records of the named "ecosystem|package" keys stored:
+    (session, asset, findings' release dates by CVE after a re-match)."""
+    c = user(env)
+    token = c.post("/api/enroll-tokens").json()["token"]
+    key = c.post("/api/agent/enroll", json={"token": token, "hostname": "srv-1", "os_name": eco, "ecosystem": eco}).json()["agent_key"]
+    s = sessionmaker(make_engine(env))()
+    for k in records_of or (f"{eco}|{package}",):
+        for r in NOTICES[k]:
+            s.merge(Advisory(id=r["id"], ecosystem=k.split("|")[0], package=package, modified=r["modified"], record=r))
+    s.commit()
+    assert c.post("/api/agent/inventory", headers={"Authorization": f"Bearer {key}"}, json={
+        "ecosystem": eco, "packages": [{"ecosystem": eco, "name": package, "version": version, "source": package}]}).status_code == 200
+    s.expire_all()
+    return s, s.scalar(select(Asset)), {f.vuln_id: f.released for f in s.scalars(select(Finding).where(Finding.package == package))}
+
+
+def test_a_notice_naming_several_cves_dates_every_finding_it_fixes(env):
+    # USN-8699-1 of 31 August fixed six CVEs in libssh; a host a version behind has a finding for each, all dated by it
+    _, _, dates = linux_pc(env, "Ubuntu:24.04", "libssh", "0.10.6-2ubuntu0.4")
+    assert {v: dates[v] for v in ("CVE-2026-59843", "CVE-2026-59846", "CVE-2026-59847")} == dict.fromkeys(
+        ("CVE-2026-59843", "CVE-2026-59846", "CVE-2026-59847"), date(2026, 8, 31))
+
+
+def test_a_notice_whose_fix_the_host_has_installed_dates_nothing(env):
+    # the host installed August's fix; what it lacks is the further fix of 23 November (USN-9187-1), so that is its date
+    _, _, dates = linux_pc(env, "Ubuntu:24.04", "libssh", "0.10.6-2ubuntu0.5")
+    assert dates == {"CVE-2026-59843": date(2026, 11, 23)}
+
+
+def test_two_notices_for_one_cve_give_the_earlier(env):
+    _, _, dates = linux_pc(env, "Ubuntu:24.04", "icu", "74.2-1ubuntu3.1")  # USN-9210-1 of 1 December, USN-9584-1 of 7 December
+    assert dates == {"CVE-2025-5222": date(2026, 12, 1)}
+
+
+def test_a_cve_records_own_published_date_is_never_the_fixs(env):
+    # UBUNTU-CVE-2025-5222 was published in May 2025, eighteen months before Ubuntu released the fix
+    s, a, _ = linux_pc(env, "Ubuntu:24.04", "icu", "74.2-1ubuntu3.1")
+    s.execute(delete(Advisory).where(Advisory.id.like("USN-%")))
+    s.execute(update(Finding).values(released=None))
+    s.commit()
+    scan.rescan(s, a, inventory_received=False)
+    s.expire_all()
+    assert found(s, "CVE-2025-5222").status == "open" and found(s, "CVE-2025-5222").released is None
+
+
+def test_a_notice_for_another_release_of_the_distribution_dates_nothing(env):
+    s, a, _ = linux_pc(env, "Ubuntu:24.04", "icu", "74.2-1ubuntu3.1")
+    s.execute(update(Advisory).where(Advisory.id.like("USN-%")).values(ecosystem="Ubuntu:22.04"))
+    s.execute(update(Finding).values(released=None))
+    s.commit()
+    scan.rescan(s, a, inventory_received=False)
+    s.expire_all()
+    assert found(s, "CVE-2025-5222").released is None
+
+
+@pytest.mark.parametrize("eco,package,version,cve,day", [
+    ("Debian:13", "apt", "3.0.3", "CVE-2026-109518", date(2026, 11, 4)),  # DSA-6607-1
+    ("Debian:11", "openssl", "1.1.1w-0+deb11u7", "CVE-2026-34180", date(2026, 6, 15)),  # DLA-4630-1, Debian LTS
+    ("Rocky Linux:9", "acl", "0:2.3.1-4.el9", "CVE-2026-54369", date(2026, 7, 22)),  # RLSA-2026:42736
+    ("AlmaLinux:9", "acl", "0:2.3.1-4.el9", "CVE-2026-54369", None),  # ALSA-2026:42736 carries Red Hat's day, not AlmaLinux's: not read
+])
+def test_each_vendors_notice_dates_its_fix_where_its_date_was_checked(env, eco, package, version, cve, day):
+    _, _, dates = linux_pc(env, eco, package, version)
+    assert dates[cve] == day
+
+
+def test_a_linux_finding_resolved_before_the_upgrade_is_filled_as_the_rematch_would_fill_it(env):
+    s, a, dates = linux_pc(env, "Ubuntu:24.04", "libssh", "0.10.6-2ubuntu0.5")
+    rated = found(s, "CVE-2026-59843").vendor_severity
+    assert dates == {"CVE-2026-59843": date(2026, 11, 23)} and rated
+    s.execute(update(Finding).values(released=None, vendor_severity=None, status="resolved", resolved_at=now()))  # as before the columns existed
+    s.commit()
+    assert scan.backfill_vendor_facts(s) == 1
+    s.expire_all()
+    f = found(s, "CVE-2026-59843")
+    assert (f.released, f.vendor_severity) == (date(2026, 11, 23), rated)
+
+
+# Counts per platform (spec R8): where a vendor date is used and where it isn't, said for each platform present
+
+def test_the_counts_per_platform_sum_to_the_controls_totals(env):
+    s, a = fleet(env)
+    rng = random.Random(196)  # noqa: S311 - a fixed seed, so a failing set can be rerun
+    ecos = [("Windows", WIN), ("Microsoft", "Microsoft Edge"), ("Apple", "macOS 26"), ("Ubuntu:24.04", "openssl"), ("Ubuntu:22.04", "openssl"),
+            ("Debian:13", "apt"), ("Rocky Linux:9", "acl"), ("Alpine:v3.21", "busybox"), ("PyPI", "requests"), ("npm", "lodash"),
+            ("WinApp", "7-Zip"), ("MacApp", "Firefox"), ("LinuxConfig", "sshd")]
+    for n in range(240):
+        eco, package = rng.choice(ecos)
+        opened = END - timedelta(days=rng.uniform(1, 60))
+        f = finding(s, a, f"CVE-2026-8{n:03}", opened, eco=eco, package=package, cvss=rng.choice([None, 5.0, 8.0]), kev=rng.random() < 0.1,
+                    closed=opened + timedelta(hours=5) if rng.random() < 0.3 else None, vendor=rng.choice([None, "important", "moderate"]))
+        f.released = opened.date() - timedelta(days=rng.randint(-2, 9)) if rng.random() < 0.5 else None
+        f.fix_seen = opened + timedelta(days=1) if rng.random() < 0.2 else None
+    s.commit()
+    m = evidence.build_pack(s, a.org_id, START, END)["metrics"]
+    by = m["ce_by_platform"]
+    assert set(by) == {"Windows", "Microsoft products", "macOS", "Ubuntu", "Debian", "Rocky Linux", "Alpine", "Application packages",
+                       "Windows apps", "Mac apps", "Settings and exposures"}
+    assert list(by) == sorted(by) and all(set(v) == {"in_scope", "from_release", "from_fix_seen", "from_detection"} for v in by.values())
+    for part, total in (("from_release", "ce_from_release"), ("from_fix_seen", "ce_from_fix_seen"), ("from_detection", "ce_from_detection")):
+        assert sum(v[part] for v in by.values()) == m[total] > 0
+    assert all(v["in_scope"] == v["from_release"] + v["from_fix_seen"] + v["from_detection"] for v in by.values())
+
+
+def test_a_platform_with_nothing_in_scope_is_left_out(env):
+    s, a = fleet(env)
+    finding(s, a, "CVE-2026-0401", END - timedelta(days=3))
+    finding(s, a, "CVE-2026-0402", END - timedelta(days=3), eco="Debian:13", package="apt", cvss=4.0)  # out of scope
+    assert evidence.build_pack(s, a.org_id, START, END)["metrics"]["ce_by_platform"] == {
+        "Windows": {"in_scope": 1, "from_release": 0, "from_fix_seen": 0, "from_detection": 1}}

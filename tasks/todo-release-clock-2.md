@@ -139,19 +139,19 @@ IASME's guidance on vendor words: not found, what was tried is recorded there.
   - Acceptance: a synced record holds both; a second sync of unchanged data writes nothing.
   - Files: `feeds.py`, `tests/test_feeds.py`.
 
-- [ ] **T11 A vendor notice dates the fixes it names** (M). Rule 9, for the sources T2 passed.
+- [x] **T11 A vendor notice dates the fixes it names** (M). Rule 9, for the sources T2 passed.
   - Acceptance: tests failing first, from real records: a USN naming three CVEs dates all three findings, not only the
     lowest; a `UBUNTU-CVE` record's own `published` is never used; two notices for one CVE give the earlier; a notice
     for another release of the distribution gives nothing.
   - Acceptance: Debian (DSA, DLA), AlmaLinux and Rocky each have one test from a real record.
   - Files: `match.py`, `scan.py`, `evidence.py` (the platform list goes), tests.
 
-- [ ] **T12 Apple's release date** (S). Only if T2 passed it.
+- [x] **T12 Apple's release date** (S). Only if T2 passed it.
   - Acceptance: a Mac finding is counted from the release that first carried the fix; a fix that came as a Background
     Security Improvement uses that item's date; V1's "Apple's date stays unread" test is replaced.
   - Files: `scan.py`, tests.
 
-- [ ] **T13 Counts per platform** (S). `ce_by_platform`: in scope, from release, from the fix being seen, from
+- [x] **T13 Counts per platform** (S). `ce_by_platform`: in scope, from release, from the fix being seen, from
   detection, for each platform present.
   - Acceptance: the numbers sum to the control's totals (a test); documented in `evidence-format.md` and
     `openapi.json`.

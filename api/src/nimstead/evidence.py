@@ -7,6 +7,7 @@ import json
 import os
 import re
 import zipfile
+from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -422,6 +423,21 @@ def _controls(m: dict, sla: dict) -> list[dict]:
 NOT_UPDATES = frozenset({"Lifecycle", "WinConfig", "LinuxConfig", "WinDriver", "External", "Network"})
 
 
+PLATFORMS = {"Windows": "Windows", "Microsoft": "Microsoft products", "Apple": "macOS", "WinApp": "Windows apps", "MacApp": "Mac apps"}
+
+
+def platform(ecosystem: str) -> str:
+    """Return the platform a finding's ecosystem is counted under in the pack (ce_by_platform).
+
+    Windows, Microsoft products, macOS and the two curated app lists by name; a distribution by its own name, whatever
+    the release ("Ubuntu:24.04" is "Ubuntu"); findings that aren't a missing update together; every other ecosystem
+    (PyPI, npm, Maven, ...) as application packages."""
+    head, _, release = ecosystem.partition(":")
+    if head in PLATFORMS:
+        return PLATFORMS[head]
+    return head if release else "Settings and exposures" if ecosystem in NOT_UPDATES else "Application packages"
+
+
 VENDOR_HIGH = frozenset(risk.VENDOR_WORDS[:3])  # a vendor's "critical or high risk": critical, important (Microsoft, Red Hat), high
 
 
@@ -510,6 +526,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
                        "ce_in_scope_resolved_in_14d", "ce_in_scope_overdue", "ce_from_release", "ce_from_fix_seen", "ce_from_detection",
                        "ce_vendor_rated", "ce_unscored", "ce_open_no_fix", "ce_unsupported_open", "ce_unsupported_accepted",
                        "critical_overdue_30d", "critical_from_release", "critical_from_fix_seen", "critical_from_detection"], 0)
+    by_platform: dict[str, dict[str, int]] = defaultdict(lambda: dict.fromkeys(("in_scope", "from_release", "from_fix_seen", "from_detection"), 0))
     for f in findings:
         if f.id not in opened:
             continue  # no ledger record: not evidence (counted in metrics below)
@@ -555,6 +572,9 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
         counted = ce and (closed or f.status == "open")  # an accepted finding is judged by neither clock
         if counted:
             m["ce_from_" + clock] += 1
+            by = by_platform[platform(f.ecosystem)]
+            by["in_scope"] += 1
+            by["from_" + clock] += 1
             m["ce_vendor_rated"] += why == "vendor"
             m["ce_unscored"] += why == "unrated"
         rows.append({
@@ -570,6 +590,8 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
             "ce_clock": clock if counted else None,
             "days_open": round(days, 1), "sla_days": sla, "within_sla": within,
         })
+    # where a vendor's date is used and where it isn't, for each platform with a finding in scope
+    m["ce_by_platform"] = {k: by_platform[k] for k in sorted(by_platform)}
     m["findings_without_ledger_record"] = sum(1 for f in findings if f.id not in opened)
     m["assets"] = len(assets)
     m["network_devices"] = len(every) - len(assets)

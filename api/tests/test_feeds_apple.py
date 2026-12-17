@@ -367,3 +367,16 @@ def test_ranges_take_a_handful_of_comparisons_per_cve_not_one_per_release(monkey
     rows, _ = apple.records([{"package": "macOS 26", "product": "macOS", "releases": releases, "bsis": bsis}], {})
     assert len(rows) == 100
     assert calls[0] < 50_000  # 100 CVEs x 100 BSIs: a few each, never a scan of 1,000 releases
+
+
+def test_a_fix_that_came_first_as_a_background_security_improvement_is_dated_by_it(s):
+    # CVE-2026-20643: Apple posted 26.3.1 (a) on 17 March 2026, a week before macOS 26.4 carried the fix for everyone
+    from datetime import date
+
+    from nimstead import scan
+    Apple().sync(s)
+    r = find(s, "CVE-2026-20643", "macOS 26")
+    assert r["database_specific"]["released"] == "2026-03-24" and r["database_specific"]["bsi"][0]["date"] == "2026-03-17"
+    assert scan.vendor_facts(apple.ECOSYSTEM, [r])[0] == date(2026, 3, 17)
+    plain = next(rec for (i, _), rec in rows(s, "macOS 26").items() if not rec.get("withdrawn") and "bsi" not in rec["database_specific"])
+    assert scan.vendor_facts(apple.ECOSYSTEM, [plain])[0] == date.fromisoformat(plain["database_specific"]["released"])  # the release that first carried it

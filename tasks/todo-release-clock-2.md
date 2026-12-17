@@ -116,12 +116,12 @@ IASME's guidance on vendor words: not found, what was tried is recorded there.
 
 ## Phase 3: scope by the vendor's rating
 
-- [ ] **T8 Linux ratings read** (S). Ubuntu's priority (already in `severity`), Debian's urgency (in `affected`), the
+- [x] **T8 Linux ratings read** (S). Ubuntu's priority (already in `severity`), Debian's urgency (in `affected`), the
   word that starts an AlmaLinux, Rocky or Red Hat summary.
   - Acceptance: one test per vendor from a real record; a word not on T1's list is "no rating read".
   - Files: `scan.py` or `match.py`, tests.
 
-- [ ] **T9 The control's scope follows the scheme's three tests** (M). Rule 11.
+- [x] **T9 The control's scope follows the scheme's three tests** (M). Rule 11.
   - Acceptance: tests failing first: Important with CVSS 6.5 is in; Moderate with no CVSS is out; Moderate with CVSS
     7.5 is in; no rating and no score is in and counted in `ce_unscored`; `ce_vendor_rated` counts the first test.
   - Acceptance: the sentence and "How this is judged" drop "not vendors' severity ratings" and say which vendors'

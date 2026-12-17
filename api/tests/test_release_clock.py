@@ -5,6 +5,7 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import pytest
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import sessionmaker
 from test_api import enrol, user
@@ -32,11 +33,11 @@ def advisory(s, aid, released, eco="Windows", package=WIN):
 
 
 def finding(s, asset, vuln, opened, *, closed=None, back=None, ids=(), eco="Windows", package=WIN, cvss=8.0, kev=False,
-            fixed="10.0.26100.2", priority="next"):
+            fixed="10.0.26100.2", priority="next", vendor=None):
     """A finding and its ledger history at chosen times: opened, then optionally resolved (closed) and reopened (back)."""
     f = Finding(org_id=asset.org_id, asset_id=asset.id, ecosystem=eco, package=package, installed_version="10.0.26100.1", vuln_id=vuln,
                 advisory_ids=list(ids), fixed_version=fixed, cvss=cvss, kev=kev, priority=priority, reasons=[], first_seen=back or opened,
-                status="resolved" if closed and not back else "open", resolved_at=closed if closed and not back else None)
+                status="resolved" if closed and not back else "open", resolved_at=closed if closed and not back else None, vendor_severity=vendor)
     s.add(f)
     s.flush()
     for kind, ts in (("finding_opened", opened), ("finding_resolved", closed), ("finding_reopened", back)):
@@ -316,7 +317,7 @@ def test_the_sentence_gives_every_count_a_reader_needs_to_judge_the_number(env):
     text = ce(pack(s, a))["evidence"]
     for part in ("1/1 in-scope fixes within 14 days", "2 open past 14 days", "1 open findings for software past its end of support (unsupported software), 0 more accepted",
                  "1 counted from the vendor's release date, 0 from the day Nimstead first saw a fix for a finding that had none, "
-                 "3 from detection (no release date read, a date later than detection on a finding that always had a fix, or a finding that came back after a fix)", "no score held (1)",
+                 "3 from detection (no release date read, a date later than detection on a finding that always had a fix, or a finding that came back after a fix)", "neither a rating nor a score held (1)",
                  "1 more, past 14 days with no fix known to Nimstead, are not counted as late", "a different measure from the priority deadlines"):
         assert part in text, (part, text)
 
@@ -686,3 +687,106 @@ def test_the_most_severe_known_word_is_the_rating():
     assert risk.vendor_word(["Moderate", "Important ", None]) == "important"
     assert risk.vendor_word(["low", "negligible"]) == "low"
     assert risk.vendor_word(["not yet assigned", "", None]) is None and risk.vendor_word([]) is None
+
+
+# Each Linux vendor's own rating, read from where its real records carry it (stored rows of 2026-12-17, descriptions cut)
+
+UBUNTU_HIGH = {"id": "UBUNTU-CVE-2026-61897", "upstream": ["CVE-2026-61897"], "related": ["USN-8580-1", "USN-8580-2"],
+               "severity": [{"type": "CVSS_V3", "score": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H", "source": "SELF"}, {"type": "Ubuntu", "score": "high", "source": "SELF"}],
+               "published": "2026-07-21T16:00:00Z", "affected": [{"package": {"name": "accountsservice", "ecosystem": "Ubuntu:24.04:LTS"},
+               "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "23.13.9-2ubuntu6.1"}]}],
+               "ecosystem_specific": {"availability": "No subscription required", "priority_reason": "Local privilege escalation issue"}}]}
+DEBIAN_UNIMPORTANT = {"id": "DEBIAN-CVE-2026-104086", "upstream": ["CVE-2026-104086"], "published": "2026-10-14T14:17:30.670Z",
+                      "affected": [{"package": {"name": "7zip", "ecosystem": "Debian:13"}, "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}]}],
+                                    "ecosystem_specific": {"urgency": "unimportant"}}]}
+DEBIAN_UNASSIGNED = {"id": "DEBIAN-CVE-2026-11792", "upstream": ["CVE-2026-11792"], "severity": [{"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:H/PR:H/UI:N/S:U/C:N/I:L/A:L"}],
+                     "affected": [{"package": {"name": "389-ds-base", "ecosystem": "Debian:13"}, "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}]}],
+                                   "ecosystem_specific": {"urgency": "not yet assigned"}}]}
+ROCKY_IMPORTANT = {"id": "RLSA-2026:26455", "upstream": ["CVE-2026-9064"], "summary": "Important: 389-ds-base security, bug fix, and enhancement update",
+                   "severity": [{"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"}], "published": "2026-06-17T18:03:05.263178Z",
+                   "affected": [{"package": {"name": "389-ds-base", "ecosystem": "Rocky Linux:9"}, "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "0:2.8.0-7.el9_8"}]}]}]}
+ALMA_MODERATE = {"id": "ALSA-2026:3189", "upstream": ["CVE-2025-14905"], "related": ["CVE-2025-14905"], "summary": "Moderate: 389-ds-base security update",
+                 "published": "2026-02-24T00:00:00Z", "affected": [{"package": {"name": "389-ds-base", "ecosystem": "AlmaLinux:9"},
+                 "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "2.7.0-10.el9_7"}]}]}]}
+
+
+@pytest.mark.parametrize("eco,record,word", [
+    ("Ubuntu:24.04", UBUNTU_HIGH, "high"),  # Ubuntu's priority, beside the CVSS vector in `severity`
+    ("Debian:13", DEBIAN_UNIMPORTANT, "unimportant"),  # Debian's urgency, on the affected package
+    ("Debian:13", DEBIAN_UNASSIGNED, None),  # Debian hasn't rated it: no rating read, so the score decides
+    ("Rocky Linux:9", ROCKY_IMPORTANT, "important"),  # the word that starts a Red Hat family notice
+    ("AlmaLinux:9", ALMA_MODERATE, "moderate"),
+])
+def test_each_linux_vendors_rating_is_read_from_its_own_record(eco, record, word):
+    assert scan.vendor_facts(eco, [record])[1] == word
+
+
+def test_a_summary_word_is_a_rating_only_on_a_red_hat_family_notice():
+    # "Important: ..." starts a notice; the same word starting another vendor's summary, or a GitHub advisory, is prose
+    assert scan.vendor_facts("Ubuntu:24.04", [{"id": "USN-8580-1", "summary": "Critical: accountsservice vulnerabilities"}])[1] is None
+    assert scan.vendor_facts("PyPI", [{"id": "GHSA-xxxx-yyyy-zzzz", "summary": "Important: requests leaks credentials",
+                                       "database_specific": {"severity": "HIGH"}}])[1] is None
+    assert scan.vendor_facts("Rocky Linux:9", [{"id": "RLSA-2026:1", "summary": "389-ds-base bug fix update"}])[1] is None
+    assert scan.vendor_facts("AlmaLinux:9", [ALMA_MODERATE, {"id": "RHSA-2026:3189", "summary": "Important: 389-ds-base security update"}])[1] == "important"
+
+
+# Scope follows the scheme's three tests, in its order (spec rule 11)
+
+def scope(s, a, **facts):
+    """Whether one late open finding with these facts is in Cyber Essentials' scope, and the counts that say why."""
+    s.execute(delete(Finding))
+    s.commit()
+    finding(s, a, "CVE-2026-0301", END - timedelta(days=20), eco="Ubuntu:24.04", package="openssl", **facts)
+    p = pack(s, a)
+    m = p["metrics"]
+    return m["ce_in_scope_overdue"], m["ce_vendor_rated"], m["ce_unscored"], row(p, "CVE-2026-0301")["ce_scope"]
+
+
+def test_a_vendors_critical_or_high_puts_an_update_in_scope_whatever_its_score(env):
+    s, a = fleet(env)
+    assert scope(s, a, vendor="important", cvss=6.5) == (1, 1, 0, "vendor")  # Microsoft's and Red Hat's word for high
+    assert scope(s, a, vendor="high", cvss=None) == (1, 1, 0, "vendor")  # Ubuntu's
+    assert scope(s, a, vendor="critical", cvss=9.8) == (1, 1, 0, "vendor")  # the first test that holds is the reason given
+
+
+def test_a_rating_below_high_leaves_the_score_to_decide(env):
+    s, a = fleet(env)
+    assert scope(s, a, vendor="moderate", cvss=7.5) == (1, 0, 0, "cvss")  # the scheme's tests are alternatives
+    assert scope(s, a, vendor="moderate", cvss=6.9) == (0, 0, 0, None)
+    assert scope(s, a, vendor="moderate", cvss=None) == (0, 0, 0, None)  # the vendor has rated it, below high: not "no severity given"
+    assert scope(s, a, vendor="unimportant", cvss=None) == (0, 0, 0, None)
+
+
+def test_neither_a_rating_nor_a_score_is_in_scope_as_unrated(env):
+    s, a = fleet(env)
+    assert scope(s, a, vendor=None, cvss=None) == (1, 0, 1, "unrated")
+    assert scope(s, a, vendor=None, cvss=5.0) == (0, 0, 0, None)
+
+
+def test_a_known_exploited_finding_stays_in_scope_as_nimsteads_addition(env):
+    s, a = fleet(env)
+    assert scope(s, a, vendor="low", cvss=4.0, kev=True) == (1, 0, 0, "kev")
+
+
+def test_a_setting_is_never_in_scope_for_want_of_a_rating(env):
+    s, a = fleet(env)
+    s.execute(delete(Finding))
+    finding(s, a, "ssh-root-login", END - timedelta(days=20), eco="LinuxConfig", package="sshd", cvss=None, fixed=None)
+    assert pack(s, a)["metrics"]["ce_unscored"] == 0
+
+
+def test_each_signed_row_carries_the_facts_it_was_judged_by(env):
+    s, a, rematch, _ = windows_pc(env)
+    msrc(s, "CVE-2026-0302", "2026-11-10", severity="important")
+    rematch()
+    r = row(pack_now(s, a), "CVE-2026-0302")
+    assert (r["released"], r["vendor_severity"], r["fix_seen"], r["ce_scope"]) == ("2026-11-10", "important", None, "vendor")
+
+
+def test_the_sentence_says_whose_ratings_are_read(env):
+    s, a = fleet(env)
+    finding(s, a, "CVE-2026-0303", END - timedelta(days=20), vendor="important", cvss=6.5)
+    c = ce(pack(s, a))
+    assert "In scope: an update its vendor rates critical or high (1; Microsoft's, Ubuntu's, Debian's, AlmaLinux's and Rocky Linux's ratings are read), " \
+           "CVSS 7 or more, known exploited (Nimstead's addition), or an update with neither a rating nor a score held (0)." in c["evidence"]
+    assert "not vendors' severity ratings" not in c["evidence"]

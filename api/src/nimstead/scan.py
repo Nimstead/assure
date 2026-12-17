@@ -106,21 +106,32 @@ RELEASE_DATED = ("Windows", msproducts.ECOSYSTEM)
 RELEASE_BACKFILL = ("RELEASE-BACKFILL", "State", "release-clock")  # left by the migration: old findings are still to be filled
 
 
+NOTICE_RATED = ("ALSA-", "RLSA-", "RHSA-")  # Red Hat's family starts a notice's summary with its rating: "Important: ..."
+
+
 def vendor_facts(eco: str, recs: list[dict]) -> tuple[date | None, str | None]:
-    """What the vendor says of one finding's fix, from the advisory records it was matched on: (release date, severity word).
+    """What the vendor says of one finding's fix, from the advisory records it was matched on: (release date, rating word).
 
     Several records (a cumulative and a hotpatch track) give the earliest date: the first fix a host could have installed.
-    A missing or malformed date is no date. Never a CVE's publication date or a feed's own timestamps (DECISIONS 188)."""
+    A missing or malformed date is no date. Never a CVE's publication date or a feed's own timestamps (DECISIONS 188).
+    The rating is the vendor's own word, read where each vendor's records carry it, the most severe where records differ;
+    a word that isn't a known rating ("not yet assigned") is none (risk.vendor_word). Never a third party's: a GitHub
+    advisory's severity is GitHub's reading, not the package's vendor's."""
     released, words = None, []
-    if eco in RELEASE_DATED:
-        for r in recs:
-            ds = r.get("database_specific") or {}
-            words.append(ds.get("severity"))  # Microsoft's rating of this product (feeds.sync_msrc)
-            try:
-                d = date.fromisoformat(str(ds.get("released")))
-            except ValueError:
-                continue
-            released = d if released is None else min(released, d)
+    for r in recs:
+        words += [s.get("score") for s in r.get("severity") or [] if s.get("type") == "Ubuntu"]  # Ubuntu's priority
+        words += [(a.get("ecosystem_specific") or {}).get("urgency") for a in r.get("affected") or []]  # Debian's urgency
+        if str(r.get("id", "")).startswith(NOTICE_RATED):
+            words.append(str(r.get("summary") or "").partition(":")[0])
+        if eco not in RELEASE_DATED:
+            continue
+        ds = r.get("database_specific") or {}
+        words.append(ds.get("severity"))  # Microsoft's rating of this product (feeds.sync_msrc)
+        try:
+            d = date.fromisoformat(str(ds.get("released")))
+        except ValueError:
+            continue
+        released = d if released is None else min(released, d)
     return released, risk.vendor_word(words)
 
 
@@ -259,8 +270,10 @@ def _engine(s: Session, asset: Asset, pkgs: list, matches: list, seen: set, prio
             also[key] = {o.version: o.fixed for o in vs[1:]}
         v = vs[0]
         recs = _live_by_id(c, key[:2]).get(key[2]) or []
+        if (facts := c.memo.get(("scan", "facts", key))) is None:  # hosts on one product share the records: read once per pass
+            facts = c.memo["scan", "facts", key] = vendor_facts(key[0], recs)
         matches.append((key, key[0], key[1], v.version, Match(key[2], sorted(r["id"] for r in recs) or [key[2]], v.fixed, v.summary or "",
-                                                             recs[0] if recs else {}, *vendor_facts(key[0], recs))))
+                                                             recs[0] if recs else {}, *facts)))
     return matches, also, verdicts
 
 

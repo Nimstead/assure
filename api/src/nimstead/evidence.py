@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from nimstead import keys, slhdsa, verify_pack
+from nimstead import keys, risk, slhdsa, verify_pack
 from nimstead.db import Asset, Finding, LedgerEntry, Org, RemediationJob
 from nimstead.verify_pack import canonical, entry_hash
 
@@ -25,6 +25,9 @@ SLA_DAYS = {"fix-now": 14, "next": 30, "planned": 90, "low": 180}  # defaults; e
 # the version of NCSC's "Requirements for IT Infrastructure" the Cyber Essentials control below was written against (in force
 # from 27 April 2026). The scheme is revised each April: read the new section on security update management before changing it.
 CE_VERSION = "v3.3"
+# the vendors whose own rating of a fix is read (scan.vendor_facts), as the control's sentence names them. Apple and Alpine
+# publish none; a vendor not named here is judged by score alone
+RATINGS_READ = "Microsoft's, Ubuntu's, Debian's, AlmaLinux's and Rocky Linux's"
 SLA_LABEL = {"fix-now": "fix now", "next": "next", "planned": "routine", "low": "low"}  # as the UI names them (DECISIONS 50)
 
 
@@ -377,9 +380,10 @@ def _controls(m: dict, sla: dict) -> list[dict]:
                      f"{m['ce_unsupported_open']} open findings for software past its end of support (unsupported software), {m['ce_unsupported_accepted']} more accepted. "
                      f"{m['ce_from_release']} counted from the vendor's release date, {m['ce_from_fix_seen']} from the day Nimstead first saw a fix for a finding that had none, "
                      f"{m['ce_from_detection']} from detection (no release date read, a date later than detection on a finding that always had a fix, or a finding that came back after a fix). "
-                     f"In scope: CVSS 7 or more, known exploited (Nimstead's addition), or an update with no score held ({m['ce_unscored']}). "
+                     f"In scope: an update its vendor rates critical or high ({m['ce_vendor_rated']}; {RATINGS_READ} ratings are read), "
+                     f"CVSS 7 or more, known exploited (Nimstead's addition), or an update with neither a rating nor a score held ({m['ce_unscored']}). "
                      f"{m['ce_open_no_fix']} more, past 14 days with no fix known to Nimstead, are not counted as late. "
-                     "Nimstead's count of what it reads, by CVSS score and not vendors' severity ratings: not an assessor's test, "
+                     "Nimstead's count of what it reads: not an assessor's test, "
                      "and a different measure from the priority deadlines"},
         {"framework": "ISO/IEC 27001:2022", "control": "A.8.8", "requirement": "Management of technical vulnerabilities",
          "status": st(scanned and sla_ok),
@@ -416,6 +420,26 @@ def _controls(m: dict, sla: dict) -> list[dict]:
 # for want of a score, and none is excused for having no fixed version: a setting is put right by changing it. Literal names:
 # external.py and neighbours.py import this module (tests/test_release_clock.py holds them to the modules' own).
 NOT_UPDATES = frozenset({"Lifecycle", "WinConfig", "LinuxConfig", "WinDriver", "External", "Network"})
+
+
+VENDOR_HIGH = frozenset(risk.VENDOR_WORDS[:3])  # a vendor's "critical or high risk": critical, important (Microsoft, Red Hat), high
+
+
+def ce_scope(vendor_severity: str | None, cvss: float | None, kev: bool, ecosystem: str) -> str | None:
+    """Return why a finding is in Cyber Essentials' scope, or None where it is not. The scheme's three tests, in its order.
+
+    "vendor": the vendor rates the fix critical or high. "cvss": a CVSS base score of 7 or more; a vendor rating below
+    high does not take it out, the tests being alternatives. "kev": known exploited, Nimstead's addition. "unrated": an
+    update with neither a vendor rating nor a score held, the nearest Nimstead can come to the scheme's "no severity
+    given"; never a setting, exposure, driver or end-of-support finding (NOT_UPDATES). The first that holds is returned.
+    The pack and the Findings filter both ask this function, so they cannot disagree (DECISIONS 196)."""
+    if vendor_severity in VENDOR_HIGH:
+        return "vendor"
+    if (cvss or 0) >= 7:
+        return "cvss"
+    if kev:
+        return "kev"
+    return "unrated" if vendor_severity is None and cvss is None and ecosystem not in NOT_UPDATES else None
 
 
 def ce_clock(first_seen: datetime, released: date | None, fix_seen: datetime | None, came_back: bool) -> tuple[str, date | datetime]:
@@ -458,7 +482,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
     # counted on its own, so "assets" matches the Assets page (DECISIONS 133)
     assets = [a for a in every if a.kind != "device"]
     findings = s.execute(select(Finding.id, Finding.asset_id, Finding.vuln_id, Finding.package, Finding.status, Finding.priority,
-                                Finding.cvss, Finding.kev, Finding.ecosystem, Finding.fixed_version, Finding.released, Finding.fix_seen,
+                                Finding.cvss, Finding.kev, Finding.ecosystem, Finding.fixed_version, Finding.released, Finding.fix_seen, Finding.vendor_severity,
                                 ).where(Finding.org_id == org_id, Finding.first_seen <= end)).all()
     host = {a.id: "device" if a.kind == "device" else a.hostname for a in every}
     sla_by_priority = sla_days(org)
@@ -484,7 +508,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
     rows, ttr = [], []
     m = dict.fromkeys(["resolved", "resolved_within_sla", "overdue_open", "ce_in_scope_resolved",
                        "ce_in_scope_resolved_in_14d", "ce_in_scope_overdue", "ce_from_release", "ce_from_fix_seen", "ce_from_detection",
-                       "ce_unscored", "ce_open_no_fix", "ce_unsupported_open", "ce_unsupported_accepted",
+                       "ce_vendor_rated", "ce_unscored", "ce_open_no_fix", "ce_unsupported_open", "ce_unsupported_accepted",
                        "critical_overdue_30d", "critical_from_release", "critical_from_fix_seen", "critical_from_detection"], 0)
     for f in findings:
         if f.id not in opened:
@@ -496,10 +520,8 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
             continue  # closed before the period: out of scope
         days = ((closed or end) - first_seen).total_seconds() / 86400
         sla = sla_at(first_seen).get(f.priority, 180)
-        # the scheme puts an update in scope when its vendor gives no severity. Assure can't tell that from a score it
-        # doesn't hold, so an update with no score is in scope and counted apart (ce_unscored)
-        unscored = f.cvss is None and not f.kev and f.ecosystem not in NOT_UPDATES
-        ce = f.kev or (f.cvss or 0) >= 7 or unscored
+        why = ce_scope(f.vendor_severity, f.cvss, f.kev, f.ecosystem)
+        ce = why is not None
         within = days <= sla
         # Cyber Essentials allows 14 days from the vendor's release and PCI DSS 6.3.3 a month, so that date starts their
         # counts where one is held and may be used (ce_clock)
@@ -533,12 +555,18 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
         counted = ce and (closed or f.status == "open")  # an accepted finding is judged by neither clock
         if counted:
             m["ce_from_" + clock] += 1
-            m["ce_unscored"] += unscored
+            m["ce_vendor_rated"] += why == "vendor"
+            m["ce_unscored"] += why == "unrated"
         rows.append({
             "vuln_id": f.vuln_id, "package": f.package, "host": host.get(f.asset_id, "?"), "priority": f.priority,
             "cvss": f.cvss, "kev": f.kev, "status": "resolved" if closed else f.status,
             "first_seen": first_seen.isoformat(), "resolved_at": closed.isoformat() if closed else None,
+            # the facts the finding was judged by, on the signed row: the vendor's release date and rating, when a fix first
+            # appeared, why it is in Cyber Essentials' scope and which date its 14 days ran from
             "released": rel.isoformat() if rel else None,
+            "fix_seen": f.fix_seen.isoformat() if f.fix_seen else None,
+            "vendor_severity": f.vendor_severity,
+            "ce_scope": why if counted else None,
             "ce_clock": clock if counted else None,
             "days_open": round(days, 1), "sla_days": sla, "within_sla": within,
         })

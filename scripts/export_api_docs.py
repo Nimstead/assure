@@ -298,12 +298,14 @@ def render() -> dict[str, str]:
     record("EvidencePublicKey", {k: string for k in ("pem", "fingerprint_sha256", "fingerprint_ed25519_sha256", "verifier_sha256")})
     finding = record("EvidenceFinding", {**{k: string for k in ("vuln_id", "package", "host", "priority", "status", "first_seen")},
         "cvss": number_or_null, "kev": boolean, "resolved_at": nullable_text, "released": nullable_text,
+        "fix_seen": nullable_text, "vendor_severity": nullable_text,
+        "ce_scope": {"anyOf": [{"type": "string", "enum": ["vendor", "cvss", "kev", "unrated"]}, {"type": "null"}]},
         "ce_clock": {"anyOf": [{"type": "string", "enum": ["release", "fix_seen", "detection"]}, {"type": "null"}]},
         "days_open": {"type": "number"}, "sla_days": integer, "within_sla": boolean})
     control = record("EvidenceControl", {**{k: string for k in ("framework", "control", "requirement", "status", "evidence")},
                                         "exceptions": integer}, optional=("exceptions",))
     metric_names = ("resolved", "resolved_within_sla", "overdue_open", "ce_in_scope_resolved", "ce_in_scope_resolved_in_14d",
-                    "ce_in_scope_overdue", "ce_from_release", "ce_from_fix_seen", "ce_from_detection", "ce_unscored", "ce_open_no_fix", "ce_unsupported_open",
+                    "ce_in_scope_overdue", "ce_from_release", "ce_from_fix_seen", "ce_from_detection", "ce_vendor_rated", "ce_unscored", "ce_open_no_fix", "ce_unsupported_open",
                     "ce_unsupported_accepted", "critical_overdue_30d", "critical_from_release", "critical_from_fix_seen", "critical_from_detection",
                     "findings_without_ledger_record", "assets", "network_devices", "assets_reporting",
                     "assets_silent_now", "changes", "changes_authorised", "changes_self_approved", "forward_only_changes", "sla_changes")

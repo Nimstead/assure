@@ -683,7 +683,8 @@ it("Evidence: Cyber Essentials' count is explained as running from the vendor's 
   wrap(<EvidencePage />);
   expect(await screen.findByText("0/0 in-scope fixes within 14 days; 2 open past 14 days")).toBeInTheDocument();  // the pack's own sentence, on its card
   expect(await screen.findByText(/counts 14 days from the vendor's release date where Nimstead holds one/)).toBeInTheDocument();
-  expect(screen.getByText(/vendors' own severity ratings aren't read\. It is Nimstead's count, not an assessor's test\./)).toBeInTheDocument();
+  expect(screen.getByText(/in scope when its vendor rates it critical or high, when its CVSS score is 7 or more, or when Nimstead holds neither\. Microsoft's, Ubuntu's, Debian's, AlmaLinux's and Rocky Linux's ratings are read\./)).toBeInTheDocument();
+  expect(screen.getByText(/It is Nimstead's count, not an assessor's test\./)).toBeInTheDocument();
   expect(screen.queryByText(/whatever the priority, so its number differs\./)).toBeNull();
 });
 

@@ -1420,6 +1420,22 @@
               }
             ]
           },
+          "ce_scope": {
+            "anyOf": [
+              {
+                "enum": [
+                  "vendor",
+                  "cvss",
+                  "kev",
+                  "unrated"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "cvss": {
             "type": [
               "number",
@@ -1431,6 +1447,12 @@
           },
           "first_seen": {
             "type": "string"
+          },
+          "fix_seen": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "host": {
             "type": "string"
@@ -1462,6 +1484,12 @@
           "status": {
             "type": "string"
           },
+          "vendor_severity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "vuln_id": {
             "type": "string"
           },
@@ -1480,6 +1508,9 @@
           "kev",
           "resolved_at",
           "released",
+          "fix_seen",
+          "vendor_severity",
+          "ce_scope",
           "ce_clock",
           "days_open",
           "sla_days",
@@ -1564,6 +1595,9 @@
           "ce_unsupported_open": {
             "type": "integer"
           },
+          "ce_vendor_rated": {
+            "type": "integer"
+          },
           "changes": {
             "type": "integer"
           },
@@ -1623,6 +1657,7 @@
           "ce_from_release",
           "ce_from_fix_seen",
           "ce_from_detection",
+          "ce_vendor_rated",
           "ce_unscored",
           "ce_open_no_fix",
           "ce_unsupported_open",

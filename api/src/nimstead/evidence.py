@@ -7,16 +7,16 @@ import json
 import os
 import re
 import zipfile
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from sqlalchemy import Text, case, cast, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from nimstead import keys, slhdsa, verify_pack
-from nimstead.db import Advisory, Asset, Finding, LedgerEntry, Org, RemediationJob
+from nimstead.db import Asset, Finding, LedgerEntry, Org, RemediationJob
 from nimstead.verify_pack import canonical, entry_hash
 
 GENESIS = "0" * 64
@@ -414,26 +414,6 @@ def _controls(m: dict, sla: dict) -> list[dict]:
 # for want of a score, and none is excused for having no fixed version: a setting is put right by changing it. Literal names:
 # external.py and neighbours.py import this module (tests/test_release_clock.py holds them to the modules' own).
 NOT_UPDATES = frozenset({"Lifecycle", "WinConfig", "LinuxConfig", "WinDriver", "External", "Network"})
-RELEASE_DATED = ("Windows", "Microsoft")  # ecosystems whose advisory records carry the vendor's release date (feeds.sync_msrc, office.sync)
-
-
-def release_dates(s: Session, id_lists: set[str]) -> dict[str, date]:
-    """Return each stored advisory id list (its JSON text, as build_pack reads it) -> the vendor's release date of its fix.
-
-    Thousands of findings share one list, so each distinct list is decoded and looked up once. A list with several
-    advisory records takes the earliest date, the first fix a host could have installed. A missing or malformed date
-    is no date: the list is absent from the result. Database errors propagate."""
-    lists = {raw: json.loads(raw) or () for raw in id_lists}
-    wanted = sorted({i for ids in lists.values() for i in ids})
-    dates: dict[str, date] = {}
-    for i in range(0, len(wanted), 500):  # stay under SQL parameter limits, as remediate.py does
-        for aid, rec in s.execute(select(Advisory.id, Advisory.record).where(Advisory.id.in_(wanted[i:i + 500]))):
-            try:
-                d = date.fromisoformat(str((rec.get("database_specific") or {}).get("released")))
-            except ValueError:
-                continue
-            dates[aid] = min(d, dates.get(aid, d))
-    return {raw: min(ds) for raw, ids in lists.items() if (ds := [dates[i] for i in ids if i in dates])}
 
 
 def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_entries: bool = True) -> dict:
@@ -453,9 +433,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
     # counted on its own, so "assets" matches the Assets page (DECISIONS 133)
     assets = [a for a in every if a.kind != "device"]
     findings = s.execute(select(Finding.id, Finding.asset_id, Finding.vuln_id, Finding.package, Finding.status, Finding.priority,
-                                Finding.cvss, Finding.kev, Finding.ecosystem, Finding.fixed_version,
-                                # only Microsoft's feed gives a release date, so only those findings' advisory lists are read
-                                case((Finding.ecosystem.in_(RELEASE_DATED), cast(Finding.advisory_ids, Text))).label("advisory_list"),
+                                Finding.cvss, Finding.kev, Finding.ecosystem, Finding.fixed_version, Finding.released,
                                 ).where(Finding.org_id == org_id, Finding.first_seen <= end)).all()
     host = {a.id: "device" if a.kind == "device" else a.hostname for a in every}
     sla_by_priority = sla_days(org)
@@ -478,7 +456,6 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
             opened.setdefault(e.subject, ts)
     # Each finding is held to the deadline in force when it was detected.
     sla_at = sla_history(s, org_id)
-    released = release_dates(s, {f.advisory_list for f in findings} - {None})
     rows, ttr = [], []
     m = dict.fromkeys(["resolved", "resolved_within_sla", "overdue_open", "ce_in_scope_resolved",
                        "ce_in_scope_resolved_in_14d", "ce_in_scope_overdue", "ce_from_release", "ce_from_detection", "ce_unscored",
@@ -503,7 +480,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
         # counts where one is held.
         # A finding that came back is timed from its return (DECISIONS 137). A date after our own first detection is
         # never used: the feed's date can move later (a later month restating a CVE), and that must not buy time.
-        rel = released.get(f.advisory_list)
+        rel = f.released  # stored by the re-match from the vendor's records (scan.vendor_facts)
         by_release = rel is not None and f.id not in reopened and rel <= first_seen.date()
         # from a release, whole UTC days: a fix on the 14th day after it is within, whatever the hour
         age = ((closed or end).date() - rel).days if by_release else days

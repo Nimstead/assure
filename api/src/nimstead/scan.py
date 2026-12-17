@@ -6,9 +6,9 @@ import json
 import logging
 import re
 from collections import defaultdict
-from datetime import timedelta
+from datetime import date, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import Text, cast, select, update
 from sqlalchemy.orm import Session
 
 from nimstead import containers, evidence, lifecycle, linconfig, macapps, msproducts, risk, runtime, winapps, winconfig, windrivers
@@ -98,6 +98,56 @@ def cve_ids(m: Match) -> list[str]:
     """Every CVE one match stands for: a distro fix record (RLSA, DSA) names several, and the finding carries the lowest."""
     r = m.record
     return sorted({m.vuln_id, *(i for i in (r.get("id", ""), *r.get("aliases", []), *r.get("upstream", [])) if i.startswith("CVE-"))})
+
+
+# ecosystems whose advisory rows carry the vendor's release date of the fix (feeds.sync_msrc, office.sync), each checked
+# against the vendor's own record before it was read (tasks/release-clock-2-source-check.md)
+RELEASE_DATED = ("Windows", msproducts.ECOSYSTEM)
+RELEASE_BACKFILL = ("RELEASE-BACKFILL", "State", "release-clock")  # left by the migration: old findings are still to be filled
+
+
+def vendor_facts(eco: str, recs: list[dict]) -> tuple[date | None, str | None]:
+    """What the vendor says of one finding's fix, from the advisory records it was matched on: (release date, severity word).
+
+    Several records (a cumulative and a hotpatch track) give the earliest date: the first fix a host could have installed.
+    A missing or malformed date is no date. Never a CVE's publication date or a feed's own timestamps (DECISIONS 188)."""
+    released = None
+    if eco in RELEASE_DATED:
+        for r in recs:
+            try:
+                d = date.fromisoformat(str((r.get("database_specific") or {}).get("released")))
+            except ValueError:
+                continue
+            released = d if released is None else min(released, d)
+    return released, None
+
+
+def backfill_vendor_facts(s: Session) -> int:
+    """Fill the vendor's facts for findings that hold none, from the stored advisories their id lists name. Return how many gained one.
+
+    For findings the re-match will never reach again: those resolved before the columns existed (feeds.update_all runs it
+    once after an upgrade). A fact already held is never overwritten. Thousands of findings share one id list, so each
+    distinct list is decoded and looked up once. Commits s. Database errors propagate."""
+    rows = s.execute(select(Finding.id, Finding.ecosystem, cast(Finding.advisory_ids, Text))
+                     .where(Finding.released.is_(None), Finding.vendor_severity.is_(None))).all()
+    lists = {raw: json.loads(raw) or () for _, _, raw in rows if raw}
+    wanted = sorted({i for ids in lists.values() for i in ids})
+    recs: dict[str, list] = defaultdict(list)
+    for i in range(0, len(wanted), 500):  # stay under SQL parameter limits
+        for aid, rec in s.execute(select(Advisory.id, Advisory.record).where(Advisory.id.in_(wanted[i:i + 500]))):
+            recs[aid].append(rec)
+    facts: dict[tuple, tuple] = {}
+    found = []
+    for fid, eco, raw in rows:
+        if (eco, raw) not in facts:
+            facts[eco, raw] = vendor_facts(eco, [r for i in lists.get(raw, ()) for r in recs.get(i, ())])
+        released, severity = facts[eco, raw]
+        if released or severity:
+            found.append({"id": fid, "released": released, "vendor_severity": severity})
+    for i in range(0, len(found), 5000):
+        s.execute(update(Finding), found[i:i + 5000])
+    s.commit()
+    return len(found)
 
 
 def hotpatch_track(hot: list[dict], version: str) -> tuple[set[str], list[dict]] | None:
@@ -208,7 +258,7 @@ def _engine(s: Session, asset: Asset, pkgs: list, matches: list, seen: set, prio
         v = vs[0]
         recs = _live_by_id(c, key[:2]).get(key[2]) or []
         matches.append((key, key[0], key[1], v.version, Match(key[2], sorted(r["id"] for r in recs) or [key[2]], v.fixed, v.summary or "",
-                                                             recs[0] if recs else {})))
+                                                             recs[0] if recs else {}, *vendor_facts(key[0], recs))))
     return matches, also, verdicts
 
 
@@ -320,6 +370,7 @@ def rescan(s: Session, asset: Asset, inventory_received: bool = True, cache: dic
         elif f.status == "resolved":  # regression: vulnerable version came back
             # a new exposure, timed (and due) from now, as the evidence pack times it; the ledger keeps the first detection
             f.status, f.resolved_at, f.first_seen = "open", None, t
+            f.released = None  # and dated afresh: what it lacks now may be a later fix than the one it installed
             events.append(("finding_reopened", f))
         elif f.status == "accepted" and f.accepted_until and f.accepted_until < t:
             f.status, f.accepted_until = "open", None
@@ -327,6 +378,9 @@ def rescan(s: Session, asset: Asset, inventory_received: bool = True, cache: dic
         f.installed_version = version  # normalised for WinApp (Python: 3.14-64 -> 3.14.5)
         f.advisory_ids = sorted(m.advisory_ids)
         f.fixed_version = m.fixed
+        # while a finding stays open its release date only ever moves earlier: a feed restating the fix can't buy time
+        if m.released and (f.released is None or m.released < f.released):
+            f.released = m.released
         locs = (((asset.facts or {}).get("jar_scan") or {}).get("locations") or []) if eco == "Maven" else []
         loc = next((x[2] for x in locs if isinstance(x, list) and len(x) == 3 and x[:2] == [name, version]), None)
         others = [f"{v} (fixed in {fix})" if fix else v for v, fix in also.get(key, {}).items() if v != version]

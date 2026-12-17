@@ -41,7 +41,7 @@ from nimstead import (
 )
 from nimstead.db import Advisory, Asset, Cvss, Epss, InstalledPackage, Kev, Neighbour, Org, make_sessionmaker, now
 from nimstead.match import normalize_ecosystem
-from nimstead.scan import HOTPATCH, rescan
+from nimstead.scan import HOTPATCH, RELEASE_BACKFILL, backfill_vendor_facts, rescan
 from nimstead.versions import windows_cmp
 
 log = logging.getLogger(__name__)
@@ -707,6 +707,16 @@ def update_all(session: Session, client=None) -> dict:
             session.rollback()
             log.warning("CVE List v5 sync skipped: %s", e)
             out["cvelist"] = {"error": str(e)[:200]}
+    # findings resolved before the release-date columns existed are never matched again: filled once after the upgrade, and
+    # only from an update that read every dated feed, so the rows hold what the fill reads (tasks/spec-release-clock-2.md)
+    dated = (*out["osv"].values(), out.get("msrc"), out.get("apple"))
+    if not any(isinstance(v, dict) and "error" in v for v in dated) and session.get(Advisory, RELEASE_BACKFILL) is not None:
+        def fill():
+            n = backfill_vendor_facts(session)
+            session.delete(session.get(Advisory, RELEASE_BACKFILL))
+            session.commit()
+            return n
+        out["release_backfill"] = guarded("release-date fill", fill)
     out["rescanned"] = 0
     cache: dict = {}  # advisories decoded once per pass: hosts on one release share most packages
     out["external"] = {"scanned": 0, "refused": 0}

@@ -2,15 +2,15 @@
 import json
 import random
 from collections import defaultdict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import sessionmaker
 from test_api import enrol, user
 
-from nimstead import apple, evidence
-from nimstead.db import Advisory, Asset, Finding, make_engine
+from nimstead import apple, evidence, scan
+from nimstead.db import Advisory, Asset, Finding, InstalledPackage, make_engine, now
 
 END = datetime(2026, 12, 1, 12)  # the period's end in every test here: a fixed day, so dates read plainly
 START = END - timedelta(days=90)
@@ -47,6 +47,9 @@ def finding(s, asset, vuln, opened, *, closed=None, back=None, ids=(), eco="Wind
 
 
 def pack(s, asset):
+    # these findings are written straight to the table, so their facts are filled as the upgrade fills old findings':
+    # from the stored advisories. A re-match does the same for a finding it opens (the round 2 tests below)
+    scan.backfill_vendor_facts(s)
     return evidence.build_pack(s, asset.org_id, START, END)
 
 
@@ -462,3 +465,127 @@ def test_once_a_fix_is_known_the_finding_is_counted_from_its_detection(env):
     s.commit()
     m = pack(s, a)["metrics"]
     assert (m["ce_in_scope_overdue"], m["ce_open_no_fix"]) == (1, 0)
+
+
+# --- Round 2 (tasks/spec-release-clock-2.md): the re-match stores the vendor's facts on the finding ---
+
+WIN_FULL = WIN + " for x64-based Systems"
+
+
+def msrc(s, cve, released, fixed="10.0.26100.200", **extra):
+    """An MSRC row whole, as feeds.sync_msrc stores it, so the re-match opens a finding from it."""
+    aid = f"MSRC-{cve}-1"
+    s.merge(Advisory(id=aid, ecosystem="Windows", package=WIN_FULL, modified="2026-12-01", record={
+        "id": aid, "aliases": [cve], "summary": "Windows Kernel Elevation of Privilege Vulnerability",
+        "severity": [{"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}],
+        "database_specific": {"released": released, **extra},
+        "affected": [{"package": {"ecosystem": "Windows", "name": WIN_FULL}, "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": fixed}]}]}]}))
+    s.commit()
+
+
+def windows_pc(env, build="10.0.26100.100"):
+    """A Windows PC whose agent reported its build: (session, asset, re-match as the hourly update does, set its build)."""
+    c = user(env)
+    token = c.post("/api/enroll-tokens").json()["token"]
+    key = c.post("/api/agent/enroll", json={"token": token, "hostname": "pc-1", "ecosystem": "Windows"}).json()["agent_key"]
+    assert c.post("/api/agent/inventory", headers={"Authorization": f"Bearer {key}"}, json={
+        "ecosystem": "Windows", "facts": {"edition_id": "Professional", "pending_reboot": False},
+        "collection": {"v": 1, "sources": {"windows_build": {"state": "ok", "count": 1}}},
+        "packages": [{"ecosystem": "Windows", "name": WIN_FULL, "version": build, "source": None}]}).status_code == 200
+    s = sessionmaker(make_engine(env))()
+    a = s.scalar(select(Asset))
+
+    def rematch():
+        s.expire_all()
+        scan.rescan(s, a, inventory_received=False)
+
+    def on_build(b):
+        s.execute(update(InstalledPackage).values(version=b))
+        s.commit()
+        rematch()
+    return s, a, rematch, on_build
+
+
+def found(s, vuln):
+    return s.scalar(select(Finding).where(Finding.vuln_id == vuln))
+
+
+def pack_now(s, a):
+    return evidence.build_pack(s, a.org_id, now() - timedelta(days=90), now() + timedelta(minutes=1))
+
+
+def test_the_rematch_stores_the_fixs_release_date_and_the_pack_reads_it_from_the_finding(env):
+    s, a, rematch, _ = windows_pc(env)
+    msrc(s, "CVE-2026-0201", "2026-11-10")
+    rematch()
+    assert found(s, "CVE-2026-0201").released == date(2026, 11, 10)
+    s.execute(delete(Advisory))  # the report reads the finding, not the advisory table (rule 12)
+    s.commit()
+    assert row(pack_now(s, a), "CVE-2026-0201")["released"] == "2026-11-10"
+
+
+def test_a_release_date_on_a_finding_that_stays_open_only_ever_moves_earlier(env):
+    # a feed that restates a fix with a later date can't buy time; an earlier date is a stricter truth and is taken
+    s, a, rematch, _ = windows_pc(env)
+    msrc(s, "CVE-2026-0202", "2026-11-10")
+    rematch()
+    msrc(s, "CVE-2026-0202", "2026-11-25")
+    rematch()
+    assert found(s, "CVE-2026-0202").released == date(2026, 11, 10)
+    msrc(s, "CVE-2026-0202", "2026-11-03")
+    rematch()
+    assert found(s, "CVE-2026-0202").released == date(2026, 11, 3)
+    msrc(s, "CVE-2026-0202", None)  # and a date the feed stops giving stays as it was
+    rematch()
+    assert found(s, "CVE-2026-0202").released == date(2026, 11, 3)
+
+
+def test_a_finding_that_comes_back_takes_its_release_date_afresh(env):
+    # a later fix replaced the first: the host that installed the first is exposed anew, by the later fix's date
+    s, a, _, on_build = windows_pc(env)
+    msrc(s, "CVE-2026-0203", "2026-10-13")
+    on_build("10.0.26100.100")
+    on_build("10.0.26100.200")
+    assert found(s, "CVE-2026-0203").status == "resolved"
+    msrc(s, "CVE-2026-0203", "2026-11-10", fixed="10.0.26100.300")
+    on_build("10.0.26100.200")
+    f = found(s, "CVE-2026-0203")
+    assert (f.status, f.released) == ("open", date(2026, 11, 10))
+
+
+def test_findings_resolved_before_the_upgrade_get_their_facts_once_from_the_stored_advisories(env):
+    s, a = fleet(env)
+    advisory(s, "MSRC-CVE-2026-0204-1", "2026-11-10")
+    finding(s, a, "CVE-2026-0204", day("2026-11-12"), closed=day("2026-11-20"), ids=["MSRC-CVE-2026-0204-1"])
+    finding(s, a, "CVE-2026-0205", day("2026-11-12"), closed=day("2026-11-20"), ids=["DEBIAN-CVE-2026-0205"], eco="Debian:12", package="openssl")
+    assert scan.backfill_vendor_facts(s) == 1
+    assert [found(s, v).released for v in ("CVE-2026-0204", "CVE-2026-0205")] == [date(2026, 11, 10), None]
+    s.execute(update(Finding).values(released=date(2026, 11, 1)))  # a date already held is never overwritten by the fill
+    s.commit()
+    assert scan.backfill_vendor_facts(s) == 0
+
+
+def test_the_feed_update_fills_old_findings_once_and_only_after_every_feed_was_read(env, monkeypatch):
+    from nimstead import feeds
+    s, a = fleet(env)
+    s.add(InstalledPackage(asset_id=a.id, ecosystem="Windows", name=WIN_FULL, version="10.0.26100.100"))
+    advisory(s, "MSRC-CVE-2026-0206-1", "2026-11-10")
+    finding(s, a, "CVE-2026-0206", day("2026-11-12"), closed=day("2026-11-20"), ids=["MSRC-CVE-2026-0206-1"])
+    s.merge(Advisory(id="RELEASE-BACKFILL", ecosystem="State", package="release-clock", modified="", record={}))  # as the migration leaves it
+    s.commit()
+    monkeypatch.setattr(feeds, "rescan", lambda *a, **k: {})
+    for name in ("sync_kev", "sync_epss", "sync_nvd", "sync_metasploit", "sync_exploitdb", "sync_loldrivers"):
+        monkeypatch.setattr(feeds, name, lambda *a, **k: 0)
+    monkeypatch.setattr(feeds, "sync_office", lambda *a, **k: {})
+    monkeypatch.setattr(feeds.updates, "check", lambda session: {})
+
+    def down(*a, **k):
+        raise OSError("Microsoft's feed is down")
+    monkeypatch.setattr(feeds, "sync_msrc", down)
+    assert "release_backfill" not in feeds.update_all(s)  # the rows may not hold the new fields yet: wait for a whole update
+    assert found(s, "CVE-2026-0206").released is None
+    monkeypatch.setattr(feeds, "sync_msrc", lambda *a, **k: {})
+    assert feeds.update_all(s)["release_backfill"] == 1
+    assert found(s, "CVE-2026-0206").released == date(2026, 11, 10)
+    assert "release_backfill" not in feeds.update_all(s)  # once
+

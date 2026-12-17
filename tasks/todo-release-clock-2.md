@@ -79,7 +79,7 @@ IASME's guidance on vendor words: not found, what was tried is recorded there.
   - Verify: `uv run pytest -q tests/test_migrations.py` (or the file the existing migration tests live in).
   - Files: `api/src/nimstead/db.py`, `api/migrations/versions/<new>.py`, its test.
 
-- [ ] **T4 The re-match writes `released`; the pack reads it** (M). Microsoft's stored date only, as V1.
+- [x] **T4 The re-match writes `released`; the pack reads it** (M). Microsoft's stored date only, as V1.
   - Acceptance: a test that fails first: after a re-match a Windows finding's row holds the date, and the pack prints
     it without reading the advisory table.
   - Acceptance: every V1 test passes unchanged; `release_dates` and the query's `CASE` are deleted.

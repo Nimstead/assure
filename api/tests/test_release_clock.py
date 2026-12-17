@@ -2,7 +2,7 @@
 import random
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import sessionmaker
 from test_api import enrol, user
 
@@ -242,3 +242,50 @@ def test_an_exposure_has_no_fixed_version_and_is_late_all_the_same(env):
     finding(s, a, "NIM-EXPOSED-TELNET", END - timedelta(days=20), eco="Network", package="tcp/23 Telnet", cvss=9.0, fixed=None)
     m = pack(s, a)["metrics"]
     assert (m["ce_in_scope_overdue"], m["ce_open_no_fix"]) == (1, 0)
+
+
+def eol(s, a, opened, priority="fix-now", **kw):
+    """An end-of-support finding as scan.py stores it: fix-now once support has ended, planned while it is only ending."""
+    return finding(s, a, "EOL:win10-22h2", opened, eco="Lifecycle", package="Windows 10 22H2", cvss=None, fixed=None, priority=priority, **kw)
+
+
+def test_open_unsupported_software_fails_the_control_with_nothing_else_wrong(env):
+    s, a = fleet(env)
+    finding(s, a, "CVE-2026-0091", END - timedelta(days=5), closed=END - timedelta(days=4), eco="Debian:12", package="openssl")
+    assert ce(pack(s, a))["status"] == "met"
+    eol(s, a, END - timedelta(days=2))
+    p = pack(s, a)
+    assert ce(p)["status"] == "not_met" and p["metrics"]["ce_unsupported_open"] == 1
+    assert p["metrics"]["ce_in_scope_overdue"] == 0  # it is its own count, not a late update
+
+
+def test_unsupported_software_is_not_met_even_with_no_other_activity(env):
+    s, a = fleet(env)
+    eol(s, a, END - timedelta(days=2))
+    assert ce(pack(s, a))["status"] == "not_met"
+
+
+def test_support_that_is_ending_or_was_put_right_does_not_fail_the_control(env):
+    s, a = fleet(env)
+    eol(s, a, END - timedelta(days=2), priority="planned")
+    p = pack(s, a)
+    assert ce(p)["status"] == "no_activity" and p["metrics"]["ce_unsupported_open"] == 0
+    s.execute(update(Finding).values(priority="fix-now", status="resolved"))  # ended, then upgraded away
+    s.commit()
+    assert pack(s, a)["metrics"]["ce_unsupported_open"] == 0
+
+
+def test_a_real_windows_10_host_fails_the_control_until_it_has_extended_updates(env):
+    # the whole path: the agent's report, lifecycle.py's verdict, scan.py's priority, the pack's count
+    c = user(env)
+    token = c.post("/api/enroll-tokens").json()["token"]
+    h = {"Authorization": f"Bearer {c.post('/api/agent/enroll', json={'token': token, 'hostname': 'pc-10', 'ecosystem': 'Windows'}).json()['agent_key']}"}
+
+    def report(esu):
+        assert c.post("/api/agent/inventory", headers=h, json={"ecosystem": "Windows", "facts": {"edition_id": "Professional", "esu": esu}, "packages": [
+            {"ecosystem": "Windows", "name": "Windows 10 Version 22H2 for x64-based Systems", "version": "10.0.19045.6456", "source": None}]}).status_code == 200
+        r = c.get("/api/evidence/report").json()
+        return r["metrics"]["ce_unsupported_open"], next(x["status"] for x in r["controls"] if x["framework"] == "UK Cyber Essentials")
+
+    assert report(False) == (1, "not_met")
+    assert report(True)[0] == 0

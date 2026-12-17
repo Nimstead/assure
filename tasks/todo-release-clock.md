@@ -49,7 +49,7 @@ Commands run from `api/` unless they say otherwise.
   - Verify: `uv run pytest -q tests/test_evidence.py`.
   - Files: `api/src/nimstead/evidence.py`, `api/tests/test_evidence.py`. Depends on: T4. Size: S.
 
-- [ ] **T6 Unsupported software fails the control** — `ce_unsupported_open`.
+- [x] **T6 Unsupported software fails the control** — `ce_unsupported_open`.
   - Acceptance: one open ended end-of-support finding makes the control `not_met` with nothing else wrong; an
     approaching end of support doesn't; a machine enrolled in extended updates doesn't; `no_activity` never hides it.
   - Verify: `uv run pytest -q tests/test_evidence.py tests/test_lifecycle.py`.

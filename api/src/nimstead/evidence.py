@@ -353,7 +353,8 @@ def _pem(pub) -> bytes:
 # --- evidence pack ---------------------------------------------------------
 
 def _controls(m: dict, sla: dict) -> list[dict]:
-    ce_ok = m["ce_in_scope_resolved"] == m["ce_in_scope_resolved_in_14d"] and m["ce_in_scope_overdue"] == 0
+    # the scheme wants unsupported software gone, whatever the dates of anything else
+    ce_ok = m["ce_in_scope_resolved"] == m["ce_in_scope_resolved_in_14d"] and m["ce_in_scope_overdue"] == 0 and m["ce_unsupported_open"] == 0
     sla_ok = m["overdue_open"] == 0
     scanned = m["assets_reporting"] == m["assets"] and m["assets"] > 0
     st = lambda ok: "met" if ok else "not_met"  # noqa: E731
@@ -467,7 +468,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
     rows, ttr = [], []
     m = dict.fromkeys(["resolved", "resolved_within_sla", "overdue_open", "ce_in_scope_resolved",
                        "ce_in_scope_resolved_in_14d", "ce_in_scope_overdue", "ce_from_release", "ce_from_detection", "ce_unscored",
-                       "ce_open_no_fix",
+                       "ce_open_no_fix", "ce_unsupported_open",
                        "critical_overdue_30d"], 0)
     for f in findings:
         if f.id not in opened:
@@ -505,6 +506,9 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
             no_fix = not f.fixed_version and f.ecosystem not in NOT_UPDATES
             m["ce_in_scope_overdue"] += ce and ce_late and not no_fix
             m["ce_open_no_fix"] += ce and ce_late and no_fix
+            # software past its vendor's end of support: scan.py ranks an ended product fix-now and one that is only
+            # ending planned, and nothing else sets an end-of-support finding's priority
+            m["ce_unsupported_open"] += f.ecosystem == "Lifecycle" and f.priority == "fix-now"
             m["critical_overdue_30d"] += ((f.cvss or 0) >= 9 or f.kev) and days > 30
         counted = ce and (closed or f.status == "open")  # an accepted finding is judged by neither clock
         if counted:

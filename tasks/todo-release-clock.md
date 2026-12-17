@@ -83,29 +83,31 @@ Commands run from `api/` unless they say otherwise.
   - Verify: `cd web && npm test && npm run build && npm run e2e` (axe at 1440 and 375, light and dark, unchanged tests).
   - Files: `web/src/evidence.tsx`, `web/src/settings.tsx`, `web/src/lib.ts`, the page's unit test. Depends on: T7. Size: M.
 
-- [ ] **T9 Fettle's 15 cases** — each tied to a named Assure test, given a new one, or marked not applicable with why.
+- [x] **T9 Fettle's 15 cases** — each tied to a named Assure test, given a new one, or marked not applicable with why.
   - Acceptance: the table below is filled in. New tests go in `api/tests/test_fettle_corpus.py` only for cases no
     existing test covers; if none are needed the file isn't created.
   - Verify: `uv run pytest -q` for any test added.
   - Files: this file, `api/tests/test_fettle_corpus.py` (maybe). Depends on: T3 (cases 7 to 10). Size: S.
 
-  | # | Fettle's case | First guess | Assure test or reason |
-  |---|---|---|---|
-  | 1 | Exact identity below the fixed version is affected | covered | |
-  | 2 | Similar name, different identity: unknown | covered (`test_winapps.py` near-misses) | |
-  | 3 | An unapproved mapping can't confirm a finding | check: curated-app evidence labels | |
-  | 4 | A version at the fixed boundary is not affected | covered (comparator tables) | |
-  | 5 | Unsupported version syntax is unknown, not sorted as text | check | |
-  | 6 | Partial or stale coverage: unknown now, history kept | covered (engine: closes only on evidence) | |
-  | 7 | Release + 14 days exactly, and just after | new in T3 | |
-  | 8 | No release date: no fresh 14-day clock passed off as the scheme's | new in T3 | |
-  | 9 | A missing severity isn't a vendor's "no detail" | new in T4 (named count) | |
-  | 10 | A shorter customer deadline keeps its own label | new in T3 (Findings unchanged) | |
-  | 11 | A successful run with no new observation is pending | covered (`test_remediate.py`) | |
-  | 12 | Fixed but restart pending isn't verified | covered (runtime holds, 0.14.0) | |
-  | 13 | A revoked or expired exception can't hide an item | covered (acceptance expiry) | |
-  | 14 | A replayed import makes no second interpretation | check: replayed agent inventory | |
-  | 15 | A malformed or future-dated payload makes no trusted report | check: future-dated inventory | |
+  | # | Fettle's case | Assure test, or why not |
+  |---|---|---|
+  | 1 | Exact identity below the fixed version is affected | `test_match.py::test_agrees_with_osv_oracle`, `::test_the_engine_agrees_with_osv_oracle` |
+  | 2 | Similar name, different identity: unknown | `test_winapps.py::test_identify_batch_near_misses`; `test_match.py::test_wrong_ecosystem_release_ignored` |
+  | 3 | An unapproved mapping can't confirm a finding | Not applicable: Assure has no customer-made product mappings. Apps are named only by its own shipped table, and a name it doesn't know opens nothing |
+  | 4 | A version at the fixed boundary is not affected | `test_match.py::test_range_order_and_the_fix_it_names`, `::test_backport_not_flagged` |
+  | 5 | Unsupported version syntax is unknown, not sorted as text | `test_match.py::test_an_incomparable_version_is_logged_not_silent`, `::test_last_affected_and_unsupported` |
+  | 6 | Partial or stale coverage: unknown now, history kept | `test_engine_linux.py::test_a_partial_read_closes_nothing_and_says_why_then_a_full_read_closes`; `test_asset_contracts.py::test_partial_inventory_and_missing_facts_retain_prior_data` |
+  | 7 | Release + 14 days exactly, and just after | New: `test_release_clock.py::test_a_fix_on_the_fourteenth_day_after_release_is_within_and_the_next_day_is_late`, `::test_an_open_finding_is_late_the_day_after_the_fourteenth` |
+  | 8 | No release date: no fresh 14-day clock passed off as the scheme's | New: `::test_a_finding_with_no_release_date_is_counted_from_detection_and_says_so` (the row and two counts say which clock) |
+  | 9 | A missing severity isn't a vendor's "no detail" | New: `::test_an_advisory_finding_with_no_score_is_in_scope_and_counted_as_unscored`. Differs from Fettle on purpose (answered question 5): in scope and named as "no score held", never called the vendor's silence |
+  | 10 | A shorter customer deadline keeps its own label | New: `::test_an_old_missing_update_is_past_14_days_the_day_it_is_first_reported` (Overdue and the priority deadline don't move); `test_evidence.py::test_org_sla_and_new_framework_mappings_are_in_the_pack` |
+  | 11 | A successful run with no new observation is pending | `test_remediate.py::test_full_lifecycle_verified_by_inventory`, `::test_an_applied_job_that_is_never_verified_times_out_and_frees_the_fix` |
+  | 12 | Fixed but restart pending isn't verified | `test_runtime.py::test_a_fix_on_disk_stays_open_until_the_program_restarts`; `test_engine.py::test_t16_a_pending_restart_is_reported_as_pending_never_as_fixed` |
+  | 13 | A revoked or expired exception can't hide an item | `test_evidence.py::test_risk_acceptance_is_recorded_and_expires`; `test_remediate.py::test_accepting_a_finding_mid_verification_is_not_a_fix` |
+  | 14 | A replayed import makes no second interpretation | `test_evidence.py::test_an_unchanged_inventory_is_written_once_a_day`; `test_engine.py::test_t34_same_inventory_and_content_same_verdicts_whatever_the_order` |
+  | 15 | A malformed or future-dated payload makes no trusted report | Malformed: `test_containers.py::test_malformed_bodies_change_nothing`, `test_engine.py::test_inventory_drops_a_bad_document_but_never_the_packages_and_forgets_the_last_one`. Future-dated: not applicable, every evidence time is the server's own clock at receipt (`engine/collection.py:159`, `scan.py`), never a time the payload claims |
+
+  No new test file: cases 7 to 10 are the new tests in `api/tests/test_release_clock.py`; the rest were already held.
 
 - [ ] **T10 Docs**
   - Acceptance: `evidence-format.md` lists every new metric and row field and the changed meaning of the three kept

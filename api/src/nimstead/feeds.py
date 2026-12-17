@@ -54,7 +54,8 @@ METASPLOIT_URL = "https://raw.githubusercontent.com/rapid7/metasploit-framework/
 EXPLOITDB_URL = "https://gitlab.com/exploit-database/exploitdb/-/raw/main/files_exploits.csv"
 MSRC_URL = "https://api.msrc.microsoft.com/cvrf/v3.0/"  # "updates" lists months; "cvrf/{ID}" is one month
 MSRC_APPS_MONTHS = 60  # the hourly update also reads 5 years before the usual 12 months, for Microsoft apps only (DECISIONS 114)
-KEEP = ("id", "aliases", "upstream", "withdrawn", "summary", "severity", "modified")
+# `published` and `related`: a vendor notice's own date and the CVEs it names, for the fix's release date (DECISIONS 193)
+KEEP = ("id", "aliases", "upstream", "related", "withdrawn", "summary", "severity", "modified", "published")
 
 
 def _client(client):

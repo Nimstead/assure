@@ -44,6 +44,17 @@ def test_osv_upsert_and_incremental_skip():
     assert count(s, Advisory) == 4
 
 
+def test_a_notices_own_date_and_the_cves_it_names_are_kept():
+    """The fix's release date is the notice's `published` (tasks/spec-release-clock-2.md, rule 9), and `related` is where an
+    Ubuntu CVE record names its notice. Neither changes `modified`, so an unchanged record is still skipped."""
+    s = make_sessionmaker("sqlite://")()
+    usn = rec("USN-7000-1", "2024-09-12") | {"published": "2024-09-12T10:01:43Z", "related": ["CVE-2024-1", "CVE-2024-2"]}
+    sync_osv(s, ["Ubuntu"], client(zip_of(usn)))
+    stored = s.get(Advisory, ("USN-7000-1", "Ubuntu:22.04", "openssl")).record
+    assert (stored["published"], stored["related"]) == ("2024-09-12T10:01:43Z", ["CVE-2024-1", "CVE-2024-2"])
+    assert sync_osv(s, ["Ubuntu"], client(zip_of(usn))) == {"inserted": 0, "updated": 0, "skipped": 2}
+
+
 def test_a_record_in_two_ecosystems_zips_is_stored_once_whichever_zip_comes_second():
     """Seen on a real sync: GHSA-3644-q5cj-c5c7 names a PyPI and an npm package and is in both zips, so npm after PyPI failed on
     the PyPI row it inserted again, and with both in use every hourly npm update was skipped."""

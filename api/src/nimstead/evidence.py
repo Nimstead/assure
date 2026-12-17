@@ -7,7 +7,7 @@ import json
 import os
 import re
 import zipfile
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
@@ -375,7 +375,8 @@ def _controls(m: dict, sla: dict) -> list[dict]:
          # every count that can move a reader's judgement of the number is in the sentence, and what the number is not
          "evidence": f"{m['ce_in_scope_resolved_in_14d']}/{m['ce_in_scope_resolved']} in-scope fixes within 14 days; {m['ce_in_scope_overdue']} open past 14 days; "
                      f"{m['ce_unsupported_open']} open findings for software past its end of support (unsupported software), {m['ce_unsupported_accepted']} more accepted. "
-                     f"{m['ce_from_release']} counted from the vendor's release date, {m['ce_from_detection']} from detection (no release date read, a date later than detection, or a finding that came back after a fix). "
+                     f"{m['ce_from_release']} counted from the vendor's release date, {m['ce_from_fix_seen']} from the day Nimstead first saw a fix for a finding that had none, "
+                     f"{m['ce_from_detection']} from detection (no release date read, a date later than detection on a finding that always had a fix, or a finding that came back after a fix). "
                      f"In scope: CVSS 7 or more, known exploited (Nimstead's addition), or an update with no score held ({m['ce_unscored']}). "
                      f"{m['ce_open_no_fix']} more, past 14 days with no fix known to Nimstead, are not counted as late. "
                      "Nimstead's count of what it reads, by CVSS score and not vendors' severity ratings: not an assessor's test, "
@@ -393,7 +394,8 @@ def _controls(m: dict, sla: dict) -> list[dict]:
         {"framework": "PCI DSS v4.0.1", "control": "6.3.3", "requirement": "Critical security patches installed within one month of release",
          "status": st(m["critical_overdue_30d"] == 0),
          "evidence": f"{m['critical_overdue_30d']} critical findings open past 30 days ({m['critical_from_release']} open critical findings "
-                     f"counted from the vendor's release date, {m['critical_from_detection']} from detection: no release date read, a date later than detection, or a finding that came back after a fix)"},
+                     f"counted from the vendor's release date, {m['critical_from_fix_seen']} from the day a fix was first seen, {m['critical_from_detection']} from detection: "
+                     "no release date read, a date later than detection on a finding that always had a fix, or a finding that came back after a fix)"},
         {"framework": "SOC 2 (TSC 2017)", "control": "CC7.1", "requirement": "Detection and monitoring procedures identify susceptibilities to newly discovered vulnerabilities",
          "status": st(scanned and sla_ok), "evidence": f"{m['assets_reporting']}/{m['assets']} assets with a report timestamp in or after the period, assessed against stored advisories; {m['overdue_open']} findings past SLA"},
         {"framework": "SOC 2 (TSC 2017)", "control": "CC8.1", "requirement": "Changes are authorised, tested and approved before implementation",
@@ -416,6 +418,29 @@ def _controls(m: dict, sla: dict) -> list[dict]:
 NOT_UPDATES = frozenset({"Lifecycle", "WinConfig", "LinuxConfig", "WinDriver", "External", "Network"})
 
 
+def ce_clock(first_seen: datetime, released: date | None, fix_seen: datetime | None, came_back: bool) -> tuple[str, date | datetime]:
+    """Return the name and start of the count Cyber Essentials' 14 days and PCI DSS's month run from, for one finding.
+
+    first_seen is the detection, or the return of a finding that came back (came_back). released is the vendor's release
+    date of the fix and fix_seen the moment a fix first appeared for a finding watched without one; either may be None.
+    In order: a release date on or before detection starts the count, unless the finding came back (it is then timed from
+    its return, DECISIONS 137). A release date after detection is used only when Nimstead saw the finding without a fix:
+    otherwise a feed's later date could buy time. With no release date, a fix seen arriving starts it that day. Otherwise
+    detection. Returns ("release", date), ("fix_seen", datetime) or ("detection", datetime)."""
+    day = first_seen.date()
+    if released is not None and ((released <= day and not came_back) or (released > day and fix_seen is not None)):
+        return "release", released
+    if released is None and fix_seen is not None and fix_seen > first_seen:
+        return "fix_seen", fix_seen
+    return "detection", first_seen
+
+
+def days_since(since: date | datetime, stop: datetime) -> float:
+    """Days from a count's start (ce_clock) to stop. From a release date, whole UTC days: a fix on the 14th day after it
+    is within, whatever the hour. From a moment, the elapsed time."""
+    return (stop - since).total_seconds() / 86400 if isinstance(since, datetime) else (stop.date() - since).days
+
+
 def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_entries: bool = True) -> dict:
     """Build the evidence dictionary for org_id and inclusive period start through end.
 
@@ -433,7 +458,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
     # counted on its own, so "assets" matches the Assets page (DECISIONS 133)
     assets = [a for a in every if a.kind != "device"]
     findings = s.execute(select(Finding.id, Finding.asset_id, Finding.vuln_id, Finding.package, Finding.status, Finding.priority,
-                                Finding.cvss, Finding.kev, Finding.ecosystem, Finding.fixed_version, Finding.released,
+                                Finding.cvss, Finding.kev, Finding.ecosystem, Finding.fixed_version, Finding.released, Finding.fix_seen,
                                 ).where(Finding.org_id == org_id, Finding.first_seen <= end)).all()
     host = {a.id: "device" if a.kind == "device" else a.hostname for a in every}
     sla_by_priority = sla_days(org)
@@ -458,9 +483,9 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
     sla_at = sla_history(s, org_id)
     rows, ttr = [], []
     m = dict.fromkeys(["resolved", "resolved_within_sla", "overdue_open", "ce_in_scope_resolved",
-                       "ce_in_scope_resolved_in_14d", "ce_in_scope_overdue", "ce_from_release", "ce_from_detection", "ce_unscored",
-                       "ce_open_no_fix", "ce_unsupported_open", "ce_unsupported_accepted",
-                       "critical_overdue_30d", "critical_from_release", "critical_from_detection"], 0)
+                       "ce_in_scope_resolved_in_14d", "ce_in_scope_overdue", "ce_from_release", "ce_from_fix_seen", "ce_from_detection",
+                       "ce_unscored", "ce_open_no_fix", "ce_unsupported_open", "ce_unsupported_accepted",
+                       "critical_overdue_30d", "critical_from_release", "critical_from_fix_seen", "critical_from_detection"], 0)
     for f in findings:
         if f.id not in opened:
             continue  # no ledger record: not evidence (counted in metrics below)
@@ -477,13 +502,10 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
         ce = f.kev or (f.cvss or 0) >= 7 or unscored
         within = days <= sla
         # Cyber Essentials allows 14 days from the vendor's release and PCI DSS 6.3.3 a month, so that date starts their
-        # counts where one is held.
-        # A finding that came back is timed from its return (DECISIONS 137). A date after our own first detection is
-        # never used: the feed's date can move later (a later month restating a CVE), and that must not buy time.
+        # counts where one is held and may be used (ce_clock)
         rel = f.released  # stored by the re-match from the vendor's records (scan.vendor_facts)
-        by_release = rel is not None and f.id not in reopened and rel <= first_seen.date()
-        # from a release, whole UTC days: a fix on the 14th day after it is within, whatever the hour
-        age = ((closed or end).date() - rel).days if by_release else days
+        clock, since = ce_clock(first_seen, rel, f.fix_seen, f.id in reopened)
+        age = days_since(since, closed or end)
         ce_late = age > 14
         if closed:
             m["resolved"] += 1
@@ -505,19 +527,19 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
             m["ce_unsupported_open"] += f.ecosystem == "Lifecycle" and f.priority == "fix-now"
             if (f.cvss or 0) >= 9 or f.kev:
                 m["critical_overdue_30d"] += age > 30
-                m["critical_from_release" if by_release else "critical_from_detection"] += 1
+                m["critical_from_" + clock] += 1
         elif f.status == "accepted":  # a recorded decision, so it doesn't fail the control; the scheme has no such allowance, so it is said
             m["ce_unsupported_accepted"] += f.ecosystem == "Lifecycle" and f.priority == "fix-now"
         counted = ce and (closed or f.status == "open")  # an accepted finding is judged by neither clock
         if counted:
-            m["ce_from_release" if by_release else "ce_from_detection"] += 1
+            m["ce_from_" + clock] += 1
             m["ce_unscored"] += unscored
         rows.append({
             "vuln_id": f.vuln_id, "package": f.package, "host": host.get(f.asset_id, "?"), "priority": f.priority,
             "cvss": f.cvss, "kev": f.kev, "status": "resolved" if closed else f.status,
             "first_seen": first_seen.isoformat(), "resolved_at": closed.isoformat() if closed else None,
             "released": rel.isoformat() if rel else None,
-            "ce_clock": ("release" if by_release else "detection") if counted else None,
+            "ce_clock": clock if counted else None,
             "days_open": round(days, 1), "sla_days": sla, "within_sla": within,
         })
     m["findings_without_ledger_record"] = sum(1 for f in findings if f.id not in opened)

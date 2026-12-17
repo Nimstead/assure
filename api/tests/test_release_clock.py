@@ -315,7 +315,8 @@ def test_the_sentence_gives_every_count_a_reader_needs_to_judge_the_number(env):
     finding(s, a, "EOL:win10-22h2", END - timedelta(days=2), eco="Lifecycle", package="Windows 10 22H2", cvss=None, fixed=None, priority="fix-now")
     text = ce(pack(s, a))["evidence"]
     for part in ("1/1 in-scope fixes within 14 days", "2 open past 14 days", "1 open findings for software past its end of support (unsupported software), 0 more accepted",
-                 "1 counted from the vendor's release date, 3 from detection (no release date read, a date later than detection, or a finding that came back after a fix)", "no score held (1)",
+                 "1 counted from the vendor's release date, 0 from the day Nimstead first saw a fix for a finding that had none, "
+                 "3 from detection (no release date read, a date later than detection on a finding that always had a fix, or a finding that came back after a fix)", "no score held (1)",
                  "1 more, past 14 days with no fix known to Nimstead, are not counted as late", "a different measure from the priority deadlines"):
         assert part in text, (part, text)
 
@@ -343,7 +344,7 @@ def test_pci_6_3_3_counts_its_month_from_the_release_date_where_one_is_held(env)
     assert (m["critical_overdue_30d"], m["critical_from_release"], m["critical_from_detection"]) == (1, 2, 1)
     pci = next(c for c in p["controls"] if c["control"] == "6.3.3")
     assert pci["status"] == "not_met"
-    assert "1 critical findings open past 30 days (2 open critical findings counted from the vendor's release date, 1 from detection: no release date read," in pci["evidence"]
+    assert "1 critical findings open past 30 days (2 open critical findings counted from the vendor's release date, 0 from the day a fix was first seen, 1 from detection: no release date read," in pci["evidence"]
 
 
 # Review and mutation check (T11)
@@ -453,18 +454,6 @@ def test_a_late_fix_counts_as_late_whether_or_not_its_fixed_version_was_recorded
     finding(s, a, "CVE-2026-0144", END - timedelta(days=40), closed=END - timedelta(days=10), eco="Ubuntu:24.04", package="vim", fixed=None)
     m = pack(s, a)["metrics"]
     assert (m["ce_in_scope_resolved"], m["ce_in_scope_resolved_in_14d"], m["ce_open_no_fix"]) == (1, 0, 0)
-
-
-def test_once_a_fix_is_known_the_finding_is_counted_from_its_detection(env):
-    # a known limit (DECISIONS 190): the day the fix appeared isn't recorded, so the finding is late at once
-    s, a = fleet(env)
-    finding(s, a, "CVE-2026-0145", END - timedelta(days=20), eco="Ubuntu:24.04", package="vim", fixed=None)
-    m = pack(s, a)["metrics"]
-    assert (m["ce_in_scope_overdue"], m["ce_open_no_fix"]) == (0, 1)
-    s.execute(update(Finding).values(fixed_version="2:9.1.0016-1ubuntu7.9"))
-    s.commit()
-    m = pack(s, a)["metrics"]
-    assert (m["ce_in_scope_overdue"], m["ce_open_no_fix"]) == (1, 0)
 
 
 # --- Round 2 (tasks/spec-release-clock-2.md): the re-match stores the vendor's facts on the finding ---
@@ -589,3 +578,92 @@ def test_the_feed_update_fills_old_findings_once_and_only_after_every_feed_was_r
     assert found(s, "CVE-2026-0206").released == date(2026, 11, 10)
     assert "release_backfill" not in feeds.update_all(s)  # once
 
+
+def nofix(s, cve):
+    """A vulnerability Microsoft has listed with no fixed build yet."""
+    msrc(s, cve, None)
+    s.execute(update(Advisory).where(Advisory.id == f"MSRC-{cve}-1").values(record={
+        **s.get(Advisory, (f"MSRC-{cve}-1", "Windows", WIN_FULL)).record,
+        "affected": [{"package": {"ecosystem": "Windows", "name": WIN_FULL}, "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}]}]}]}))
+    s.commit()
+
+
+def backdate(s, vuln, days):
+    """Move a finding's detection back, in the finding and in the ledger the pack reads its times from."""
+    from nimstead.db import LedgerEntry
+    f = found(s, vuln)
+    f.first_seen -= timedelta(days=days)
+    for e in s.scalars(select(LedgerEntry).where(LedgerEntry.subject == f.id)):
+        e.ts = (datetime.fromisoformat(e.ts) - timedelta(days=days)).isoformat()
+    s.commit()
+
+
+def test_a_fix_that_arrives_starts_the_count_at_its_release_not_at_our_detection(env):
+    # R2: open for 20 days with nothing to install, then the vendor releases the fix: 14 days run from that release
+    s, a, rematch, _ = windows_pc(env)
+    nofix(s, "CVE-2026-0211")
+    rematch()
+    backdate(s, "CVE-2026-0211", 20)
+    assert pack_now(s, a)["metrics"]["ce_open_no_fix"] == 1
+    msrc(s, "CVE-2026-0211", (now() - timedelta(days=5)).date().isoformat())
+    rematch()
+    p = pack_now(s, a)
+    assert (p["metrics"]["ce_in_scope_overdue"], p["metrics"]["ce_open_no_fix"], row(p, "CVE-2026-0211")["ce_clock"]) == (0, 0, "release")
+    found(s, "CVE-2026-0211").released = (now() - timedelta(days=15)).date()  # and 15 days after that release it is late
+    s.commit()
+    assert pack_now(s, a)["metrics"]["ce_in_scope_overdue"] == 1
+
+
+def test_a_fix_that_arrives_with_no_vendor_date_starts_the_count_the_day_it_was_seen(env):
+    s, a, rematch, _ = windows_pc(env)
+    nofix(s, "CVE-2026-0212")
+    rematch()
+    backdate(s, "CVE-2026-0212", 20)
+    assert found(s, "CVE-2026-0212").fix_seen is None
+    msrc(s, "CVE-2026-0212", None)
+    rematch()
+    f, p = found(s, "CVE-2026-0212"), pack_now(s, a)
+    assert f.fix_seen is not None and f.fixed_version == "10.0.26100.200"
+    assert (p["metrics"]["ce_in_scope_overdue"], p["metrics"]["ce_from_fix_seen"], row(p, "CVE-2026-0212")["ce_clock"]) == (0, 1, "fix_seen")
+    f.fix_seen -= timedelta(days=15)  # 15 days after the fix was first seen, it is late
+    s.commit()
+    assert pack_now(s, a)["metrics"]["ce_in_scope_overdue"] == 1
+
+
+def test_a_finding_first_seen_with_its_fix_never_has_a_fix_seen_day(env):
+    # only a finding Nimstead watched without a fix can say when one arrived; for the rest a date after detection
+    # still isn't used (test_a_release_date_after_our_own_first_detection_is_not_used)
+    s, a, rematch, _ = windows_pc(env)
+    msrc(s, "CVE-2026-0213", None)
+    rematch()
+    rematch()
+    assert found(s, "CVE-2026-0213").fix_seen is None
+    backdate(s, "CVE-2026-0213", 20)
+    assert (pack_now(s, a)["metrics"]["ce_in_scope_overdue"], row(pack_now(s, a), "CVE-2026-0213")["ce_clock"]) == (1, "detection")
+
+
+def test_a_finding_that_comes_back_forgets_the_fix_it_once_waited_for(env):
+    s, a, rematch, on_build = windows_pc(env)
+    nofix(s, "CVE-2026-0214")
+    rematch()
+    msrc(s, "CVE-2026-0214", None)
+    rematch()
+    assert found(s, "CVE-2026-0214").fix_seen is not None
+    on_build("10.0.26100.200")
+    on_build("10.0.26100.100")
+    f = found(s, "CVE-2026-0214")
+    assert (f.status, f.fix_seen) == ("open", None)
+    assert row(pack_now(s, a), "CVE-2026-0214")["ce_clock"] == "detection"  # timed from its return (DECISIONS 137)
+
+
+def test_pci_counts_a_fix_that_arrived_from_the_day_it_was_seen_too(env):
+    s, a, rematch, _ = windows_pc(env)
+    nofix(s, "CVE-2026-0215")
+    rematch()
+    backdate(s, "CVE-2026-0215", 40)
+    msrc(s, "CVE-2026-0215", None)
+    rematch()
+    s.execute(update(Finding).where(Finding.vuln_id == "CVE-2026-0215").values(cvss=9.8))
+    s.commit()
+    m = pack_now(s, a)["metrics"]
+    assert (m["critical_overdue_30d"], m["critical_from_fix_seen"]) == (0, 1)

@@ -87,7 +87,7 @@ IASME's guidance on vendor words: not found, what was tried is recorded there.
   - Verify: `tests/test_release_clock.py`; report time at 2,000 Windows hosts within 5% of `main` before V1.
   - Files: `scan.py`, `evidence.py`, `tests/test_release_clock.py`, `tests/test_scan.py`.
 
-- [ ] **T5 A fix that arrives starts the clock** (S). `fix_seen`, and rule 10.
+- [x] **T5 A fix that arrives starts the clock** (S). `fix_seen`, and rule 10.
   - Acceptance: tests failing first: an open finding with no fix gains one, with a release date after detection: it is
     counted from release. The same with no date: from the day the fix was seen, `ce_clock` `fix_seen`. A release date
     after detection on a finding that always had a fix: from detection, as V1.

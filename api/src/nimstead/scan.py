@@ -285,6 +285,7 @@ def rescan(s: Session, asset: Asset, inventory_received: bool = True, cache: dic
         for f in s.scalars(select(Finding).where(Finding.asset_id == asset.id))
     }
     prior = [k for k, f in existing.items() if f.status in ("open", "accepted")]  # before this rescan changes them
+    was_open = set(prior)
     rv = runtime.view(s, asset, t)  # what runs (DECISIONS 161): every state unknown for a host that never sent a read
     binaries = defaultdict(list)  # source package -> its installed binaries: findings name sources, the agent's lists binaries
     for p in pkgs:
@@ -370,13 +371,15 @@ def rescan(s: Session, asset: Asset, inventory_received: bool = True, cache: dic
         elif f.status == "resolved":  # regression: vulnerable version came back
             # a new exposure, timed (and due) from now, as the evidence pack times it; the ledger keeps the first detection
             f.status, f.resolved_at, f.first_seen = "open", None, t
-            f.released = None  # and dated afresh: what it lacks now may be a later fix than the one it installed
+            f.released = f.fix_seen = None  # and dated afresh: what it lacks now may be a later fix than the one it installed
             events.append(("finding_reopened", f))
         elif f.status == "accepted" and f.accepted_until and f.accepted_until < t:
             f.status, f.accepted_until = "open", None
             events.append(("acceptance_expired", f))
         f.installed_version = version  # normalised for WinApp (Python: 3.14-64 -> 3.14.5)
         f.advisory_ids = sorted(m.advisory_ids)
+        if key in was_open and not f.fixed_version and m.fixed:
+            f.fix_seen = t  # watched with nothing to install until now: the fix arrived, and its 14 days start (DECISIONS 194)
         f.fixed_version = m.fixed
         # while a finding stays open its release date only ever moves earlier: a feed restating the fix can't buy time
         if m.released and (f.released is None or m.released < f.released):

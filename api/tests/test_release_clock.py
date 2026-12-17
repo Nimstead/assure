@@ -1,4 +1,6 @@
 """Cyber Essentials counted from the vendor's release date (tasks/spec-release-clock.md)."""
+import csv
+import io
 import json
 import random
 from collections import defaultdict
@@ -486,6 +488,7 @@ def windows_pc(env, build="10.0.26100.100"):
         "collection": {"v": 1, "sources": {"windows_build": {"state": "ok", "count": 1}}},
         "packages": [{"ecosystem": "Windows", "name": WIN_FULL, "version": build, "source": None}]}).status_code == 200
     s = sessionmaker(make_engine(env))()
+    s.info["client"] = c  # the signed-in browser, for the tests that ask the API (api_pc)
     a = s.scalar(select(Asset))
 
     def rematch():
@@ -943,3 +946,132 @@ def test_many_machines_are_counted_and_the_first_few_named(env):
     p = pack(s, a)
     assert p["metrics"]["ce_auto_update_off"] == 7
     assert "on 7 machines (pc-0, pc-1, pc-2, pc-3, pc-4 and 2 more)" in ce(p)["evidence"]
+
+
+# The date on each finding, and the filter (spec R7, rule 13): where people work, by the same rules as the pack
+
+def api_pc(env):
+    """windows_pc and its signed-in client."""
+    s, a, rematch, _ = windows_pc(env)
+    return s, a, rematch, s.info["client"]
+
+
+def api_row(c, vuln, **params):
+    r = c.get("/api/findings", params=params)
+    assert r.status_code == 200, r.text
+    return next((x for x in r.json() if x["vuln_id"] == vuln), None)
+
+
+def test_a_finding_shows_its_release_date_and_the_day_its_14_days_end(env):
+    s, a, rematch, c = api_pc(env)
+    released = now().date() - timedelta(days=5)
+    msrc(s, "CVE-2026-0501", released.isoformat(), severity="important")
+    rematch()
+    r = api_row(c, "CVE-2026-0501")
+    assert (r["released"], r["vendor_severity"], r["ce_scope"], r["ce_clock"]) == (released.isoformat(), "important", "vendor", "release")
+    assert r["ce_due"] == (released + timedelta(days=14)).isoformat()
+    one = c.get(f"/api/findings/{r['id']}").json()  # the drawer's own request says the same
+    assert (one["released"], one["ce_due"], one["ce_clock"]) == (r["released"], r["ce_due"], "release")
+
+
+def test_a_finding_with_no_date_held_runs_from_detection(env):
+    s, a, rematch, c = api_pc(env)
+    msrc(s, "CVE-2026-0502", None)
+    rematch()
+    r = api_row(c, "CVE-2026-0502")
+    assert (r["released"], r["ce_clock"]) == (None, "detection")
+    assert r["ce_due"] == (found(s, "CVE-2026-0502").first_seen + timedelta(days=14)).date().isoformat()
+
+
+def test_a_finding_out_of_scope_shows_the_date_and_no_deadline(env):
+    s, a, rematch, c = api_pc(env)
+    released = now().date() - timedelta(days=5)
+    msrc(s, "CVE-2026-0503", released.isoformat(), severity="moderate")
+    rematch()
+    s.execute(update(Finding).values(cvss=5.0))
+    s.commit()
+    r = api_row(c, "CVE-2026-0503")
+    assert (r["released"], r["ce_scope"], r["ce_clock"], r["ce_due"]) == (released.isoformat(), None, None, None)
+
+
+def test_a_finding_with_no_fix_known_or_no_longer_open_has_no_deadline(env):
+    s, a, rematch, c = api_pc(env)
+    nofix(s, "CVE-2026-0504")
+    msrc(s, "CVE-2026-0505", "2026-11-10")
+    rematch()
+    assert (api_row(c, "CVE-2026-0504")["ce_scope"], api_row(c, "CVE-2026-0504")["ce_due"]) == ("cvss", None)  # nothing to be late with
+    fid = api_row(c, "CVE-2026-0505")["id"]
+    assert c.post(f"/api/findings/{fid}/accept", json={"reason": "isolated test rig"}).status_code == 200
+    assert api_row(c, "CVE-2026-0505", status="accepted")["ce_due"] is None  # an accepted finding is judged by neither clock
+
+
+def test_a_finding_that_came_back_is_dated_from_its_return_on_the_finding_too(env):
+    s, a, rematch, c = api_pc(env)
+    released = now().date() - timedelta(days=40)
+    msrc(s, "CVE-2026-0506", released.isoformat())
+    rematch()
+    backdate(s, "CVE-2026-0506", 30)
+    s.execute(update(InstalledPackage).values(version="10.0.26100.300"))
+    s.commit()
+    rematch()
+    s.execute(update(InstalledPackage).values(version="10.0.26100.100"))
+    s.commit()
+    rematch()
+    r = api_row(c, "CVE-2026-0506")
+    assert (r["released"], r["ce_clock"]) == (released.isoformat(), "detection")
+    assert r["ce_due"] == (found(s, "CVE-2026-0506").first_seen + timedelta(days=14)).date().isoformat()
+    assert api_row(c, "CVE-2026-0506", ce_late="true") is None  # back today: not late, though the fix is 40 days old
+
+
+def test_the_csv_has_the_release_date_and_the_deadline_last(env):
+    s, a, rematch, c = api_pc(env)
+    released = now().date() - timedelta(days=5)
+    msrc(s, "CVE-2026-0507", released.isoformat())
+    rematch()
+    head, *lines = csv.reader(io.StringIO(c.get("/api/findings.csv").text))
+    assert head[-2:] == ["released", "ce_due"]
+    assert next(x for x in lines if "CVE-2026-0507" in x)[-2:] == [released.isoformat(), (released + timedelta(days=14)).isoformat()]
+
+
+def test_the_filter_lists_what_is_past_cyber_essentials_14_days(env):
+    s, a, rematch, c = api_pc(env)
+    today = now().date()
+    msrc(s, "CVE-2026-0508", (today - timedelta(days=15)).isoformat())  # late: day 15
+    msrc(s, "CVE-2026-0509", (today - timedelta(days=13)).isoformat())  # within
+    rematch()
+    assert [r["vuln_id"] for r in c.get("/api/findings", params={"ce_late": "true"}).json()] == ["CVE-2026-0508"]
+    assert c.get("/api/findings/count", params={"ce_late": "true"}).json() == {"total": 1}
+    assert [g["key"] for g in c.get("/api/findings/groups", params={"ce_late": "true"}).json()] == ["CVE-2026-0508"]
+    assert "CVE-2026-0508" in (text := c.get("/api/findings.csv", params={"ce_late": "true"}).text) and "CVE-2026-0509" not in text
+    assert pack_now(s, a)["metrics"]["ce_in_scope_overdue"] == 1
+
+
+def test_the_filter_and_the_pack_agree_on_every_generated_finding(env):
+    # the filter is SQL and the pack is Python: one set of rules written twice, held equal here on every case the rules
+    # tell apart, at the exact boundaries too (released 14 and 15 days ago, seen 14 days ago to the second)
+    s, a = fleet(env)
+    rng = random.Random(197)  # noqa: S311 - a fixed seed, so a failing set can be rerun
+    day = timedelta(days=1)
+    for n in range(600):
+        opened = END - rng.choice([day * 14, day * 14 + timedelta(seconds=1), day * rng.uniform(0, 40), day * rng.randint(1, 30)])
+        back = opened + (END - opened) * rng.random() if rng.random() < 0.2 else None
+        eco, package = rng.choice([("Windows", WIN), ("Ubuntu:24.04", "openssl"), ("LinuxConfig", "sshd"), ("Lifecycle", "Windows 10"), ("PyPI", "requests")])
+        f = finding(s, a, f"CVE-2026-7{n:03}", opened, back=back, closed=opened + (back - opened) / 2 if back else opened + day / 4 if rng.random() < 0.15 else None,
+                    eco=eco, package=package, cvss=rng.choice([None, None, 5.0, 7.0, 9.8]), kev=rng.random() < 0.1,
+                    fixed=rng.choice([None, "", "10.0.26100.2", "10.0.26100.2"]), vendor=rng.choice([None, None, "critical", "important", "high", "moderate", "low"]))
+        seen = f.first_seen
+        f.released = rng.choice([None, seen.date() - day * rng.randint(0, 20), seen.date() + day * rng.randint(1, 5), END.date() - day * 14, END.date() - day * 15])
+        f.fix_seen = rng.choice([None, None, seen, seen + (END - seen) * rng.random(), END - day * 14, END - day * 14 - timedelta(seconds=1)])
+        if rng.random() < 0.1:
+            f.status = "accepted"
+    s.commit()
+    listed = set(s.scalars(select(Finding.vuln_id).where(Finding.org_id == a.org_id, evidence.ce_late_sql(END))))
+    p = evidence.build_pack(s, a.org_id, START, END)
+    back = evidence.came_back(s, a.org_id)
+    late = set()
+    for f in s.scalars(select(Finding).where(Finding.status == "open")):
+        why, clock, due = evidence.ce_deadline(f, f.id in back)
+        if due and evidence.days_since(evidence.ce_clock(f.first_seen, f.released, f.fix_seen, f.id in back)[1], END) > 14:
+            late.add(f.vuln_id)
+    assert listed == late and len(late) == p["metrics"]["ce_in_scope_overdue"] and 40 < len(late) < 400
+    assert {r["ce_clock"] for r in p["findings"]} == {None, "release", "fix_seen", "detection"}  # every count is among them

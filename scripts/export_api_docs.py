@@ -64,6 +64,10 @@ def render() -> dict[str, str]:
     finding_fields["score"] = {"type": "integer"}
     # what runs (DECISIONS 161): null = unknown
     finding_fields["runtime"] = {"enum": ["listening", "loaded", "not_loaded", "restart", None], "type": ["string", "null"]}
+    # the vendor's release date and rating, and Cyber Essentials' view of the finding by the pack's rules (DECISIONS 199)
+    finding_fields |= {name: {"type": ["string", "null"]} for name in ("released", "vendor_severity", "ce_due")}
+    finding_fields["ce_scope"] = {"enum": ["vendor", "cvss", "kev", "unrated", None], "type": ["string", "null"]}
+    finding_fields["ce_clock"] = {"enum": ["release", "fix_seen", "detection", None], "type": ["string", "null"]}
     compact_fields = {name: finding_fields[name] for name in (
         "id", "asset_id", "hostname", "asset_kind", "ecosystem", "package", "installed_version", "fixed_version", "vuln_id", "kev", "score", "priority", "reasons",
         "runtime")}

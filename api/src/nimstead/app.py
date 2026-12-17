@@ -2056,12 +2056,19 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         Unknown priority uses 180 days. Incompatible timestamps/policy values propagate errors."""
         return f.first_seen + timedelta(days=sla_at(f.first_seen).get(f.priority, 180)) if f.status == "open" else None
 
-    def finding_json(f: Finding, hostname: str, due: datetime | None = None, kind: str = "host") -> dict:
+    def finding_json(f: Finding, hostname: str, due: datetime | None = None, kind: str = "host", back: bool = False) -> dict:
         """Return a full finding row with caller-supplied hostname, asset kind and optional deadline.
 
         accepted_until is omitted. Without due, the returned due field is None even
-        for an open finding. Does not query or change f. Model/plan-helper errors propagate."""
+        for an open finding. back says the ledger records the finding's return after a fix
+        (evidence.came_back); it decides which date Cyber Essentials' 14 days run from.
+        Does not query or change f. Model/plan-helper errors propagate."""
+        ce_why, ce_from, ce_last = evidence.ce_deadline(f, back)
         return {
+            # the vendor's release date of the fix and its rating, and Cyber Essentials' view by the evidence pack's own
+            # rules: why the finding is in scope, which date its 14 days run from, and their last day (DECISIONS 199)
+            "released": f.released.isoformat() if f.released else None, "vendor_severity": f.vendor_severity,
+            "ce_scope": ce_why, "ce_clock": ce_from, "ce_due": ce_last.isoformat() if ce_last else None,
             "due": due.isoformat() if due else None,
             "id": f.id, "asset_id": f.asset_id, "hostname": hostname, "asset_kind": kind, "ecosystem": f.ecosystem,
             "package": f.package, "installed_version": f.installed_version, "fixed_version": f.fixed_version,
@@ -2087,6 +2094,7 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         fixable: bool | None = None
         kev: bool | None = None
         overdue: bool | None = None  # open and past its deadline
+        ce_late: bool | None = None  # open and past Cyber Essentials' 14 days, as the evidence pack counts them (DECISIONS 199)
         ecosystem: str | None = Field(None, max_length=100)  # one distribution or ecosystem ("Debian:13"): a package's own fix
         owner: str | None = Field(None, max_length=100)  # the asset's owner; "" = assets with no owner (DECISIONS 145)
         # what runs (DECISIONS 161): one or more of listening, loaded, not_loaded, restart
@@ -2115,6 +2123,11 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
 
         limit defaults to 500 (maximum 5000); offset starts at zero. view=list returns a compact
         row with one reason. Use the count endpoint with the same filters for the matching total.
+        ce_late=true keeps the open findings past Cyber Essentials' 14 days, the ones an evidence
+        pack ending now counts in ce_in_scope_overdue. A full row carries released (the vendor's
+        release date of the fix, or null), vendor_severity, ce_scope (vendor, cvss, kev, unrated,
+        or null out of scope), ce_clock (release, fix_seen, detection: the date the 14 days run
+        from) and ce_due (their last day; null out of scope, with no fix known, or when not open).
 
         Requires a user session or a read-only organisation API token. API tokens cannot use write methods."""
         rows = with_due(s, user.org_id, f, limit, sort, offset)
@@ -2122,13 +2135,15 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             return [{"id": x.id, "asset_id": x.asset_id, "hostname": h, "asset_kind": kind, "ecosystem": x.ecosystem, "package": x.package,
                      "installed_version": x.installed_version, "fixed_version": x.fixed_version, "vuln_id": x.vuln_id, "kev": x.kev, "score": x.score,
                      "priority": x.priority, "reasons": x.reasons[:1], "runtime": x.runtime} for x, h, _, kind in rows]
-        return [finding_json(x, h, due, kind) for x, h, due, kind in rows]
+        rows = list(rows)
+        back = evidence.came_back(s, user.org_id, [x.id for x, *_ in rows])
+        return [finding_json(x, h, due, kind, x.id in back) for x, h, due, kind in rows]
 
     @app.get("/api/findings/count")
     def count_findings(user: CurrentUser, s: DB, f: Annotated[FindingFilter, Query()]):
         """Return {total: integer} for the caller's findings matching query filters f.
 
-        Includes the overdue=true predicate without list pagination. Requires a user
+        Includes the overdue=true and ce_late=true predicates without list pagination. Requires a user
         session or eligible read-only API token. Does not expire accepted findings."""
         if f.overdue:  # the deadline is worked out per finding
             return {"total": sum(1 for _ in with_due(s, user.org_id, f))}
@@ -2165,14 +2180,17 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
                  "ecosystem": r[10] if r[11] == 1 else None} for r in rows]  # one distro's rows, or (by vulnerability) several
 
     CSV_COLUMNS = ["hostname", "package", "installed_version", "fixed_version", "vuln_id", "priority", "score", "cvss", "epss",
-                   "kev", "status", "first_seen", "last_seen", "resolved_at", "summary", "owner", "runtime"]  # new columns go last: scripts read by position
+                   "kev", "status", "first_seen", "last_seen", "resolved_at", "summary", "owner", "runtime",
+                   "released", "ce_due"]  # new columns go last: scripts read by position
 
     @app.get("/api/findings.csv")
     def export_findings(user: CurrentUser, s: DB, f: Annotated[FindingFilter, Query()]):
         """Stream all matching findings as CSV, escaping spreadsheet formula prefixes.
 
-        f supplies filters, including overdue=true. No list pagination applies.
-        Streams through a separate Session with CSV_COLUMNS in fixed order.
+        f supplies filters, including overdue=true and ce_late=true. No list pagination applies.
+        Streams through a separate Session with CSV_COLUMNS in fixed order; the last two are
+        released (the vendor's release date of the fix) and ce_due (the last of Cyber Essentials'
+        14 days), each empty where the full row's field is null.
         Adds a leading apostrophe to string cells beginning =, +, -, @, tab or CR.
         Shares a 30/hour organisation export quota with baseline CSV and commits
         that quota attempt. The response is text/csv with an attachment filename.
@@ -2197,8 +2215,9 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             yield line(CSV_COLUMNS)
             with Sessions() as s2:
                 owners = dict(s2.execute(select(Asset.id, Asset.owner).where(Asset.org_id == org_id)).all())
+                back = evidence.came_back(s2, org_id)
                 for x, h, due, kind in with_due(s2, org_id, f):
-                    d = {**finding_json(x, h, due, kind), "owner": owners.get(x.asset_id)}
+                    d = {**finding_json(x, h, due, kind, x.id in back), "owner": owners.get(x.asset_id)}
                     # cells a spreadsheet would run as a formula (package names and summaries come from hosts and advisories)
                     yield line([csv_safe(v) if isinstance(v, str) else v for v in (d[c] for c in CSV_COLUMNS)])
         return StreamingResponse(rows(), media_type="text/csv",
@@ -2228,6 +2247,8 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             stmt = stmt.where(Asset.owner == f.owner if f.owner else Asset.owner.is_(None))
         if kev is not None:
             stmt = stmt.where(Finding.kev == kev)
+        if f.ce_late:
+            stmt = stmt.where(evidence.ce_late_sql(now()))
         if f.runtime:
             stmt = stmt.where(Finding.runtime.in_(f.runtime.split(",")))
         if fixable is not None:
@@ -2256,7 +2277,8 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         if not f or f.org_id != user.org_id:
             raise HTTPException(404, "Finding not found")
         a = s.get(Asset, f.asset_id)
-        out = {**finding_json(f, a.hostname, due_of(f, evidence.sla_history(s, user.org_id)), a.kind), "owner": a.owner}
+        out = {**finding_json(f, a.hostname, due_of(f, evidence.sla_history(s, user.org_id)), a.kind, bool(evidence.came_back(s, f.org_id, [f.id]))),
+               "owner": a.owner}
         # the ticket its fix is tracked in (DECISIONS 150), if one reached the tracker
         out["ticket"] = tickets.ticket_for(tickets.links(s, user.org_id), a.owner, tickets.action_of(a.kind, a.id, f.ecosystem, f.package))
         image = a.kind == "image"  # how it's fixed, and where it runs (DECISIONS 141); null for every other kind
@@ -2332,7 +2354,7 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             raise HTTPException(409, f"This finding is {f.status}; only open findings can be accepted")
         accept(s, user, f, body)
         s.commit()
-        return finding_json(f, (a := s.get(Asset, f.asset_id)).hostname, kind=a.kind)
+        return finding_json(f, (a := s.get(Asset, f.asset_id)).hostname, kind=a.kind, back=bool(evidence.came_back(s, f.org_id, [f.id])))
 
     def accept(s: Session, user: User, f: Finding, body: Accept, everywhere: bool = False) -> None:
         f.status, f.accepted_until = "accepted", now() + timedelta(days=body.days)
@@ -2400,7 +2422,7 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         evidence.append(s, user.org_id, "finding_acceptance_revoked", f.id, {"by": user.email, "reason": body.reason,
                                                                              "vuln_id": f.vuln_id, "package": f.package})
         s.commit()
-        return finding_json(f, (a := s.get(Asset, f.asset_id)).hostname, kind=a.kind)
+        return finding_json(f, (a := s.get(Asset, f.asset_id)).hostname, kind=a.kind, back=bool(evidence.came_back(s, f.org_id, [f.id])))
 
     # --- remediation -------------------------------------------------------
 

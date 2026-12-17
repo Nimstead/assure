@@ -86,6 +86,10 @@ export interface Finding {
   summary: string | null; cvss: number | null; epss: number | null; kev: boolean; score: number;
   priority: Priority; reasons: string[]; status: Status; first_seen: string; last_seen: string;
   resolved_at: string | null;
+  /** The vendor's release date of the fix ("2026-11-10") and its rating, where held; Cyber Essentials' view by the evidence
+   * pack's rules: why it is in scope, which date its 14 days run from, and their last day (null: out of scope, no fix, or not open). */
+  released?: string | null; vendor_severity?: string | null;
+  ce_scope?: "vendor" | "cvss" | "kev" | "unrated" | null; ce_clock?: "release" | "fix_seen" | "detection" | null; ce_due?: string | null;
   /** Deadline from the SLA in force when it was first detected (ISO date); null once resolved or accepted. */
   due: string | null;
   /** Drawer only: the tracker ticket its fix is in (DECISIONS 150). */
@@ -198,7 +202,9 @@ export interface Control { framework: string; control: string; requirement: stri
 export type ControlStatus = "met" | "not_met" | "no_activity";
 export interface EvidenceReport {
   controls: Control[]; period: { from: string; to: string };
-  metrics: { resolved: number; resolved_within_sla: number; overdue_open: number; mttr_days: number | null; ce_in_scope_overdue?: number };
+  metrics: { resolved: number; resolved_within_sla: number; overdue_open: number; mttr_days: number | null; ce_in_scope_overdue?: number;
+    /** Cyber Essentials' in-scope findings for each platform present, by the date their 14 days ran from. */
+    ce_by_platform?: Record<string, { in_scope: number; from_release: number; from_fix_seen: number; from_detection: number }> };
   ledger: { head_hash: string; entries: number };
 }
 export interface EnrollToken { id: string; created: string; expires: string; revoked: boolean; sandbox: boolean; owner?: string | null }
@@ -372,6 +378,8 @@ export interface FindingsFilters {
   ecosystem: string;
   /** Open and past its deadline (as evidence packs count it). */
   overdue: boolean;
+  /** Open and past Cyber Essentials' 14 days, as evidence packs count them (ce_in_scope_overdue). */
+  ceLate: boolean;
   /** The asset's owner ("" for any); noOwner: only assets with none. */
   owner: string; noOwner: boolean;
   /** What runs (DECISIONS 161): "" for any. */
@@ -392,7 +400,7 @@ export function parseFilters(raw: RawSearch): FindingsFilters {
   const sort = (["score", "package", "host", "vuln", "newest"] as const).find((s) => s === raw.sort) ?? "score";
   const group = (["vuln", "package"] as const).find((g) => g === raw.group) ?? "";
   const running = RUNTIME_STATES.find((r) => r === raw.running) ?? "";
-  return { q: raw.q ?? "", priority, fixable: raw.fixable === "1", kev: raw.kev === "1", status, asset: raw.asset ?? "", ecosystem: raw.eco ?? "", open: raw.f ?? "", overdue: raw.overdue === "1", owner: raw.owner ?? "", noOwner: raw.noowner === "1", running, sort, group };
+  return { q: raw.q ?? "", priority, fixable: raw.fixable === "1", kev: raw.kev === "1", status, asset: raw.asset ?? "", ecosystem: raw.eco ?? "", open: raw.f ?? "", overdue: raw.overdue === "1", ceLate: raw.ce === "1", owner: raw.owner ?? "", noOwner: raw.noowner === "1", running, sort, group };
 }
 
 /** Inverse of parseFilters: only non-default values reach the URL. */
@@ -407,6 +415,7 @@ export function filtersToSearch(f: FindingsFilters): RawSearch {
     eco: f.ecosystem || undefined,
     f: f.open || undefined,
     overdue: f.overdue ? "1" : undefined,
+    ce: f.ceLate ? "1" : undefined,
     owner: f.noOwner ? undefined : f.owner || undefined,
     noowner: f.noOwner ? "1" : undefined,
     running: f.running || undefined,
@@ -429,6 +438,7 @@ export function filtersToApi(f: FindingsFilters, list = true): string {
   if (f.fixable) p.set("fixable", "true");
   if (f.kev) p.set("kev", "true");
   if (f.overdue) p.set("overdue", "true");
+  if (f.ceLate) p.set("ce_late", "true");
   if (f.noOwner) p.set("owner", "");
   else if (f.owner) p.set("owner", f.owner);
   if (f.running) p.set("runtime", f.running);

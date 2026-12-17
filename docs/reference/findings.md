@@ -25,6 +25,7 @@ List, count, group, and CSV operations accept these filters:
 | `fixable` | No filter. True selects a nonnull fixed version or a WinConfig, LinuxConfig, Lifecycle, External, or WinDriver result. False selects the inverse |
 | `kev` | No filter. True/false selects the corresponding flag |
 | `overdue` | No filter. True selects open findings past their computed deadline. False behaves like no filter. Groups ignore this parameter |
+| `ce_late` | No filter. True selects the open findings past Cyber Essentials' 14 days: in the scheme's scope, with a fix known, and more than 14 days past the date their count runs from. They are the findings an [evidence pack](evidence-format.md) ending now counts in `ce_in_scope_overdue`. False behaves like no filter. Unlike `overdue`, groups apply it |
 | `owner` | No filter. An owner name selects findings on assets with exactly that owner; an empty value (`owner=`) selects findings on assets with no owner. At most 100 characters |
 | `runtime` | No filter. One or more of `listening`, `loaded`, `not_loaded` and `restart`, comma-separated, selects findings in those runtime states (see [what runs](#what-runs)); anything else is `422` |
 
@@ -61,8 +62,15 @@ Every full row contains these fields. Compact rows contain only fields marked ye
 | `first_seen`, `last_seen` | UTC timestamps without a timezone suffix | No |
 | `resolved_at` | Resolution timestamp or `null`. Can remain populated after acceptance/revocation | No |
 | `due` | Open-finding deadline string or `null` | No |
+| `released` | Date string (`YYYY-MM-DD`) or `null`: the day the vendor released the fix this machine lacks, where Assure reads one (Microsoft, Apple, Ubuntu, Debian, Rocky Linux and SUSE; see the [evidence format](evidence-format.md)) | No |
+| `vendor_severity` | The vendor's own rating of the fix in lower case (`critical`, `important`, `high`, `moderate`, `medium`, `low`, `negligible`, `unimportant`) or `null` where none is read | No |
+| `ce_scope` | Why the finding is in Cyber Essentials' scope: `vendor` (rated critical or high), `cvss` (7 or more), `kev` (known exploited) or `unrated` (an update with neither a rating nor a score held). `null` out of scope | No |
+| `ce_clock` | The date Cyber Essentials' 14 days run from: `release`, `fix_seen` (the day a fix first appeared for a finding that had none) or `detection`. `null` out of scope | No |
+| `ce_due` | Date string: the last of the 14 days. `null` out of scope, with no fix known, and for a finding that is not open | No |
 
 `accepted_until` is stored internally and is not returned in these rows. `plannable` does not establish approval, host opt-in, or successful remediation.
+
+The five Cyber Essentials fields follow the evidence pack's rules exactly and are a different measure from `due`: 14 days for every finding in scope, whatever its priority, counted from the vendor's release date where one is held. A finding that came back after a fix is counted from its return.
 
 The deadline uses the finding's current priority and the SLA policy at its first-seen time. Unknown priorities use 180 days. Accepted/resolved findings have no computed deadline. Acceptance/revocation responses also return `due=null`; a later list/detail GET computes an open deadline.
 
@@ -102,7 +110,7 @@ Version-comparison failures can propagate as server errors in group/detail fix s
 
 ## CSV contract
 
-Columns appear in this order: `hostname`, `package`, `installed_version`, `fixed_version`, `vuln_id`, `priority`, `score`, `cvss`, `epss`, `kev`, `status`, `first_seen`, `last_seen`, `resolved_at`, `summary`, `owner` (the asset's owner, empty when it has none), `runtime` (empty when unknown). New columns are added at the end, so a script that reads columns by position keeps working.
+Columns appear in this order: `hostname`, `package`, `installed_version`, `fixed_version`, `vuln_id`, `priority`, `score`, `cvss`, `epss`, `kev`, `status`, `first_seen`, `last_seen`, `resolved_at`, `summary`, `owner` (the asset's owner, empty when it has none), `runtime` (empty when unknown), `released` (the vendor's release date of the fix, empty where none is read), `ce_due` (the last of Cyber Essentials' 14 days, empty where the row's `ce_due` is `null`). New columns are added at the end, so a script that reads columns by position keeps working.
 
 The attachment filename is `nimstead-findings-STATUS.csv`. Null cells are empty. Boolean cells use Python's `True`/`False` text. Timestamp cells use the datetime string representation, with a space between date and time.
 

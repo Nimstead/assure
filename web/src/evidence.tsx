@@ -132,6 +132,7 @@ function ReportView({ r, days }: { r: EvidenceReport; days: number }) {
             );
           })}
         </ul>
+        {m.ce_by_platform && Object.keys(m.ce_by_platform).length > 0 && <CePlatforms by={m.ce_by_platform} late={m.ce_in_scope_overdue ?? 0} />}
       </section>
 
       <section className="flex flex-col items-start gap-2 border border-line bg-surface p-4">
@@ -145,6 +146,32 @@ function ReportView({ r, days }: { r: EvidenceReport; days: number }) {
 }
 
 /** What a "Met" doesn't say: how little it may rest on, and what is wrong right now. */
+/** Where a vendor's date started Cyber Essentials' 14 days and where Nimstead fell back on another, for each platform (ce_by_platform). */
+function CePlatforms({ by, late }: { by: NonNullable<EvidenceReport["metrics"]["ce_by_platform"]>; late: number }) {
+  const cols = [["In scope", "in_scope"], ["Vendor's release", "from_release"], ["Fix first seen", "from_fix_seen"], ["Detection", "from_detection"]] as const;
+  return (
+    <div className="mt-4">
+      <h3 id="ce-platforms" className="font-semibold">Cyber Essentials: the date each platform's 14 days ran from</h3>
+      <p className="mb-2 mt-1 max-w-prose text-sm text-muted">
+        Where Nimstead holds no vendor release date, the count runs from the day a fix was first seen, or from detection.{" "}
+        {late > 0 && <Link to="/findings" search={filtersToSearch({ ...parseFilters({}), ceLate: true })} className="inline-flex tap items-center font-medium text-accent underline">
+          View {plural(late, "finding")} past the 14 days
+        </Link>}
+      </p>
+      <div className="overflow-x-auto border border-line bg-surface">
+        <table aria-labelledby="ce-platforms" className="num w-full text-right text-sm">
+          <thead className="text-xs text-muted"><tr><th scope="col" className="px-3 py-2 text-left font-medium">Platform</th>
+            {cols.map(([label]) => <th key={label} scope="col" className="px-3 py-2 font-medium">{label}</th>)}</tr></thead>
+          <tbody className="divide-y divide-line">
+            {Object.entries(by).map(([name, n]) => <tr key={name}><th scope="row" className="px-3 py-1.5 text-left font-normal">{name}</th>
+              {cols.map(([label, k]) => <td key={label} className="px-3 py-1.5">{n[k].toLocaleString()}</td>)}</tr>)}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function Exceptions({ resolved, overdue, ce }: { resolved: number; overdue: number; ce?: number }) {
   const s = useQuery(summaryQ).data;
   const now = s?.open_by_priority["fix-now"] ?? 0;

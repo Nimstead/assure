@@ -2258,6 +2258,37 @@
             ],
             "type": "string"
           },
+          "ce_clock": {
+            "enum": [
+              "release",
+              "fix_seen",
+              "detection",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ce_due": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ce_scope": {
+            "enum": [
+              "vendor",
+              "cvss",
+              "kev",
+              "unrated",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "cvss": {
             "type": [
               "number",
@@ -2358,6 +2389,12 @@
             ]
           },
           "refusal": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "released": {
             "type": [
               "string",
               "null"
@@ -2558,6 +2595,12 @@
               "null"
             ]
           },
+          "vendor_severity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "vuln_id": {
             "type": "string"
           }
@@ -2590,6 +2633,11 @@
           "reasons",
           "score",
           "runtime",
+          "released",
+          "vendor_severity",
+          "ce_due",
+          "ce_scope",
+          "ce_clock",
           "package_fix",
           "rebuild",
           "runs_on",
@@ -2689,6 +2737,37 @@
             ],
             "type": "string"
           },
+          "ce_clock": {
+            "enum": [
+              "release",
+              "fix_seen",
+              "detection",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ce_due": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ce_scope": {
+            "enum": [
+              "vendor",
+              "cvss",
+              "kev",
+              "unrated",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "cvss": {
             "type": [
               "number",
@@ -2755,6 +2834,12 @@
               "null"
             ]
           },
+          "released": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "resolved_at": {
             "type": [
               "string",
@@ -2792,6 +2877,12 @@
           "summary": {
             "type": "string"
           },
+          "vendor_severity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "vuln_id": {
             "type": "string"
           }
@@ -2823,7 +2914,12 @@
           "advisory_ids",
           "reasons",
           "score",
-          "runtime"
+          "runtime",
+          "released",
+          "vendor_severity",
+          "ce_due",
+          "ce_scope",
+          "ce_clock"
         ],
         "type": "object"
       },
@@ -10046,7 +10142,7 @@
     },
     "/api/findings": {
       "get": {
-        "description": "Return an array of organisation findings matching the query filters.\n\nlimit defaults to 500 (maximum 5000); offset starts at zero. view=list returns a compact\nrow with one reason. Use the count endpoint with the same filters for the matching total.\n\nRequires a user session or a read-only organisation API token. API tokens cannot use write methods.",
+        "description": "Return an array of organisation findings matching the query filters.\n\nlimit defaults to 500 (maximum 5000); offset starts at zero. view=list returns a compact\nrow with one reason. Use the count endpoint with the same filters for the matching total.\nce_late=true keeps the open findings past Cyber Essentials' 14 days, the ones an evidence\npack ending now counts in ce_in_scope_overdue. A full row carries released (the vendor's\nrelease date of the fix, or null), vendor_severity, ce_scope (vendor, cvss, kev, unrated,\nor null out of scope), ce_clock (release, fix_seen, detection: the date the 14 days run\nfrom) and ce_due (their last day; null out of scope, with no fix known, or when not open).\n\nRequires a user session or a read-only organisation API token. API tokens cannot use write methods.",
         "operationId": "list_findings_api_findings_get",
         "parameters": [
           {
@@ -10159,6 +10255,22 @@
                 }
               ],
               "title": "Overdue"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ce_late",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ce Late"
             }
           },
           {
@@ -10337,7 +10449,7 @@
     },
     "/api/findings.csv": {
       "get": {
-        "description": "Stream all matching findings as CSV, escaping spreadsheet formula prefixes.\n\nf supplies filters, including overdue=true. No list pagination applies.\nStreams through a separate Session with CSV_COLUMNS in fixed order.\nAdds a leading apostrophe to string cells beginning =, +, -, @, tab or CR.\nShares a 30/hour organisation export quota with baseline CSV and commits\nthat quota attempt. The response is text/csv with an attachment filename.\n\nRequires a user session or a read-only organisation API token. API tokens cannot use write methods.\n\nOperation-specific HTTP errors: 429. See detail in the response.\nAuthentication and request-validation errors also apply where required.",
+        "description": "Stream all matching findings as CSV, escaping spreadsheet formula prefixes.\n\nf supplies filters, including overdue=true and ce_late=true. No list pagination applies.\nStreams through a separate Session with CSV_COLUMNS in fixed order; the last two are\nreleased (the vendor's release date of the fix) and ce_due (the last of Cyber Essentials'\n14 days), each empty where the full row's field is null.\nAdds a leading apostrophe to string cells beginning =, +, -, @, tab or CR.\nShares a 30/hour organisation export quota with baseline CSV and commits\nthat quota attempt. The response is text/csv with an attachment filename.\n\nRequires a user session or a read-only organisation API token. API tokens cannot use write methods.\n\nOperation-specific HTTP errors: 429. See detail in the response.\nAuthentication and request-validation errors also apply where required.",
         "operationId": "export_findings_api_findings_csv_get",
         "parameters": [
           {
@@ -10450,6 +10562,22 @@
                 }
               ],
               "title": "Overdue"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ce_late",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ce Late"
             }
           },
           {
@@ -10744,7 +10872,7 @@
     },
     "/api/findings/count": {
       "get": {
-        "description": "Return {total: integer} for the caller's findings matching query filters f.\n\nIncludes the overdue=true predicate without list pagination. Requires a user\nsession or eligible read-only API token. Does not expire accepted findings.",
+        "description": "Return {total: integer} for the caller's findings matching query filters f.\n\nIncludes the overdue=true and ce_late=true predicates without list pagination. Requires a user\nsession or eligible read-only API token. Does not expire accepted findings.",
         "operationId": "count_findings_api_findings_count_get",
         "parameters": [
           {
@@ -10857,6 +10985,22 @@
                 }
               ],
               "title": "Overdue"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ce_late",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ce Late"
             }
           },
           {
@@ -11091,6 +11235,22 @@
                 }
               ],
               "title": "Overdue"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ce_late",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ce Late"
             }
           },
           {

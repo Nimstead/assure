@@ -13,7 +13,7 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from sqlalchemy import func, select
+from sqlalchemy import and_, case, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from nimstead import keys, risk, slhdsa, verify_pack
@@ -53,7 +53,8 @@ def sla_history(s: Session, org_id: str):
 
     def sla_at(t: datetime) -> dict:
         return next((d for ts, d in reversed(history) if ts <= t), SLA_DAYS)
-    return sla_at
+    # most organisations never change their deadlines: no history to search, once per finding of a large report
+    return sla_at if history else lambda t: SLA_DAYS
 
 
 def append(s: Session, org_id: str, kind: str, subject: str, data: dict) -> LedgerEntry:
@@ -458,7 +459,8 @@ def ce_scope(vendor_severity: str | None, cvss: float | None, kev: bool, ecosyst
     high does not take it out, the tests being alternatives. "kev": known exploited, Nimstead's addition. "unrated": an
     update with neither a vendor rating nor a score held, the nearest Nimstead can come to the scheme's "no severity
     given"; never a setting, exposure, driver or end-of-support finding (NOT_UPDATES). The first that holds is returned.
-    The pack and the Findings filter both ask this function, so they cannot disagree (DECISIONS 196)."""
+    The pack and each finding's own page ask this function; the Findings filter says the same in SQL (ce_late_sql), and
+    a test holds the two equal (DECISIONS 196, 199)."""
     if vendor_severity in VENDOR_HIGH:
         return "vendor"
     if (cvss or 0) >= 7:
@@ -489,6 +491,55 @@ def days_since(since: date | datetime, stop: datetime) -> float:
     """Days from a count's start (ce_clock) to stop. From a release date, whole UTC days: a fix on the 14th day after it
     is within, whatever the hour. From a moment, the elapsed time."""
     return (stop - since).total_seconds() / 86400 if isinstance(since, datetime) else (stop.date() - since).days
+
+
+def ce_no_fix(fixed_version: str | None, released: date | None, ecosystem: str) -> bool:
+    """Whether a missing update has no fix known to Nimstead: nothing to be late with, so it is counted beside the late
+    findings (ce_open_no_fix), never among them. A release date is the date of a fix, so a finding with one is never
+    fixless; a setting, exposure or end-of-support finding has no fixed version by nature and is never called fixless."""
+    return not fixed_version and released is None and ecosystem not in NOT_UPDATES
+
+
+def ce_deadline(f: Finding, came_back: bool) -> tuple[str | None, str | None, date | None]:
+    """What a finding's own page says of Cyber Essentials, by the pack's rules: (why it is in scope, which date its 14
+    days run from, their last day). All None out of scope. The last day is None unless the finding is open with a fix
+    to install: a resolved or accepted finding has no deadline left, and one with no fix has nothing to be late with.
+    came_back is whether the ledger records its return after a fix (came_back())."""
+    why = ce_scope(f.vendor_severity, f.cvss, f.kev, f.ecosystem)
+    if why is None:
+        return None, None, None
+    clock, since = ce_clock(f.first_seen, f.released, f.fix_seen, came_back)
+    last = since + timedelta(days=14)
+    counted = f.status == "open" and not ce_no_fix(f.fixed_version, f.released, f.ecosystem)
+    return why, clock, (last.date() if isinstance(last, datetime) else last) if counted else None
+
+
+def came_back(s: Session, org_id: str, ids: list[str] | None = None) -> set[str]:
+    """Ids of the organisation's findings that came back after a fix: the ledger's finding_reopened records, read from
+    ix_ledger_org_kind_subject alone. ids narrows it to those findings (a page of a list, one finding)."""
+    q = select(LedgerEntry.subject).where(LedgerEntry.org_id == org_id, LedgerEntry.kind == "finding_reopened").distinct()
+    return set(s.scalars(q if ids is None else q.where(LedgerEntry.subject.in_(ids))))
+
+
+def ce_late_sql(t: datetime):
+    """The Findings filter "past Cyber Essentials' 14 days" at moment t, as a SQL condition on Finding: the open findings
+    the pack counts in ce_in_scope_overdue when its period ends at t.
+
+    ce_scope, ce_clock, days_since and ce_no_fix said again in SQL, so the list is filtered, counted and paged by the
+    database. A test holds it equal to them on generated findings and at the boundaries (DECISIONS 199). One difference
+    is left: the pack reads a finding's opening from the ledger and this reads the finding's own first_seen, which the
+    re-match writes at the same moment."""
+    cut = t - timedelta(days=14)
+    seen_day = func.date(Finding.first_seen)  # the UTC day, on SQLite and PostgreSQL alike
+    back = exists().where(LedgerEntry.org_id == Finding.org_id, LedgerEntry.kind == "finding_reopened", LedgerEntry.subject == Finding.id)
+    from_release = and_(Finding.released.is_not(None), or_(and_(Finding.released <= seen_day, ~back),
+                                                          and_(Finding.released > seen_day, Finding.fix_seen.is_not(None))))
+    from_fix_seen = and_(Finding.released.is_(None), Finding.fix_seen.is_not(None), Finding.fix_seen > Finding.first_seen)
+    late = case((from_release, Finding.released < cut.date()), (from_fix_seen, Finding.fix_seen < cut), else_=Finding.first_seen < cut)
+    in_scope = or_(Finding.vendor_severity.in_(VENDOR_HIGH), Finding.cvss >= 7, Finding.kev,
+                   and_(Finding.vendor_severity.is_(None), Finding.cvss.is_(None), Finding.ecosystem.not_in(NOT_UPDATES)))
+    no_fix = and_(or_(Finding.fixed_version.is_(None), Finding.fixed_version == ""), Finding.released.is_(None), Finding.ecosystem.not_in(NOT_UPDATES))
+    return and_(Finding.status == "open", in_scope, late, ~no_fix)
 
 
 def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_entries: bool = True) -> dict:
@@ -537,24 +588,28 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
                        "ce_vendor_rated", "ce_unscored", "ce_open_no_fix", "ce_unsupported_open", "ce_unsupported_accepted",
                        "critical_overdue_30d", "critical_from_release", "critical_from_fix_seen", "critical_from_detection"], 0)
     by_platform: dict[str, dict[str, int]] = defaultdict(lambda: dict.fromkeys(("in_scope", "from_release", "from_fix_seen", "from_detection"), 0))
-    for f in findings:
-        if f.id not in opened:
+    auto_off = set()  # machines whose policy turns automatic updates off (Windows; the agent reads no other)
+    # each row is unpacked once: reading a dozen fields by name from half a million rows costs a second (sandbox/perf.py scale)
+    for fid, asset_id, vuln_id, package, status, priority, cvss, kev, eco, fixed_version, rel, fix_seen, vendor in findings:
+        if fid not in opened:
             continue  # no ledger record: not evidence (counted in metrics below)
-        first_seen = opened[f.id]
-        resolved_at = closed_at.get(f.id) if f.status == "resolved" else None
+        first_seen = opened[fid]
+        resolved_at = closed_at.get(fid) if status == "resolved" else None
         closed = resolved_at if resolved_at and resolved_at <= end else None
         if closed and closed < start:
             continue  # closed before the period: out of scope
         days = ((closed or end) - first_seen).total_seconds() / 86400
-        sla = sla_at(first_seen).get(f.priority, 180)
-        why = ce_scope(f.vendor_severity, f.cvss, f.kev, f.ecosystem)
+        sla = sla_at(first_seen).get(priority, 180)
+        if vuln_id == AUTO_UPDATE_OFF and status != "resolved":  # a policy that turns automatic updates off, as things stand
+            auto_off.add(host.get(asset_id, "?"))
+        why = ce_scope(vendor, cvss, kev, eco)
         ce = why is not None
         within = days <= sla
         # Cyber Essentials allows 14 days from the vendor's release and PCI DSS 6.3.3 a month, so that date starts their
         # counts where one is held and may be used (ce_clock)
-        rel = f.released  # stored by the re-match from the vendor's records (scan.vendor_facts)
-        clock, since = ce_clock(first_seen, rel, f.fix_seen, f.id in reopened)
-        age = days_since(since, closed or end)
+        # rel: stored by the re-match from the vendor's records (scan.vendor_facts)
+        clock, since = ce_clock(first_seen, rel, fix_seen, fid in reopened)
+        age = days if clock == "detection" else days_since(since, closed or end)  # from detection the two counts are one
         ce_late = age > 14
         if closed:
             m["resolved"] += 1
@@ -563,48 +618,51 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
             if ce:
                 m["ce_in_scope_resolved"] += 1
                 m["ce_in_scope_resolved_in_14d"] += not ce_late
-        elif f.status == "open":
+        elif status == "open":
             m["overdue_open"] += not within
             # the scheme's 14 days run from a fix being available: with none known there is nothing to be late with, so
-            # the finding is counted beside the late ones (ce_open_no_fix), never dropped. A release date is the date of a
-            # fix, so a finding that has one is never called fixless
-            no_fix = not f.fixed_version and rel is None and f.ecosystem not in NOT_UPDATES
+            # the finding is counted beside the late ones (ce_open_no_fix), never dropped
+            no_fix = ce_no_fix(fixed_version, rel, eco)
             m["ce_in_scope_overdue"] += ce and ce_late and not no_fix
             m["ce_open_no_fix"] += ce and ce_late and no_fix
             # software past its vendor's end of support: scan.py ranks an ended product fix-now and one that is only
             # ending planned, and nothing else sets an end-of-support finding's priority
-            m["ce_unsupported_open"] += f.ecosystem == "Lifecycle" and f.priority == "fix-now"
-            if (f.cvss or 0) >= 9 or f.kev:
+            m["ce_unsupported_open"] += eco == "Lifecycle" and priority == "fix-now"
+            if (cvss or 0) >= 9 or kev:
                 m["critical_overdue_30d"] += age > 30
                 m["critical_from_" + clock] += 1
-        elif f.status == "accepted":  # a recorded decision, counted apart; the scheme has no such allowance, so it fails the control all the same
-            m["ce_unsupported_accepted"] += f.ecosystem == "Lifecycle" and f.priority == "fix-now"
-        counted = ce and (closed or f.status == "open")  # an accepted finding is judged by neither clock
+        elif status == "accepted":  # a recorded decision, counted apart; the scheme has no such allowance, so it fails the control all the same
+            m["ce_unsupported_accepted"] += eco == "Lifecycle" and priority == "fix-now"
+        counted = ce and (closed or status == "open")  # an accepted finding is judged by neither clock
         if counted:
             m["ce_from_" + clock] += 1
-            by = by_platform[platform(f.ecosystem)]
+            by = by_platform[eco]  # by ecosystem here, folded into platforms after the loop
             by["in_scope"] += 1
             by["from_" + clock] += 1
             m["ce_vendor_rated"] += why == "vendor"
             m["ce_unscored"] += why == "unrated"
         rows.append({
-            "vuln_id": f.vuln_id, "package": f.package, "host": host.get(f.asset_id, "?"), "priority": f.priority,
-            "cvss": f.cvss, "kev": f.kev, "status": "resolved" if closed else f.status,
+            "vuln_id": vuln_id, "package": package, "host": host.get(asset_id, "?"), "priority": priority,
+            "cvss": cvss, "kev": kev, "status": "resolved" if closed else status,
             "first_seen": first_seen.isoformat(), "resolved_at": closed.isoformat() if closed else None,
             # the facts the finding was judged by, on the signed row: the vendor's release date and rating, when a fix first
             # appeared, why it is in Cyber Essentials' scope and which date its 14 days ran from
             "released": rel.isoformat() if rel else None,
-            "fix_seen": f.fix_seen.isoformat() if f.fix_seen else None,
-            "vendor_severity": f.vendor_severity,
+            "fix_seen": fix_seen.isoformat() if fix_seen else None,
+            "vendor_severity": vendor,
             "ce_scope": why if counted else None,
             "ce_clock": clock if counted else None,
             "days_open": round(days, 1), "sla_days": sla, "within_sla": within,
         })
-    # machines whose policy turns automatic updates off, as things stand at the period's end (Windows; the agent reads no other)
-    auto_off = sorted({host.get(f.asset_id, "?") for f in findings if f.vuln_id == AUTO_UPDATE_OFF and f.status != "resolved"})
+    auto_off = sorted(auto_off)
     m["ce_auto_update_off"] = len(auto_off)
     # where a vendor's date is used and where it isn't, for each platform with a finding in scope
-    m["ce_by_platform"] = {k: by_platform[k] for k in sorted(by_platform)}
+    folded: dict[str, dict[str, int]] = {}
+    for eco, n in by_platform.items():
+        into = folded.setdefault(platform(eco), dict.fromkeys(n, 0))
+        for k, v in n.items():
+            into[k] += v
+    m["ce_by_platform"] = {k: folded[k] for k in sorted(folded)}
     m["findings_without_ledger_record"] = sum(1 for f in findings if f.id not in opened)
     m["assets"] = len(assets)
     m["network_devices"] = len(every) - len(assets)

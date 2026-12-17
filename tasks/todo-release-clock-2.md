@@ -193,20 +193,25 @@ IASME's guidance on vendor words: not found, what was tried is recorded there.
   - Acceptance: `ce_auto_update_off` counts machines; the sentence names them; the status doesn't change.
   - Files: `evidence.py`, tests.
 
-- [ ] **T16 The date on each finding** (M). The findings API, the drawer and the CSV.
+- [x] **T16 The date on each finding** (M). The findings API, the drawer and the CSV.
   - Acceptance: a finding shows "Released by the vendor on" and "Cyber Essentials' 14 days end on", or says no date
     is held; out-of-scope findings show the date and no deadline.
   - Acceptance: the CSV has both columns, formula-safe as its other fields; the API reference is regenerated.
   - Verify: web unit tests, e2e with axe.
   - Files: `app.py`, `web/src/findings.tsx` (or the drawer's file), tests, `docs/reference/`.
 
-- [ ] **T17 Filter: past Cyber Essentials' 14 days** (M). Rule 13.
+- [x] **T17 Filter: past Cyber Essentials' 14 days** (M). Rule 13.
   - Acceptance: a comparison test over generated findings: the filter's set equals the pack's late findings.
   - Acceptance: within the findings page's budget at 537,000 findings (measured, an index only if needed).
   - Stop and ask if: "came back" can't be exact in SQL with the three columns.
+  - Measured 2026-12-17 on the 537,000-finding database (2,000 hosts, 240,000 findings past the 14 days), medians of
+    three: the page's list 0.42 s unfiltered and 0.54 s with the filter; the count 0.16 s and 0.35 s; groups with the
+    filter 0.93 s. The filter's total, 240,000, is the pack's `ce_in_scope_overdue`. No index was needed. "Came back"
+    is exact: the ledger's `finding_reopened` record, through `ix_ledger_org_kind_subject`. For scale, the existing
+    Overdue count on the same database takes 9 s, because it works each deadline out in Python.
   - Files: `app.py`, `evidence.py`, `web/src/findings.tsx`, tests.
 
-- [ ] **T18 The Evidence page shows where the fallback applies** (S). A small table from `ce_by_platform`.
+- [x] **T18 The Evidence page shows where the fallback applies** (S). A small table from `ce_by_platform`.
   - Acceptance: same numbers as the pack; passes axe; follows DESIGN.md.
   - Files: `web/src/evidence.tsx`, tests.
 

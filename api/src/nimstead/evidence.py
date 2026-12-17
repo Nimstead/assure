@@ -442,7 +442,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
 
     # Lifecycle times come from the hash-chained ledger, not the mutable findings table: editing a
     # finding's dates in the database can't make a control pass without breaking the chain.
-    opened, closed_at = {}, {}
+    opened, closed_at, reopened = {}, {}, set()
     for e in s.execute(select(LedgerEntry.ts, LedgerEntry.kind, LedgerEntry.subject).where(LedgerEntry.org_id == org_id,
                                                  LedgerEntry.kind.in_(("finding_opened", "finding_reopened", "finding_resolved")))
                        .order_by(LedgerEntry.seq)):
@@ -453,6 +453,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
             # a regression starts a new exposure: timed from its return, not from a first detection that was fixed
             opened[e.subject] = ts
             closed_at.pop(e.subject, None)
+            reopened.add(e.subject)
         else:
             opened.setdefault(e.subject, ts)
     # Each finding is held to the deadline in force when it was detected.
@@ -460,7 +461,8 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
     released = release_dates(s, org_id, end)
     rows, ttr = [], []
     m = dict.fromkeys(["resolved", "resolved_within_sla", "overdue_open", "ce_in_scope_resolved",
-                       "ce_in_scope_resolved_in_14d", "ce_in_scope_overdue", "critical_overdue_30d"], 0)
+                       "ce_in_scope_resolved_in_14d", "ce_in_scope_overdue", "ce_from_release", "ce_from_detection",
+                       "critical_overdue_30d"], 0)
     for f in findings:
         if f.id not in opened:
             continue  # no ledger record: not evidence (counted in metrics below)
@@ -473,22 +475,33 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
         sla = sla_at(first_seen).get(f.priority, 180)
         ce = f.kev or (f.cvss or 0) >= 7
         within = days <= sla
+        # Cyber Essentials allows 14 days from the vendor's release, so that date starts its count where one is held.
+        # A finding that came back is timed from its return (DECISIONS 137). A date after our own first detection is
+        # never used: the feed's date can move later (a later month restating a CVE), and that must not buy time.
+        rel = released.get(f.id)
+        by_release = rel is not None and f.id not in reopened and rel <= first_seen.date()
+        # from a release, whole UTC days: a fix on the 14th day after it is within, whatever the hour
+        ce_late = ((closed or end).date() - rel).days > 14 if by_release else days > 14
         if closed:
             m["resolved"] += 1
             m["resolved_within_sla"] += within
             ttr.append(days)
             if ce:
                 m["ce_in_scope_resolved"] += 1
-                m["ce_in_scope_resolved_in_14d"] += days <= 14
+                m["ce_in_scope_resolved_in_14d"] += not ce_late
         elif f.status == "open":
             m["overdue_open"] += not within
-            m["ce_in_scope_overdue"] += ce and days > 14
+            m["ce_in_scope_overdue"] += ce and ce_late
             m["critical_overdue_30d"] += ((f.cvss or 0) >= 9 or f.kev) and days > 30
+        counted = ce and (closed or f.status == "open")  # an accepted finding is judged by neither clock
+        if counted:
+            m["ce_from_release" if by_release else "ce_from_detection"] += 1
         rows.append({
             "vuln_id": f.vuln_id, "package": f.package, "host": host.get(f.asset_id, "?"), "priority": f.priority,
             "cvss": f.cvss, "kev": f.kev, "status": "resolved" if closed else f.status,
             "first_seen": first_seen.isoformat(), "resolved_at": closed.isoformat() if closed else None,
-            "released": released[f.id].isoformat() if f.id in released else None,
+            "released": rel.isoformat() if rel else None,
+            "ce_clock": ("release" if by_release else "detection") if counted else None,
             "days_open": round(days, 1), "sla_days": sla, "within_sla": within,
         })
     m["findings_without_ledger_record"] = sum(1 for f in findings if f.id not in opened)

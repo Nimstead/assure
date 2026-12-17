@@ -70,6 +70,7 @@ A finding resolved before the review period is excluded. Findings without a life
 | `resolved_at` | Naive UTC timestamp string, or `null` if not resolved by the period end |
 | `released` | Date string (`YYYY-MM-DD`), or `null` where none is held: the vendor's release date of the fix, the earliest among the finding's advisory records. Held for Windows and Microsoft products only; it is the date of the Microsoft monthly release that listed the fix |
 | `days_open` | Number rounded to one decimal; first detection to resolution or period end |
+| `ce_clock` | `release`, `detection`, or `null`: which date started Cyber Essentials' 14 days for this finding. `release` is the `released` date; `detection` is `first_seen`, used where no release date is held, where the finding came back after a fix, or where the held date is later than the first detection. `null` for a finding the control doesn't count (out of scope, or accepted) |
 | `sla_days` | Deadline in force at first detection, in days |
 | `within_sla` | Boolean comparison of elapsed time with that deadline |
 
@@ -87,8 +88,10 @@ All metrics are integer counts except `mttr_days`.
 | `resolved_within_sla` | Those resolutions within their original policy deadline |
 | `overdue_open` | Included open findings beyond their original deadline |
 | `ce_in_scope_resolved` | Resolved findings with KEV membership or CVSS at least 7 |
-| `ce_in_scope_resolved_in_14d` | Those findings resolved within 14 days |
-| `ce_in_scope_overdue` | In-scope open findings older than 14 days |
+| `ce_in_scope_resolved_in_14d` | Those findings resolved within 14 days of the date their `ce_clock` names: by whole UTC days from a release date (a fix on the 14th day after it is within), by elapsed time from a detection |
+| `ce_in_scope_overdue` | In-scope open findings more than 14 days past that date at the period end |
+| `ce_from_release` | In-scope findings, resolved in the period or open, counted from the vendor's release date |
+| `ce_from_detection` | In-scope findings, resolved in the period or open, counted from first detection |
 | `critical_overdue_30d` | Open findings older than 30 days with KEV membership or CVSS at least 9 |
 | `findings_without_ledger_record` | Candidate findings with no recorded opening event |
 | `assets` | Current organisation asset count: machines, applications and external targets, as on the Assets page |

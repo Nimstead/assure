@@ -22,7 +22,7 @@ Commands run from `api/` unless they say otherwise.
   - Verify: `uv run pytest -q tests/test_evidence.py`.
   - Files: `api/src/nimstead/evidence.py`, `api/tests/test_evidence.py`. Depends on: T1. Size: S.
 
-- [ ] **T3 Cyber Essentials counts from release** — the clock, the two "which clock" counts, `ce_clock` on rows.
+- [x] **T3 Cyber Essentials counts from release** — the clock, the two "which clock" counts, `ce_clock` on rows.
   - Acceptance: release + 14 days exactly is within and the next UTC day is late; no date falls back to detection and
     is counted in `ce_from_detection`; a reopened finding is timed from its return; a first report of an update
     released 30 days ago is past 14 days at once while its due date on Findings is unchanged. Property test on

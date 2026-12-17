@@ -1,4 +1,5 @@
 """Cyber Essentials counted from the vendor's release date (tasks/spec-release-clock.md)."""
+import random
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
@@ -81,3 +82,104 @@ def test_no_date_is_held_where_the_feed_gives_none(env):
     finding(s, a, "CVE-2026-0006", END - timedelta(days=3), ids=["MSRC-CVE-2026-0006-gone"])  # its advisory row has since gone
     p = pack(s, a)
     assert [row(p, f"CVE-2026-000{n}")["released"] for n in (3, 4, 5, 6)] == [None] * 4
+
+
+def day(text, hour=12):
+    return datetime.fromisoformat(text) + timedelta(hours=hour)
+
+
+def test_a_fix_on_the_fourteenth_day_after_release_is_within_and_the_next_day_is_late(env):
+    # both were detected five days before their fix, so only the release date can tell them apart
+    s, a = fleet(env)
+    for n in (1, 2):
+        advisory(s, f"MSRC-CVE-2026-001{n}-1", "2026-11-10")
+    finding(s, a, "CVE-2026-0011", day("2026-11-19"), closed=day("2026-11-24", 23), ids=["MSRC-CVE-2026-0011-1"])
+    finding(s, a, "CVE-2026-0012", day("2026-11-20"), closed=day("2026-11-25", 0), ids=["MSRC-CVE-2026-0012-1"])
+    m = pack(s, a)["metrics"]
+    assert (m["ce_in_scope_resolved"], m["ce_in_scope_resolved_in_14d"]) == (2, 1)
+    assert ce(pack(s, a))["status"] == "not_met"
+
+
+def test_an_open_finding_is_late_the_day_after_the_fourteenth(env):
+    s, a = fleet(env)  # the period ends on 2026-12-01
+    advisory(s, "MSRC-CVE-2026-0021-1", "2026-11-17")  # the 14th day
+    advisory(s, "MSRC-CVE-2026-0022-1", "2026-11-16")  # the 15th
+    finding(s, a, "CVE-2026-0021", END - timedelta(days=3), ids=["MSRC-CVE-2026-0021-1"])
+    finding(s, a, "CVE-2026-0022", END - timedelta(days=3), ids=["MSRC-CVE-2026-0022-1"])
+    p = pack(s, a)
+    assert p["metrics"]["ce_in_scope_overdue"] == 1
+    assert (p["metrics"]["ce_from_release"], p["metrics"]["ce_from_detection"]) == (2, 0)
+    assert row(p, "CVE-2026-0022")["ce_clock"] == "release"
+
+
+def test_a_finding_with_no_release_date_is_counted_from_detection_and_says_so(env):
+    s, a = fleet(env)
+    finding(s, a, "CVE-2026-0031", END - timedelta(days=20), eco="Debian:12", package="openssl")
+    finding(s, a, "CVE-2026-0032", END - timedelta(days=20), eco="Debian:12", package="openssl", cvss=5.0)  # not in scope
+    p = pack(s, a)
+    assert p["metrics"]["ce_in_scope_overdue"] == 1
+    assert (p["metrics"]["ce_from_release"], p["metrics"]["ce_from_detection"]) == (0, 1)
+    assert (row(p, "CVE-2026-0031")["ce_clock"], row(p, "CVE-2026-0032")["ce_clock"]) == ("detection", None)
+
+
+def test_an_old_missing_update_is_past_14_days_the_day_it_is_first_reported(env):
+    # Cyber Essentials counts from the release; the priority's deadline still runs from detection, so Overdue doesn't move
+    s, a = fleet(env)
+    advisory(s, "MSRC-CVE-2026-0041-1", "2026-11-01")
+    finding(s, a, "CVE-2026-0041", END - timedelta(hours=6), ids=["MSRC-CVE-2026-0041-1"])
+    p = pack(s, a)
+    assert p["metrics"]["ce_in_scope_overdue"] == 1 and p["metrics"]["overdue_open"] == 0
+    assert row(p, "CVE-2026-0041")["within_sla"] is True and row(p, "CVE-2026-0041")["days_open"] == 0.2
+
+
+def test_a_finding_that_came_back_is_timed_from_its_return_not_the_release(env):
+    s, a = fleet(env)  # DECISIONS 137
+    advisory(s, "MSRC-CVE-2026-0051-1", "2026-09-08")
+    finding(s, a, "CVE-2026-0051", day("2026-09-10"), closed=day("2026-09-12"), back=END - timedelta(days=3), ids=["MSRC-CVE-2026-0051-1"])
+    p = pack(s, a)
+    assert p["metrics"]["ce_in_scope_overdue"] == 0 and row(p, "CVE-2026-0051")["ce_clock"] == "detection"
+
+
+def test_a_release_date_after_our_own_first_detection_is_not_used(env):
+    # the feed's date can move later when a later month restates a CVE (tasks/todo-release-clock.md, T1): never more time than before
+    s, a = fleet(env)
+    advisory(s, "MSRC-CVE-2026-0061-1", "2026-11-25")
+    finding(s, a, "CVE-2026-0061", day("2026-11-01"), ids=["MSRC-CVE-2026-0061-1"])
+    p = pack(s, a)
+    assert p["metrics"]["ce_in_scope_overdue"] == 1 and row(p, "CVE-2026-0061")["ce_clock"] == "detection"
+
+
+def test_generated_histories_match_the_rule_written_out_and_are_never_more_lenient(env):
+    """300 findings with random histories and release dates: the pack's counts equal a per-finding reading of the rule, and a
+    finding late by detection is late by the new count too, unless its fix was released the day it was detected (dates, not
+    hours, are compared from a release). Every finding here has a score and a fix: scope has its own tests."""
+    s, a = fleet(env)
+    rng = random.Random(188)  # noqa: S311 - a fixed seed, so a failing history can be rerun
+    want = dict.fromkeys(("ce_in_scope_resolved", "ce_in_scope_resolved_in_14d", "ce_in_scope_overdue", "ce_from_release", "ce_from_detection"), 0)
+    for n in range(300):
+        opened = END - timedelta(days=rng.uniform(0, 80))
+        closed = opened + timedelta(days=rng.uniform(0, 20)) if rng.random() < 0.4 else None
+        closed = closed if closed and closed < END else None
+        back = closed + timedelta(days=rng.uniform(0, 10)) if closed and rng.random() < 0.25 else None
+        back = back if back and back < END else None
+        rel = opened.date() - timedelta(days=rng.randint(-3, 15)) if rng.random() < 0.6 else None
+        cvss, kev = rng.choice([5.0, 7.0, 9.8]), rng.random() < 0.1
+        if rel:
+            advisory(s, f"MSRC-CVE-2026-9{n:03}-1", rel.isoformat())
+        finding(s, a, f"CVE-2026-9{n:03}", opened, closed=closed, back=back, ids=[f"MSRC-CVE-2026-9{n:03}-1"], cvss=cvss, kev=kev)
+        if not (kev or cvss >= 7):
+            continue
+        began, stop = back or opened, None if back else closed
+        by_release = bool(rel) and not back and rel <= opened.date()
+        was_late = ((stop or END) - began).total_seconds() / 86400 > 14
+        late = ((stop or END).date() - rel).days > 14 if by_release else was_late
+        assert late or not was_late or rel == opened.date(), (n, opened, rel)
+        want["ce_from_release" if by_release else "ce_from_detection"] += 1
+        if stop:
+            want["ce_in_scope_resolved"] += 1
+            want["ce_in_scope_resolved_in_14d"] += not late
+        else:
+            want["ce_in_scope_overdue"] += late
+    m = pack(s, a)["metrics"]
+    assert {k: m[k] for k in want} == want
+    assert min(want.values()) > 10  # every count is exercised

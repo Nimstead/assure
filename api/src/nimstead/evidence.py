@@ -359,9 +359,14 @@ def _pem(pub) -> bytes:
 
 # --- evidence pack ---------------------------------------------------------
 
-def _controls(m: dict, sla: dict) -> list[dict]:
+AUTO_UPDATE_OFF = "CFG:windows-update-off"  # winconfig.py: automatic updates turned off by policy (NoAutoUpdate)
+
+
+def _controls(m: dict, sla: dict, auto_off: list[str] = ()) -> list[dict]:
     # the scheme wants unsupported software gone, whatever the dates of anything else
-    ce_ok = m["ce_in_scope_resolved"] == m["ce_in_scope_resolved_in_14d"] and m["ce_in_scope_overdue"] == 0 and m["ce_unsupported_open"] == 0
+    # unsupported software fails the control whether or not its risk was accepted: the scheme has no such allowance (DECISIONS 198)
+    ce_ok = (m["ce_in_scope_resolved"] == m["ce_in_scope_resolved_in_14d"] and m["ce_in_scope_overdue"] == 0
+             and m["ce_unsupported_open"] == 0 and m["ce_unsupported_accepted"] == 0)
     sla_ok = m["overdue_open"] == 0
     scanned = m["assets_reporting"] == m["assets"] and m["assets"] > 0
     st = lambda ok: "met" if ok else "not_met"  # noqa: E731
@@ -378,7 +383,12 @@ def _controls(m: dict, sla: dict) -> list[dict]:
          "status": timely(ce_ok, m["ce_in_scope_resolved"]),
          # every count that can move a reader's judgement of the number is in the sentence, and what the number is not
          "evidence": f"{m['ce_in_scope_resolved_in_14d']}/{m['ce_in_scope_resolved']} in-scope fixes within 14 days; {m['ce_in_scope_overdue']} open past 14 days; "
-                     f"{m['ce_unsupported_open']} open findings for software past its end of support (unsupported software), {m['ce_unsupported_accepted']} more accepted. "
+                     f"{m['ce_unsupported_open']} open findings for software past its end of support (unsupported software), {m['ce_unsupported_accepted']} more with the risk accepted. "
+                     "The scheme has no allowance for accepting it, only for a sub-set with no internet access, which Nimstead can't see. "
+                     # the scheme asks for automatic updates "where possible": the machines are said, and the status is not changed
+                     + (f"Automatic updates are turned off by policy on {len(auto_off)} machine{'' if len(auto_off) == 1 else 's'} "
+                        f"({', '.join(auto_off[:5])}{f' and {len(auto_off) - 5} more' if len(auto_off) > 5 else ''}), "
+                        "which the scheme asks for where possible. " if auto_off else "") +
                      f"{m['ce_from_release']} counted from the vendor's release date, {m['ce_from_fix_seen']} from the day Nimstead first saw a fix for a finding that had none, "
                      f"{m['ce_from_detection']} from detection (no release date read, a date later than detection on a finding that always had a fix, or a finding that came back after a fix). "
                      f"In scope: an update its vendor rates critical or high ({m['ce_vendor_rated']}; {RATINGS_READ} ratings are read), "
@@ -567,7 +577,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
             if (f.cvss or 0) >= 9 or f.kev:
                 m["critical_overdue_30d"] += age > 30
                 m["critical_from_" + clock] += 1
-        elif f.status == "accepted":  # a recorded decision, so it doesn't fail the control; the scheme has no such allowance, so it is said
+        elif f.status == "accepted":  # a recorded decision, counted apart; the scheme has no such allowance, so it fails the control all the same
             m["ce_unsupported_accepted"] += f.ecosystem == "Lifecycle" and f.priority == "fix-now"
         counted = ce and (closed or f.status == "open")  # an accepted finding is judged by neither clock
         if counted:
@@ -590,6 +600,9 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
             "ce_clock": clock if counted else None,
             "days_open": round(days, 1), "sla_days": sla, "within_sla": within,
         })
+    # machines whose policy turns automatic updates off, as things stand at the period's end (Windows; the agent reads no other)
+    auto_off = sorted({host.get(f.asset_id, "?") for f in findings if f.vuln_id == AUTO_UPDATE_OFF and f.status != "resolved"})
+    m["ce_auto_update_off"] = len(auto_off)
     # where a vendor's date is used and where it isn't, for each platform with a finding in scope
     m["ce_by_platform"] = {k: by_platform[k] for k in sorted(by_platform)}
     m["findings_without_ledger_record"] = sum(1 for f in findings if f.id not in opened)
@@ -653,7 +666,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
         "sla_days": sla_by_priority,
         "sla_changes": sla_changes,
         "metrics": m,
-        "controls": _controls(m, sla_by_priority),
+        "controls": _controls(m, sla_by_priority, auto_off),
         "forward_only_changes": forward_only,
         "assets": [{"hostname": a.hostname, "os": a.os_name, "last_seen": a.last_seen.isoformat()} for a in assets],
         "findings": rows,

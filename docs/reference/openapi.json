@@ -1565,6 +1565,9 @@
           "assets_silent_now": {
             "type": "integer"
           },
+          "ce_auto_update_off": {
+            "type": "integer"
+          },
           "ce_by_platform": {
             "additionalProperties": {
               "$ref": "#/components/schemas/EvidencePlatformCounts"
@@ -1666,6 +1669,7 @@
           "ce_from_detection",
           "ce_vendor_rated",
           "ce_unscored",
+          "ce_auto_update_off",
           "ce_open_no_fix",
           "ce_unsupported_open",
           "ce_unsupported_accepted",

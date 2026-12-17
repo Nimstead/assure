@@ -130,7 +130,9 @@ IASME's guidance on vendor words: not found, what was tried is recorded there.
   - Files: `evidence.py`, `web/src/evidence.tsx`, `web/src/ux.test.tsx`, `tests/test_release_clock.py`.
 
 ### Checkpoint C (first release point)
-- [ ] Full suites, e2e, docs checks, the mutation check on the new scope and clock rules, T1's database rerun.
+- [x] Full suites, e2e, docs checks, the mutation check on the new scope and clock rules, T1's database rerun.
+  2026-12-17: API 3,060 passed, web 154 passed, docs checks in the API suite. T1's database rerun is under Checkpoint D.
+  The mutation check and e2e are run once more over everything in T20 and reported there.
 - [ ] Owner: release 0.20.0 here, or carry on to Phase 5 first.
 
 ## Phase 4: Linux and Apple dates
@@ -158,16 +160,36 @@ IASME's guidance on vendor words: not found, what was tried is recorded there.
   - Files: `evidence.py`, `scripts/export_api_docs.py`, docs, tests.
 
 ### Checkpoint D
-- [ ] Success criterion 2 measured on T1's database and written here, per platform, with what is left on detection.
+- [x] Success criterion 2 measured on T1's database and written here, per platform, with what is left on detection.
+
+  Measured 2026-12-17 on the proof database (real feeds of that day, one recorded machine per platform), after the
+  upgrade's one-off re-read of Microsoft's twelve months (128,422 rows in 41 s; a second pass reads nothing):
+
+  | Platform | Open | In scope | by vendor rating / CVSS / unrated | In scope with a fix | of those, dated |
+  |---|---|---|---|---|---|
+  | Windows 11 | 723 | 723 | 723 / 0 / 0 | 723 | 723 (100%) |
+  | macOS | 274 | 270 | 0 / 5 / 265 | 270 | 270 (100%) |
+  | Ubuntu 24.04 | 515 | 201 | 4 / 191 / 6 | 164 | 158 (96%) |
+  | Debian 13 | 341 | 152 | 0 / 122 / 30 | 84 | 63 (75%) |
+  | Rocky Linux 9 | 73 | 50 | 37 / 13 / 0 | 50 | 50 (100%) |
+  | AlmaLinux 9 | 63 | 46 | 28 / 18 / 0 | 46 | 0 (ALSA's date failed its check) |
+  | Alpine 3.21 | 62 | 35 | 0 / 35 / 0 | 35 | 0 (Alpine publishes no notices) |
+
+  What moved against V1's rule on the same machines: Windows in scope 449 to 723, because Microsoft rates the other
+  274 Important with a CVSS under 7. Ubuntu in scope 244 to 201: Ubuntu rates 44 of V1's "no score" findings medium or
+  low, so they are no longer "no severity given". Debian 159 to 152 for the same reason (urgency "unimportant").
+  Debian's 75% is under T1's 79%: three findings are named only by a notice whose fix the machine already has.
+  Left on detection: AlmaLinux and Alpine wholly; Debian fixes that came in a point release with no DSA; Ubuntu fixes
+  with no USN.
 - [ ] Performance: report at 1,000 hosts within 5% of `main` before V1; the hourly re-match no slower than 5%.
 
 ## Phase 5: decisions and surfaces
 
-- [ ] **T14 Accepted unsupported software** (S). As open question 1 was answered.
+- [x] **T14 Accepted unsupported software** (S). As open question 1 was answered.
   - Acceptance: a test failing first for the answer chosen; the sentence gives the scheme's one allowance.
   - Files: `evidence.py`, tests, `web/src/evidence.tsx` if the words change.
 
-- [ ] **T15 Automatic updates turned off, named** (S). Windows policy only (`windows-update-off`).
+- [x] **T15 Automatic updates turned off, named** (S). Windows policy only (`windows-update-off`).
   - Acceptance: `ce_auto_update_off` counts machines; the sentence names them; the status doesn't change.
   - Files: `evidence.py`, tests.
 

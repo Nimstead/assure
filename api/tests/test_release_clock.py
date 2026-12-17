@@ -315,7 +315,7 @@ def test_the_sentence_gives_every_count_a_reader_needs_to_judge_the_number(env):
     finding(s, a, "CVE-2026-0104", END - timedelta(days=20), eco="Ubuntu:24.04", package="vim", fixed=None)  # no fix known
     finding(s, a, "EOL:win10-22h2", END - timedelta(days=2), eco="Lifecycle", package="Windows 10 22H2", cvss=None, fixed=None, priority="fix-now")
     text = ce(pack(s, a))["evidence"]
-    for part in ("1/1 in-scope fixes within 14 days", "2 open past 14 days", "1 open findings for software past its end of support (unsupported software), 0 more accepted",
+    for part in ("1/1 in-scope fixes within 14 days", "2 open past 14 days", "1 open findings for software past its end of support (unsupported software), 0 more with the risk accepted",
                  "1 counted from the vendor's release date, 0 from the day Nimstead first saw a fix for a finding that had none, "
                  "3 from detection (no release date read, a date later than detection on a finding that always had a fix, or a finding that came back after a fix)", "neither a rating nor a score held (1)",
                  "1 more, past 14 days with no fix known to Nimstead, are not counted as late", "a different measure from the priority deadlines"):
@@ -400,15 +400,17 @@ def test_a_fix_now_finding_that_is_not_end_of_support_is_not_unsupported_softwar
     assert pack(s, a)["metrics"]["ce_unsupported_open"] == 0
 
 
-def test_accepted_unsupported_software_does_not_fail_the_control_and_is_named(env):
-    # accepting a risk is a recorded decision the pack already shows; the scheme has no such allowance, so the count is said
+def test_accepted_unsupported_software_fails_the_control_too_and_the_sentence_says_why(env):
+    # the scheme lets no one accept unsupported software: its one allowance is a sub-set with no internet access,
+    # which Nimstead can't see (the owner's answer to open question 1, 2026-12-17; DECISIONS 198)
     s, a = fleet(env)
     eol(s, a, END - timedelta(days=2)).status = "accepted"
     s.commit()
     p = pack(s, a)
     assert (p["metrics"]["ce_unsupported_open"], p["metrics"]["ce_unsupported_accepted"]) == (0, 1)
-    assert ce(p)["status"] != "not_met"
-    assert "0 open findings for software past its end of support (unsupported software), 1 more accepted" in ce(p)["evidence"]
+    assert ce(p)["status"] == "not_met"
+    assert ("0 open findings for software past its end of support (unsupported software), 1 more with the risk accepted. "
+            "The scheme has no allowance for accepting it, only for a sub-set with no internet access, which Nimstead can't see") in ce(p)["evidence"]
 
 
 def test_the_published_api_schema_names_every_field_the_report_returns(env):
@@ -910,3 +912,34 @@ def test_a_platform_with_nothing_in_scope_is_left_out(env):
     finding(s, a, "CVE-2026-0402", END - timedelta(days=3), eco="Debian:13", package="apt", cvss=4.0)  # out of scope
     assert evidence.build_pack(s, a.org_id, START, END)["metrics"]["ce_by_platform"] == {
         "Windows": {"in_scope": 1, "from_release": 0, "from_fix_seen": 0, "from_detection": 1}}
+
+
+# Automatic updates turned off by policy: said, not failed (spec R9; the scheme asks for them "where possible")
+
+def test_machines_with_automatic_updates_turned_off_are_named_and_the_status_does_not_change(env):
+    s, a = fleet(env)
+    before = ce(pack(s, a))
+    assert pack(s, a)["metrics"]["ce_auto_update_off"] == 0 and "Automatic updates" not in before["evidence"]
+    finding(s, a, "CFG:windows-update-off", END - timedelta(days=30), eco="WinConfig", package="Windows Update", cvss=None, fixed=None, priority="planned")
+    p = pack(s, a)
+    assert p["metrics"]["ce_auto_update_off"] == 1 and ce(p)["status"] == before["status"]
+    assert "Automatic updates are turned off by policy on 1 machine (web-1), which the scheme asks for where possible. " in ce(p)["evidence"]
+
+
+def test_a_policy_put_right_or_another_setting_is_not_counted(env):
+    s, a = fleet(env)
+    finding(s, a, "CFG:windows-update-off", END - timedelta(days=30), closed=END - timedelta(days=2), eco="WinConfig", package="Windows Update", cvss=None, fixed=None)
+    finding(s, a, "CFG:script-block-logging", END - timedelta(days=30), eco="WinConfig", package="PowerShell", cvss=None, fixed=None)
+    assert pack(s, a)["metrics"]["ce_auto_update_off"] == 0
+
+
+def test_many_machines_are_counted_and_the_first_few_named(env):
+    s, a = fleet(env)
+    for n in range(7):
+        other = Asset(org_id=a.org_id, hostname=f"pc-{n}", agent_key_hash=f"h{n}")
+        s.add(other)
+        s.flush()
+        finding(s, other, "CFG:windows-update-off", END - timedelta(days=30), eco="WinConfig", package="Windows Update", cvss=None, fixed=None)
+    p = pack(s, a)
+    assert p["metrics"]["ce_auto_update_off"] == 7
+    assert "on 7 machines (pc-0, pc-1, pc-2, pc-3, pc-4 and 2 more)" in ce(p)["evidence"]

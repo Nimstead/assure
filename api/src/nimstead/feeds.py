@@ -18,7 +18,7 @@ from datetime import timedelta
 from urllib.parse import quote
 
 import httpx
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, insert, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from nimstead import (
@@ -86,7 +86,42 @@ def _rows(rec: dict):
         yield eco, name, out
 
 
+def _fixes(record: dict) -> list[str]:
+    """The versions a stored record names as fixes, sorted."""
+    try:
+        return sorted({e["fixed"] for a in record.get("affected") or [] for r in a.get("ranges") or [] for e in r.get("events") or []
+                       if isinstance(e.get("fixed"), str)})
+    except (TypeError, AttributeError):  # not shaped as a record: stored as it always was, with no fix to date
+        return []
+
+
+def _held(session, ins: list[dict], upd: list[dict], t=None) -> None:
+    """Set each row's fix_seen, the moment this server first held the fix the row names (DECISIONS 202).
+
+    A fix can't be newer than the day this server first stored it, so a machine first seen later is counted from that
+    day where the vendor gives no date (scan.rescan). A row with no fix has none. A row restated with the same fixes
+    keeps its moment; one whose fixes changed is held from now, since the version now named may be newer than the old
+    moment. Rows in upd are read once for their moment, and their old record only where one is held."""
+    t = t or now()
+    for r in ins:
+        r["fix_seen"] = t if _fixes(r["record"]) else None
+    keys = [(r["id"], r["ecosystem"], r["package"]) for r in upd]
+    key = tuple_(Advisory.id, Advisory.ecosystem, Advisory.package)
+    seen = {}
+    for i in range(0, len(keys), 300):  # stay under SQL parameter limits
+        seen.update({tuple(k): at for *k, at in session.execute(select(Advisory.id, Advisory.ecosystem, Advisory.package, Advisory.fix_seen)
+                                                                .where(key.in_(keys[i:i + 300]), Advisory.fix_seen.is_not(None)))})
+    was = {}
+    for i in range(0, len(held := sorted(seen)), 300):
+        was.update({tuple(k): _fixes(rec) for *k, rec in session.execute(select(Advisory.id, Advisory.ecosystem, Advisory.package, Advisory.record)
+                                                                         .where(key.in_(held[i:i + 300])))})
+    for r, k in zip(upd, keys, strict=True):
+        fixes = _fixes(r["record"])
+        r["fix_seen"] = None if not fixes else seen[k] if was.get(k) == fixes else t
+
+
 def _flush(session, ins: list[dict], upd: list[dict]) -> None:
+    _held(session, ins, upd)
     if ins:
         session.execute(insert(Advisory), ins)
     if upd:
@@ -217,11 +252,22 @@ def sync_winapps(session: Session, cves: list[dict]) -> int:
     n = 0
     for i in range(0, len(cves), 5000):
         batch = cves[i:i + 5000]
-        session.execute(delete(Advisory).where(Advisory.ecosystem.in_((winapps.ECOSYSTEM, macapps.ECOSYSTEM)), Advisory.id.in_([c["id"] for c in batch])))
-        rows = [{"id": rec["id"], "ecosystem": winapps.ECOSYSTEM, "package": key, "modified": rec["modified"], "record": rec}
-                for c in batch if c.get("vulnStatus") != "Rejected" for key, rec in winapps.advisories(c)]
-        if mac := [{"id": rec["id"], "ecosystem": macapps.ECOSYSTEM, "package": key, "modified": rec["modified"], "record": rec}
-                   for c in batch if c.get("vulnStatus") != "Rejected" for key, rec in winapps.advisories(c, platform="mac")]:
+        apps = Advisory.ecosystem.in_((winapps.ECOSYSTEM, macapps.ECOSYSTEM))
+        # the rows are replaced whole: the day each fix was first held is carried over where the fix is the same, from the
+        # CVE List row too when NVD's replaces it (_held's rule, DECISIONS 202)
+        ids = [x for c in batch for x in (c["id"], c["id"] + "-v5")]
+        old = {(aid.removesuffix("-v5"), eco, pkg): (_fixes(rec), at) for part in (ids[j:j + 500] for j in range(0, len(ids), 500))
+               for aid, eco, pkg, rec, at in session.execute(select(Advisory.id, Advisory.ecosystem, Advisory.package, Advisory.record, Advisory.fix_seen)
+                                                             .where(apps, Advisory.id.in_(part)).order_by(Advisory.id.desc()))}  # NVD's own row last: it wins
+        session.execute(delete(Advisory).where(apps, Advisory.id.in_([c["id"] for c in batch])))
+        t = now()
+
+        def row(eco, key, rec, old=old, t=t):
+            fixes, at = old.get((rec["id"], eco, key), (None, None))
+            return {"id": rec["id"], "ecosystem": eco, "package": key, "modified": rec["modified"], "record": rec,
+                    "fix_seen": None if not (new := _fixes(rec)) else at if at and fixes == new else t}
+        rows = [row(winapps.ECOSYSTEM, key, rec) for c in batch if c.get("vulnStatus") != "Rejected" for key, rec in winapps.advisories(c)]
+        if mac := [row(macapps.ECOSYSTEM, key, rec) for c in batch if c.get("vulnStatus") != "Rejected" for key, rec in winapps.advisories(c, platform="mac")]:
             session.execute(insert(Advisory), mac)  # shortcut: no CVE List v5 second source for Macs yet; add it when a Mac app lacks NVD data
         if rows:
             session.execute(insert(Advisory), rows)
@@ -272,9 +318,13 @@ def cvelist_records(session: Session, records: list[dict]) -> int:
         cve = (rec.get("cveMetadata") or {}).get("cveId", "")
         if not cve.startswith("CVE-") or session.scalar(select(Advisory.id).where(Advisory.ecosystem == winapps.ECOSYSTEM, Advisory.id == cve).limit(1)):
             continue
-        session.execute(delete(Advisory).where(Advisory.ecosystem == winapps.ECOSYSTEM, Advisory.id == cve + "-v5"))
+        v5 = (Advisory.ecosystem == winapps.ECOSYSTEM, Advisory.id == cve + "-v5")
+        old = {pkg: (_fixes(was), at) for pkg, was, at in session.execute(select(Advisory.package, Advisory.record, Advisory.fix_seen).where(*v5))}
+        session.execute(delete(Advisory).where(*v5))
         for key, r in winapps.advisories_v5(rec):
-            session.add(Advisory(id=r["id"], ecosystem=winapps.ECOSYSTEM, package=key, modified=r["modified"], record=r))
+            fixes, at = old.get(key, (None, None))  # replaced whole: the day its fix was first held stays (_held's rule)
+            session.add(Advisory(id=r["id"], ecosystem=winapps.ECOSYSTEM, package=key, modified=r["modified"], record=r,
+                                 fix_seen=None if not (new := _fixes(r)) else at if at and fixes == new else now()))
             n += 1
     session.commit()
     return n

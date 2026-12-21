@@ -77,7 +77,8 @@ def test_the_release_clock_migration_adds_the_facts_and_has_every_dated_feed_rea
     eng = create_engine(url)
     rows = [("USN-1", "Ubuntu:24.04", "openssl"), ("GHSA-1", "PyPI", "requests"), ("MSRC-CVE-1-1", "Windows", "Windows 11"),
             ("OFFICE-CVE-1", "Microsoft", "Office CVE"), ("MSRC-APPS-STATE", "State", "msrc-apps"), ("APPLE-CSAF-STATE", "State", "apple-csaf"),
-            ("EOL-ubuntu", "EOL", "ubuntu"), ("APPLE-1-CVE-1", "Apple", "macOS 26"), ("OUI", "OUI", "manuf")]
+            ("EOL-ubuntu", "EOL", "ubuntu"), ("APPLE-1-CVE-1", "Apple", "macOS 26"), ("OUI", "OUI", "manuf"),
+            ("CVE-1", "WinApp", "google:chrome"), ("CVE-1", "MacApp", "google:chrome")]
     with eng.begin() as conn:
         for i, eco, pkg in rows:
             conn.execute(text("INSERT INTO advisory (id, ecosystem, package, modified, record) VALUES (:i, :e, :p, '2026-12-01', '{}')"),
@@ -99,6 +100,11 @@ def test_the_release_clock_migration_adds_the_facts_and_has_every_dated_feed_rea
         modified = {i: m for i, m in conn.execute(text("SELECT id, modified FROM advisory"))}
         cols = {r[1] for r in conn.execute(text("PRAGMA table_info(finding)"))}
     assert {"released", "fix_seen", "vendor_severity"} <= cols
+    # the day this server first held each fix (DECISIONS 202): the apps' rows, which no feed reads again until NVD changes
+    # the CVE, take the upgrade's moment; every other row takes its own when its feed reads it again
+    with eng.connect() as conn:
+        held = {(i, e): at for i, e, at in conn.execute(text("SELECT id, ecosystem, fix_seen FROM advisory"))}
+    assert held["CVE-1", "WinApp"] and held["CVE-1", "MacApp"] and not any(at for (i, _), at in held.items() if i != "CVE-1")
     assert [modified[i] for i in ("USN-1", "GHSA-1", "MSRC-CVE-1-1", "OFFICE-CVE-1")] == [""] * 4
     assert [modified[i] for i in ("APPLE-CSAF-STATE", "EOL-ubuntu", "APPLE-1-CVE-1", "OUI")] == ["2026-12-01"] * 4
     assert "MSRC-APPS-STATE" not in modified  # or the older months, read for apps only, would be skipped as already read
@@ -107,6 +113,8 @@ def test_the_release_clock_migration_adds_the_facts_and_has_every_dated_feed_rea
     with eng.connect() as conn:
         assert not {"released", "fix_seen", "vendor_severity"} & {r[1] for r in conn.execute(text("PRAGMA table_info(finding)"))}
         assert conn.execute(text("SELECT count(*) FROM finding")).scalar() == 3  # the table is rebuilt on SQLite: its rows survive
+        assert "fix_seen" not in {r[1] for r in conn.execute(text("PRAGMA table_info(advisory)"))}
+        assert conn.execute(text("SELECT count(*) FROM advisory")).scalar() == len(rows) - 1  # MSRC-APPS-STATE went with the upgrade; every other row is kept
     alembic("upgrade", "head")
     with eng.connect() as conn:
         assert compare_metadata(MigrationContext.configure(conn), Base.metadata) == []

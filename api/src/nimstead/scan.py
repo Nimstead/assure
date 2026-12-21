@@ -6,7 +6,7 @@ import json
 import logging
 import re
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import Text, bindparam, cast, or_, select, tuple_, update
 from sqlalchemy.orm import Session
@@ -111,6 +111,9 @@ RELEASE_BACKFILL = ("RELEASE-BACKFILL", "State", "release-clock")  # left by the
 # (tasks/release-clock-2-source-check.md). AlmaLinux's (ALSA) aren't here: OSV gives them Red Hat's day, not AlmaLinux's.
 # A CVE record's `published` (UBUNTU-CVE, DEBIAN-CVE, ALPINE-CVE) is the CVE's, never the fix's, and is never read.
 NOTICE_DATED = ("USN-", "DSA-", "DLA-", "RLSA-", "SUSE-SU-")
+# their trackers name a fixed version while it still waits in proposed-updates, where a stable machine can't install it
+# from: a fix this server holds is not yet a fix that is out, so its day is not used for them (DECISIONS 202)
+HELD_BEFORE_OUT = ("Debian", "Ubuntu")
 NOTICE_RATED = ("ALSA-", "RLSA-", "RHSA-")  # Red Hat's family starts a notice's summary with its rating: "Important: ..."
 
 
@@ -239,6 +242,23 @@ def backfill_vendor_facts(s: Session) -> int:
     return wrote
 
 
+def fix_held(recs: list[dict], stamps: dict) -> datetime | None:
+    """The moment by which this server held every fix these records name: the latest of their rows' moments (stamps, by
+    advisory id, from feeds._held). The fix a host lacks is one of them, so it can't have been released after that. None
+    when a record that names a fix has no moment: then nothing is known, and the finding counts from detection."""
+    out = None
+    for r in recs:
+        try:
+            fixed = any(e.get("fixed") for a in r.get("affected") or [] for rg in a.get("ranges") or [] for e in rg.get("events") or [])
+        except (TypeError, AttributeError):
+            return None
+        if fixed:
+            if (at := stamps.get(r.get("id"))) is None:
+                return None
+            out = at if out is None or at > out else out
+    return out
+
+
 def hotpatch_track(hot: list[dict], version: str) -> tuple[set[str], list[dict]] | None:
     """A host whose build is a hotpatch build is on the hotpatch track: (CVEs with a hotpatch fix, those records).
     Every other host is compared with cumulative builds only, the stricter answer (DECISIONS 52)."""
@@ -349,7 +369,8 @@ def _engine(s: Session, asset: Asset, pkgs: list, matches: list, seen: set, prio
         if (facts := c.memo.get(("scan", "facts", key, v.version))) is None:  # hosts on one version share the answer: read once per pass
             if (dated := c.memo.get(("scan", "notices", *key[:2]))) is None:
                 dated = c.memo["scan", "notices", *key[:2]] = notices(c.records.get(key[:2], []))
-            facts = c.memo["scan", "facts", key, v.version] = vendor_facts(key[0], recs, dated.get(key[2], ()), v.version)
+            facts = c.memo["scan", "facts", key, v.version] = (*vendor_facts(key[0], recs, dated.get(key[2], ()), v.version),
+                                                               fix_held(recs, c.memo.get(("engine", "held", *key[:2]), {})))
         matches.append((key, key[0], key[1], v.version, Match(key[2], sorted(r["id"] for r in recs) or [key[2]], v.fixed, v.summary or "",
                                                              recs[0] if recs else {}, *facts)))
     return matches, also, verdicts
@@ -458,6 +479,12 @@ def rescan(s: Session, asset: Asset, inventory_received: bool = True, cache: dic
         f = existing.get(key)
         was_fix_now = f is not None and f.status == "open" and f.priority == "fix-now"
         fresh = f is None or f.status == "resolved"  # opened or back now: its first_seen is this moment
+        # first seen now, missing a fix this server has held since an earlier day, with no vendor date to count from: the
+        # fix is no newer than that day, so the 14 days run from it and not from a machine's enrolment (DECISIONS 202).
+        # Not for a finding that came back: that is a new exposure, timed from its return (DECISIONS 137)
+        early = m.fix_held if f is None and m.released is None and m.fix_held and m.fix_held.date() < t.date() else None
+        if eco.startswith(HELD_BEFORE_OUT):
+            early = None
         if f is None:
             f = Finding(org_id=asset.org_id, asset_id=asset.id, ecosystem=eco, package=name, vuln_id=m.vuln_id, first_seen=t)
             s.add(f)
@@ -478,11 +505,16 @@ def rescan(s: Session, asset: Asset, inventory_received: bool = True, cache: dic
                 f.fix_seen = None  # nothing fixes what it has now: watched without a fix again
         f.installed_version = version  # normalised for WinApp (Python: 3.14-64 -> 3.14.5)
         f.advisory_ids = sorted(m.advisory_ids)
+        if f.fix_seen is not None and f.fix_seen.date() < f.first_seen.date() and (m.fix_held is None or m.fix_held > f.fix_seen):
+            # counted from a day before it was seen: right only while every fix its records name had been held by
+            # then. The vendor has since named another, or the day is no longer known: the fix this host lacks may be
+            # newer than that day, so it counts as any finding seen with its fix does, from detection
+            f.fix_seen = m.fix_held if m.fix_held is not None and m.fix_held.date() < f.first_seen.date() else f.first_seen
         if m.fixed and f.fix_seen is None and (fresh or (key in was_open and not f.fixed_version)):
             # the moment a fix was first held. At detection for a finding seen with its fix, which reads as no arrival;
             # later for one watched with nothing to install, whose 14 days then start (DECISIONS 194). Written once: a
             # fix that drops out of the feed and returns is not a fix arriving (DECISIONS 201)
-            f.fix_seen = t
+            f.fix_seen = early or t
         f.fixed_version = m.fixed
         # while a finding stays open its release date only ever moves earlier: a feed restating the fix can't buy time
         if m.released and (f.released is None or m.released < f.released):

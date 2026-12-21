@@ -204,6 +204,8 @@ class Advisory(Base):
     package: Mapped[str] = mapped_column(String(255), primary_key=True)
     modified: Mapped[str] = mapped_column(String(40), default="")
     record: Mapped[dict]
+    # when this server first held the fix the row names (feeds._held); None = no fix, or stored before that was kept
+    fix_seen: Mapped[datetime | None] = mapped_column(default=None)
     __table_args__ = (Index("ix_advisory_lookup", "ecosystem", "package"),)
 
 
@@ -302,7 +304,7 @@ class Finding(Base):
     runtime: Mapped[str | None] = mapped_column(String(12))
     # the vendor's own facts about the fix (DECISIONS 193), written by scan.rescan from the advisories it matched:
     released: Mapped[date | None]  # the day the vendor released the fix; None = no vendor date read
-    fix_seen: Mapped[datetime | None]  # when a fix first appeared for a finding that was open without one
+    fix_seen: Mapped[datetime | None]  # when a fix was first held: by the finding, or by this server before the machine was seen
     vendor_severity: Mapped[str | None] = mapped_column(String(20))  # the vendor's rating word, lower case; None = none read
     __table_args__ = (UniqueConstraint("asset_id", "ecosystem", "package", "vuln_id"),
                       Index("ix_finding_open_actions", "org_id", "status", "ecosystem", "package"),  # home-page summary

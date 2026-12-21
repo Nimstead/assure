@@ -264,6 +264,12 @@ IASME's guidance on vendor words: not found, what was tried is recorded there.
     test passed only in a British locale. Tests added for rules that had none (notices that can't date a fix, the
     fill's gate for every feed, the migration on a database that holds findings, came-back on the finding's own page
     and the CSV). The mutation list is now 66 changes.
+  - Round 3, 2026-12-21 (DECISIONS 202), after the owner asked what still held it back. Done, test first: the day
+    this server first held each fix, used where no vendor date is read; the week-ahead filter and its Evidence link;
+    `ce_late` on each row; the fill's guarded write; Office CVE rows keeping their earlier date and old months read
+    once more. Checked and rejected: AlmaLinux's own errata feed (T26) and winget's `ReleaseDate` (T24). An independent
+    review of the new rule found one real fault (an early start kept after the fix changed) and three smaller ones,
+    all fixed; Debian and Ubuntu are left out of the rule. The mutation list is now 97 changes.
 - [ ] **T21 Release** — only on the owner's word. The routine in memory (`windows-round-2-resume`).
 
 ## Phase 7: more date sources (each only on the owner's word, after T1)
@@ -271,7 +277,11 @@ IASME's guidance on vendor words: not found, what was tried is recorded there.
 - [ ] **T22 The archive's publish date** for a Debian or Ubuntu fix no notice covers (snapshot.debian.org,
   Launchpad). Lazy: only for fixed versions in-scope findings name; cached for good; capped per run.
 - [ ] **T23 Registries** for application libraries (deps.dev's version publish date).
-- [ ] **T24 winget's `ReleaseDate`** for the curated Windows apps. First: how many of the 104 carry one.
+- [x] **T24 winget's `ReleaseDate`** for the curated Windows apps: checked 2026-12-21 and rejected. Later than the
+  vendor's day by more than a day in 31 of 639 versions, present for 42 of 132 fixed versions NVD names, no bulk index.
+  What would pass instead, each for a few apps: Mozilla's product-details files, Chrome's version history API, 7-Zip's
+  history file, Go's release page. Owner's call.
 - [ ] **T25 Red Hat's own advisory dates** (its CSAF `initial_release_date`), replacing OSV's wrong one.
-- [ ] **T26 AlmaLinux's own release dates** (`errata.almalinux.org/<major>/errata.full.json`): the public feed gives Red
-  Hat's date, which failed T2. Until then AlmaLinux is counted from detection.
+- [x] **T26 AlmaLinux's own release dates** (`errata.almalinux.org/<major>/errata.full.json`): checked 2026-12-21 and
+  rejected. `issued_date` is Red Hat's day (20 of 20); `updated_date` moves on re-publication (6 of 20). AlmaLinux is
+  counted from the day this server first held the fix, or from detection (DECISIONS 202).

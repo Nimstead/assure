@@ -2276,6 +2276,12 @@
               "null"
             ]
           },
+          "ce_late": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "ce_scope": {
             "enum": [
               "vendor",
@@ -2638,6 +2644,7 @@
           "ce_due",
           "ce_scope",
           "ce_clock",
+          "ce_late",
           "package_fix",
           "rebuild",
           "runs_on",
@@ -2752,6 +2759,12 @@
           "ce_due": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "ce_late": {
+            "type": [
+              "boolean",
               "null"
             ]
           },
@@ -2919,7 +2932,8 @@
           "vendor_severity",
           "ce_due",
           "ce_scope",
-          "ce_clock"
+          "ce_clock",
+          "ce_late"
         ],
         "type": "object"
       },

@@ -68,6 +68,7 @@ def render() -> dict[str, str]:
     finding_fields |= {name: {"type": ["string", "null"]} for name in ("released", "vendor_severity", "ce_due")}
     finding_fields["ce_scope"] = {"enum": ["vendor", "cvss", "kev", "unrated", None], "type": ["string", "null"]}
     finding_fields["ce_clock"] = {"enum": ["release", "fix_seen", "detection", None], "type": ["string", "null"]}
+    finding_fields["ce_late"] = {"type": ["boolean", "null"]}  # whether the 14 days have passed, by the filter's own test
     compact_fields = {name: finding_fields[name] for name in (
         "id", "asset_id", "hostname", "asset_kind", "ecosystem", "package", "installed_version", "fixed_version", "vuln_id", "kev", "score", "priority", "reasons",
         "runtime")}

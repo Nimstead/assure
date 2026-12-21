@@ -668,7 +668,7 @@ export function Due({ due }: { due: string }) {
     : <p className="mt-2 text-sm text-muted">Due {date} ({days === 0 ? "today" : `in ${plural(days, "day")}`})</p>;
 }
 
-const CE_FROM = { release: "the vendor's release", fix_seen: "the day a fix was first seen", detection: "detection" };
+const CE_FROM = { release: "the vendor's release", fix_seen: "the day Nimstead first held the fix", detection: "detection" };
 const NOT_AN_UPDATE = new Set(["Lifecycle", "WinConfig", "LinuxConfig", "WinDriver", "External", "Network"]);  // evidence.NOT_UPDATES
 
 /** The vendor's release date of the fix, and the last of Cyber Essentials' 14 days, by the evidence pack's own rules. */

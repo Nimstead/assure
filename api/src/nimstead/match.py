@@ -12,7 +12,7 @@ Low-noise rules:
 import functools
 import logging
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 
 from nimstead.versions import Cmp, comparator_for, sort_key
 
@@ -61,6 +61,7 @@ class Match:
     record: dict = field(repr=False)
     released: date | None = None  # the vendor's release date of the fix, where its records give one (scan.vendor_facts)
     vendor_severity: str | None = None  # the vendor's own rating word, lower case
+    fix_held: datetime | None = None  # when this server had first held every fix its records name (scan.fix_held)
 
 
 def normalize_ecosystem(eco: str) -> str:

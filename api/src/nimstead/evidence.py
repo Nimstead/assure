@@ -390,7 +390,7 @@ def _controls(m: dict, sla: dict, auto_off: list[str] = ()) -> list[dict]:
                      + (f"Automatic updates are turned off by policy on {len(auto_off)} machine{'' if len(auto_off) == 1 else 's'} "
                         f"({', '.join(auto_off[:5])}{f' and {len(auto_off) - 5} more' if len(auto_off) > 5 else ''}), "
                         "which the scheme asks for where possible. " if auto_off else "") +
-                     f"{m['ce_from_release']} counted from the vendor's release date, {m['ce_from_fix_seen']} from the day Nimstead first saw a fix for a finding that had none, "
+                     f"{m['ce_from_release']} counted from the vendor's release date, {m['ce_from_fix_seen']} from the day Nimstead first held a fix where no vendor date could be used (one arriving for a finding that had none, or one held before the machine was first seen), "
                      f"{m['ce_from_detection']} from detection (no release date read, a date later than detection on a finding that always had a fix, or a finding that came back after a fix). "
                      f"In scope: an update its vendor rates critical or high ({m['ce_vendor_rated']}; {RATINGS_READ} ratings are read), "
                      f"CVSS 7 or more, known exploited (Nimstead's addition), or an update with neither a rating nor a score held ({m['ce_unscored']}). "
@@ -410,7 +410,7 @@ def _controls(m: dict, sla: dict, auto_off: list[str] = ()) -> list[dict]:
         {"framework": "PCI DSS v4.0.1", "control": "6.3.3", "requirement": "Critical security patches installed within one month of release",
          "status": st(m["critical_overdue_30d"] == 0),
          "evidence": f"{m['critical_overdue_30d']} critical findings open past 30 days ({m['critical_from_release']} open critical findings "
-                     f"counted from the vendor's release date, {m['critical_from_fix_seen']} from the day a fix was first seen, {m['critical_from_detection']} from detection: "
+                     f"counted from the vendor's release date, {m['critical_from_fix_seen']} from the day Nimstead first held a fix, {m['critical_from_detection']} from detection: "
                      "no release date read, a date later than detection on a finding that always had a fix, or a finding that came back after a fix)"},
         {"framework": "SOC 2 (TSC 2017)", "control": "CC7.1", "requirement": "Detection and monitoring procedures identify susceptibilities to newly discovered vulnerabilities",
          "status": st(scanned and sla_ok), "evidence": f"{m['assets_reporting']}/{m['assets']} assets with a report timestamp in or after the period, assessed against stored advisories; {m['overdue_open']} findings past SLA"},
@@ -474,16 +474,20 @@ def ce_clock(first_seen: datetime, released: date | None, fix_seen: datetime | N
     """Return the name and start of the count Cyber Essentials' 14 days and PCI DSS's month run from, for one finding.
 
     first_seen is the detection, or the return of a finding that came back (came_back). released is the vendor's release
-    date of the fix and fix_seen the moment a fix first appeared for a finding watched without one; either may be None.
+    date of the fix and fix_seen the moment Nimstead first held a fix: for a finding watched without one, when it
+    appeared; for a machine first seen missing an older fix, when this server first held that fix. Either may be None.
     In order: a release date on or before detection starts the count, unless the finding came back (it is then timed from
     its return, DECISIONS 137). A release date after detection is used only when Nimstead saw the finding without a fix
     and the date is no later than the day that fix was seen: otherwise a feed's later date could buy time. With no such
-    date, a fix seen arriving starts it at that moment. Otherwise detection. Returns ("release", date),
-    ("fix_seen", datetime) or ("detection", datetime)."""
+    date, a fix seen arriving starts it at that moment. With no vendor date at all, a fix this server held on a day
+    before the machine was seen starts it then: the fix was out by that day, whenever the machine was enrolled
+    (DECISIONS 202). Otherwise detection. Returns ("release", date), ("fix_seen", datetime) or ("detection", datetime)."""
     day = first_seen.date()
     if released is not None and ((released <= day and not came_back) or (released > day and fix_seen is not None and released <= fix_seen.date())):
         return "release", released
     if fix_seen is not None and fix_seen > first_seen and (released is None or released > day):
+        return "fix_seen", fix_seen
+    if fix_seen is not None and released is None and fix_seen.date() < day and not came_back:
         return "fix_seen", fix_seen
     return "detection", first_seen
 
@@ -540,7 +544,9 @@ def ce_late_sql(t: datetime):
     back = exists().where(LedgerEntry.org_id == Finding.org_id, LedgerEntry.kind == "finding_reopened", LedgerEntry.subject == Finding.id)
     from_release = and_(Finding.released.is_not(None), or_(and_(Finding.released <= seen_day, ~back),
                                                           and_(Finding.released > seen_day, Finding.fix_seen.is_not(None), Finding.released <= func.date(Finding.fix_seen))))
-    from_fix_seen = and_(Finding.fix_seen.is_not(None), Finding.fix_seen > Finding.first_seen, or_(Finding.released.is_(None), Finding.released > seen_day))
+    from_fix_seen = and_(Finding.fix_seen.is_not(None), or_(
+        and_(Finding.fix_seen > Finding.first_seen, or_(Finding.released.is_(None), Finding.released > seen_day)),
+        and_(Finding.released.is_(None), func.date(Finding.fix_seen) < seen_day, ~back)))  # held before the machine was seen
     late = case((from_release, Finding.released < cut.date()), (from_fix_seen, Finding.fix_seen < cut), else_=Finding.first_seen < cut)
     in_scope = or_(Finding.vendor_severity.in_(VENDOR_HIGH), Finding.cvss >= 7, Finding.kev,
                    and_(Finding.vendor_severity.is_(None), Finding.cvss.is_(None), Finding.ecosystem.not_in(NOT_UPDATES)))
@@ -575,7 +581,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
     assets = [a for a in every if a.kind != "device"]
     findings = s.execute(select(Finding.id, Finding.asset_id, Finding.vuln_id, Finding.package, Finding.status, Finding.priority,
                                 Finding.cvss, Finding.kev, Finding.ecosystem, Finding.fixed_version, Finding.released, Finding.fix_seen, Finding.vendor_severity,
-                                ).where(Finding.org_id == org_id, Finding.first_seen <= end)).all()
+                                Finding.first_seen).where(Finding.org_id == org_id, Finding.first_seen <= end)).all()
     host = {a.id: "device" if a.kind == "device" else a.hostname for a in every}
     sla_by_priority = sla_days(org)
 
@@ -606,10 +612,14 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
     by_platform: dict[str, dict[str, int]] = defaultdict(lambda: dict.fromkeys(("in_scope", "from_release", "from_fix_seen", "from_detection"), 0))
     auto_off = set()  # machines whose policy turns automatic updates off (Windows; the agent reads no other)
     # each row is unpacked once: reading a dozen fields by name from half a million rows costs a second (sandbox/perf.py scale)
-    for fid, asset_id, vuln_id, package, status, priority, cvss, kev, eco, fixed_version, rel, fix_seen, vendor in findings:
+    for fid, asset_id, vuln_id, package, status, priority, cvss, kev, eco, fixed_version, rel, fix_seen, vendor, own_seen in findings:
         if fid not in opened:
             continue  # no ledger record: not evidence (counted in metrics below)
         first_seen = opened[fid]
+        if fix_seen == own_seen:
+            # held from the moment the finding was seen. The ledger's record of that moment is written an instant later,
+            # which across midnight would read as a fix held on an earlier day
+            fix_seen = first_seen
         resolved_at = closed_at.get(fid) if status == "resolved" else None
         closed = resolved_at if resolved_at and resolved_at <= end else None
         if closed and closed < start:
@@ -664,7 +674,8 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
             # the facts the finding was judged by, on the signed row: the vendor's release date and rating, when a fix first
             # appeared, why it is in Cyber Essentials' scope and which date its 14 days ran from
             "released": rel.isoformat() if rel else None,
-            "fix_seen": fix_seen.isoformat() if fix_seen and fix_seen > first_seen else None,  # held from the start: no arrival to tell
+            # held from the day the finding was seen: no arrival to tell
+            "fix_seen": fix_seen.isoformat() if fix_seen and (fix_seen > first_seen or fix_seen.date() < first_seen.date()) else None,
             "vendor_severity": vendor,
             "ce_scope": why if counted else None,
             "ce_clock": clock if counted else None,
@@ -728,8 +739,9 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
         "period": {"from": s_iso, "to": e_iso},
         "basis": ("Findings reflect stored agent, SBOM and external-scan observations evaluated against current detection data. "
                   "Time to remediate and the priority deadlines measure first recorded detection to recorded resolution. "
-                  "UK Cyber Essentials and PCI DSS 6.3.3 count from the vendor's release date where one is held, from the day "
-                  "a fix was first seen where a finding had none, and from detection otherwise; each finding's row says which. "
+                  "UK Cyber Essentials and PCI DSS 6.3.3 count from the vendor's release date where one is held; failing that, from "
+                  "the day Nimstead first held a fix, where one arrived for a finding that had none or was held before the "
+                  "machine was first seen; and from detection otherwise. Each finding's row says which. "
                   "Release dates read: Microsoft's first publication of each CVE (for Microsoft 365 Apps and Office LTSC, the "
                   "monthly release that listed the fix), the Apple release that first carried the fix, and Ubuntu's, Debian's, "
                   "Rocky Linux's and SUSE's security notices. None is read for AlmaLinux, Alpine, application packages or "

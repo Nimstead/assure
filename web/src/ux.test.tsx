@@ -593,7 +593,7 @@ it("Findings: a finding shows the vendor's release date and the day Cyber Essent
   expect(document.body).toHaveTextContent("No vendor release date is held for this fix.");
   expect(document.body).toHaveTextContent(`Cyber Essentials' 14 days end on ${d("2026-11-26")}, counted from detection.`);
   r.rerender(show({ ...f, released: null, ce_scope: "cvss", ce_clock: "fix_seen", ce_due: "2026-11-27" } as Finding));
-  expect(document.body).toHaveTextContent("counted from the day a fix was first seen.");
+  expect(document.body).toHaveTextContent("counted from the day Nimstead first held the fix.");
   // counted from a moment, the 14 days end partway through their last day: the server says when, and the page follows it
   r.rerender(show({ ...f, released: null, ce_scope: "cvss", ce_clock: "detection", ce_due: "2026-11-20", ce_late: true } as Finding));
   expect(document.body).toHaveTextContent(`Cyber Essentials' 14 days ended on ${d("2026-11-20")}, counted from detection.`);
@@ -737,7 +737,7 @@ it("Evidence: a table says, for each platform, which date Cyber Essentials' 14 d
   // and what is about to be late, while there is still time: counted as things stand now, not at the period's end
   expect(await screen.findByRole("link", { name: "3 more reach them within a week" })).toHaveAttribute("href", expect.stringContaining("ce=soon"));
   expect(vi.mocked(fetch).mock.calls.map(([u]) => String(u)).find((u) => u.includes("/api/findings/count"))).toContain("ce_soon=true");
-  expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Platform", "In scope", "Vendor's release", "Fix first seen", "Detection"]);
+  expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Platform", "In scope", "Vendor's release", "Fix first held", "Detection"]);
   expect(within(table).getByRole("row", { name: /^AlmaLinux/ })).toHaveTextContent("AlmaLinux460046");
   expect(within(table).getByRole("row", { name: /^Windows/ })).toHaveTextContent("Windows72372021");
   expect(screen.getByRole("link", { name: "View 2 findings past the 14 days" })).toHaveAttribute("href", expect.stringContaining("ce=1"));

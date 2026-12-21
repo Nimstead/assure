@@ -13,7 +13,7 @@ from sqlalchemy.orm import sessionmaker
 from test_api import enrol, user
 
 from nimstead import apple, evidence, scan
-from nimstead.db import Advisory, Asset, Finding, InstalledPackage, make_engine, now
+from nimstead.db import Advisory, Asset, Finding, InstalledPackage, LedgerEntry, make_engine, now
 
 END = datetime(2026, 12, 1, 12)  # the period's end in every test here: a fixed day, so dates read plainly
 START = END - timedelta(days=90)
@@ -318,7 +318,7 @@ def test_the_sentence_gives_every_count_a_reader_needs_to_judge_the_number(env):
     finding(s, a, "EOL:win10-22h2", END - timedelta(days=2), eco="Lifecycle", package="Windows 10 22H2", cvss=None, fixed=None, priority="fix-now")
     text = ce(pack(s, a))["evidence"]
     for part in ("1/1 in-scope fixes within 14 days", "2 open past 14 days", "1 open findings for software past its end of support (unsupported software), 0 more with the risk accepted",
-                 "1 counted from the vendor's release date, 0 from the day Nimstead first saw a fix for a finding that had none, "
+                 "1 counted from the vendor's release date, 0 from the day Nimstead first held a fix where no vendor date could be used (one arriving for a finding that had none, or one held before the machine was first seen), "
                  "3 from detection (no release date read, a date later than detection on a finding that always had a fix, or a finding that came back after a fix)", "neither a rating nor a score held (1)",
                  "1 more, past 14 days with no fix known to Nimstead, are not counted as late", "a different measure from the priority deadlines"):
         assert part in text, (part, text)
@@ -333,7 +333,7 @@ def test_nothing_in_the_pack_reads_as_a_cyber_essentials_plus_result(env):
     assert "Cyber Essentials Plus" not in said and "CE+" not in said and "certif" not in said.lower()
     assert "UK Cyber Essentials and PCI DSS 6.3.3 count from the vendor's release date where one is held" in p["basis"]
     # the signed basis names every source a date is read from, and the platforms left on detection
-    for part in ("from the day a fix was first seen", "Microsoft's first publication of each CVE", "the Apple release that first carried the fix",
+    for part in ("from the day Nimstead first held a fix", "Microsoft's first publication of each CVE", "the Apple release that first carried the fix",
                  "Ubuntu's, Debian's, Rocky Linux's and SUSE's security notices", "None is read for AlmaLinux, Alpine, application packages or third-party apps"):
         assert part in p["basis"], part
     assert "products only" not in p["basis"]
@@ -352,7 +352,7 @@ def test_pci_6_3_3_counts_its_month_from_the_release_date_where_one_is_held(env)
     assert (m["critical_overdue_30d"], m["critical_from_release"], m["critical_from_detection"]) == (1, 2, 1)
     pci = next(c for c in p["controls"] if c["control"] == "6.3.3")
     assert pci["status"] == "not_met"
-    assert "1 critical findings open past 30 days (2 open critical findings counted from the vendor's release date, 0 from the day a fix was first seen, 1 from detection: no release date read," in pci["evidence"]
+    assert "1 critical findings open past 30 days (2 open critical findings counted from the vendor's release date, 0 from the day Nimstead first held a fix, 1 from detection: no release date read," in pci["evidence"]
 
 
 # Review and mutation check (T11)
@@ -1086,7 +1086,8 @@ def test_the_filter_and_the_pack_agree_on_every_generated_finding(env):
                     fixed=rng.choice([None, "", "10.0.26100.2", "10.0.26100.2"]), vendor=rng.choice([None, None, "critical", "important", "high", "moderate", "low"]))
         seen = f.first_seen
         f.released = rng.choice([None, seen.date() - day * rng.randint(0, 20), seen.date() + day * rng.randint(1, 5), END.date() - day * 14, END.date() - day * 15])
-        f.fix_seen = rng.choice([None, None, seen, seen + (END - seen) * rng.random(), END - day * 14, END - day * 14 - timedelta(seconds=1)])
+        f.fix_seen = rng.choice([None, None, seen, seen + (END - seen) * rng.random(), END - day * 14, END - day * 14 - timedelta(seconds=1),
+                                 seen - day * rng.uniform(0, 40), seen - timedelta(minutes=5)])  # and held before the machine was seen
         if rng.random() < 0.1:
             f.status = "accepted"
     s.commit()
@@ -1144,6 +1145,7 @@ def test_a_fix_that_vanishes_from_the_feed_and_returns_does_not_restart_the_coun
     msrc(s, "CVE-2026-0303", None)
     rematch()
     f = found(s, "CVE-2026-0303")
+    f.first_seen -= timedelta(days=20)  # watched for ten days with nothing to install, then the fix arrived
     f.fix_seen -= timedelta(days=10)
     first = f.fix_seen
     s.commit()
@@ -1335,3 +1337,170 @@ def test_the_fill_leaves_a_finding_a_report_changed_while_it_worked(env, monkeyp
     assert scan.backfill_vendor_facts(s) == 1  # the other finding, and not this one
     s.expire_all()
     assert (found(s, "CVE-2026-0721").released, found(s, "CVE-2026-0722").released) == (date(2026, 11, 20), date(2026, 11, 11))
+
+
+ALMA_FIX = {"id": "ALSA-2026:9001", "upstream": ["CVE-2026-0731"], "related": ["CVE-2026-0731"], "summary": "Important: openssl security update",
+            "modified": "2026-10-01T00:00:00Z", "published": "2026-10-01T00:00:00Z",  # Red Hat's day: not read (it failed its check)
+            "severity": [{"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}],
+            "affected": [{"package": {"name": "openssl", "ecosystem": "AlmaLinux:9"},
+                          "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "1:3.2.2-7.el9"}]}]}]}
+
+
+def alma_fix(fixed="1:3.2.2-7.el9", eco="AlmaLinux:9"):
+    return {**ALMA_FIX, "affected": [{"package": {"name": "openssl", "ecosystem": eco},
+                                      "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": fixed}]}]}]}
+
+
+def alma(env, held, version="1:3.2.2-6.el9", eco="AlmaLinux:9"):
+    """An AlmaLinux machine enrolled now, missing a fix this server has held since `held`: (session, asset, client, report a version)."""
+    c = user(env)
+    token = c.post("/api/enroll-tokens").json()["token"]
+    key = c.post("/api/agent/enroll", json={"token": token, "hostname": "srv-9", "os_name": eco, "ecosystem": eco}).json()["agent_key"]
+    s = sessionmaker(make_engine(env))()
+    s.merge(Advisory(id=ALMA_FIX["id"], ecosystem=eco, package="openssl", modified=ALMA_FIX["modified"], record=alma_fix(eco=eco), fix_seen=held))
+    s.commit()
+
+    def report(v):
+        assert c.post("/api/agent/inventory", headers={"Authorization": f"Bearer {key}"}, json={
+            "ecosystem": eco, "packages": [{"ecosystem": eco, "name": "openssl", "version": v, "source": "openssl"}]}).status_code == 200
+        s.expire_all()
+    report(version)
+    return s, s.scalar(select(Asset)), c, report
+
+
+def test_a_new_machine_missing_an_old_fix_is_counted_from_the_day_this_server_first_held_it(env):
+    # no vendor date is read for AlmaLinux, and the machine was first seen a minute ago. Counted from detection it would
+    # have 14 days for a fix that has been out for a month. The fix can't be newer than the day this server first held it
+    held = now().replace(microsecond=0) - timedelta(days=30)
+    s, a, c, _ = alma(env, held)
+    f = found(s, "CVE-2026-0731")
+    assert (f.released, f.fix_seen) == (None, held) and f.first_seen > held
+    r = api_row(c, "CVE-2026-0731")
+    assert (r["ce_clock"], r["ce_due"], r["ce_late"]) == ("fix_seen", (held + timedelta(days=14)).date().isoformat(), True)
+    assert api_row(c, "CVE-2026-0731", ce_late="true") is not None
+    p = pack_now(s, a)
+    assert (row(p, "CVE-2026-0731")["ce_clock"], row(p, "CVE-2026-0731")["fix_seen"]) == ("fix_seen", held.isoformat())
+    assert p["metrics"]["ce_in_scope_overdue"] == 1 and p["metrics"]["ce_from_fix_seen"] == 1
+
+
+def test_a_fix_first_held_the_day_a_machine_is_seen_changes_nothing(env):
+    s, a, c, _ = alma(env, now() - timedelta(seconds=30))
+    f = found(s, "CVE-2026-0731")
+    assert f.fix_seen == f.first_seen
+    assert (api_row(c, "CVE-2026-0731")["ce_clock"], row(pack_now(s, a), "CVE-2026-0731")["fix_seen"]) == ("detection", None)
+
+
+def test_a_row_with_no_such_day_counts_from_detection_as_before(env):
+    s, a, c, _ = alma(env, None)  # stored before this release, or by a feed that isn't read again
+    f = found(s, "CVE-2026-0731")
+    assert f.fix_seen == f.first_seen and api_row(c, "CVE-2026-0731")["ce_clock"] == "detection"
+
+
+def test_a_finding_that_comes_back_is_timed_from_its_return_whenever_the_fix_was_first_held(env):
+    s, a, c, report = alma(env, now() - timedelta(days=30))
+    report("1:3.2.2-7.el9")
+    assert found(s, "CVE-2026-0731").status == "resolved"
+    report("1:3.2.2-6.el9")  # the old version is back: a new exposure (DECISIONS 137)
+    f = found(s, "CVE-2026-0731")
+    assert f.status == "open" and f.fix_seen == f.first_seen and api_row(c, "CVE-2026-0731")["ce_clock"] == "detection"
+
+
+def test_a_vendors_own_date_is_used_before_the_day_this_server_held_the_fix(env):
+    # Microsoft dates the fix: that is the scheme's date, and the server's own day is not asked
+    s, a, rematch, c = api_pc(env)
+    released = now().date() - timedelta(days=5)
+    msrc(s, "CVE-2026-0732", released.isoformat())
+    s.execute(update(Advisory).where(Advisory.id == "MSRC-CVE-2026-0732-1").values(fix_seen=now() - timedelta(days=40)))
+    s.commit()
+    rematch()
+    f = found(s, "CVE-2026-0732")
+    assert (f.released, f.fix_seen) == (released, f.first_seen) and api_row(c, "CVE-2026-0732")["ce_clock"] == "release"
+
+
+def test_the_day_a_fix_was_first_held_is_the_latest_of_its_records_and_unknown_if_any_is():
+    d = datetime(2026, 11, 1, 9)
+    fix = [{"ranges": [{"events": [{"introduced": "0"}, {"fixed": "2"}]}]}]
+    a, b, none = {"id": "A", "affected": fix}, {"id": "B", "affected": fix}, {"id": "C", "affected": [{"ranges": [{"events": [{"introduced": "0"}]}]}]}
+    assert scan.fix_held([a, b, none], {"A": d, "B": d + timedelta(days=4)}) == d + timedelta(days=4)  # every fix named was held by then
+    assert scan.fix_held([a, b], {"A": d}) is None  # one record's fix has no day: the fix the host lacks may be that one
+    assert scan.fix_held([none], {}) is None and scan.fix_held([], {}) is None
+    assert scan.fix_held([{"id": "A", "affected": 5}], {"A": d}) is None  # not shaped as a record: nothing is known
+
+
+def test_the_count_runs_from_a_fix_held_on_an_earlier_day_only_with_no_vendor_date_and_no_return():
+    seen = datetime(2026, 11, 20, 15)
+    earlier, same_day = datetime(2026, 11, 3, 8), datetime(2026, 11, 20, 14, 55)
+    assert evidence.ce_clock(seen, None, earlier, False) == ("fix_seen", earlier)
+    assert evidence.ce_clock(seen, None, same_day, False) == ("detection", seen)  # held that day: detection says it as well
+    assert evidence.ce_clock(seen, None, earlier, True) == ("detection", seen)  # came back: timed from its return
+    assert evidence.ce_clock(seen, date(2026, 11, 22), earlier, False) == ("detection", seen)  # a vendor date is held: its rules decide
+    assert evidence.ce_clock(seen, date(2026, 11, 10), earlier, False) == ("release", date(2026, 11, 10))
+
+
+# --- what the review of that rule found (DECISIONS 202) ---
+
+def restate(s, fixed, held):
+    s.execute(update(Advisory).where(Advisory.id == ALMA_FIX["id"]).values(record=alma_fix(fixed), modified="2026-12-20T00:00:00Z", fix_seen=held))
+    s.commit()
+
+
+@pytest.mark.parametrize("installs", ["1:3.2.2-7.el9", "1:3.2.2-6.el9"])
+def test_a_count_from_an_earlier_day_ends_when_the_fix_the_machine_lacks_changes(env, installs):
+    # counted from the day the server first held -7. The vendor then names -9 as the fix: that one was first held today,
+    # so the earlier day says nothing of it, whether the machine took -7 meanwhile or stayed where it was
+    s, a, c, report = alma(env, now() - timedelta(days=30))
+    assert api_row(c, "CVE-2026-0731")["ce_late"] is True
+    restate(s, "1:3.2.2-9.el9", now())
+    report(installs)
+    f = found(s, "CVE-2026-0731")
+    assert (f.status, f.fixed_version, f.fix_seen) == ("open", "1:3.2.2-9.el9", f.first_seen)
+    r = api_row(c, "CVE-2026-0731")
+    assert (r["ce_clock"], r["ce_late"]) == ("detection", False) and api_row(c, "CVE-2026-0731", ce_late="true") is None
+
+
+def test_a_count_from_an_earlier_day_ends_when_that_day_is_no_longer_known(env):
+    s, a, c, report = alma(env, now() - timedelta(days=30))
+    restate(s, "1:3.2.2-7.el9", None)
+    report("1:3.2.2-5.el9")
+    f = found(s, "CVE-2026-0731")
+    assert f.fix_seen == f.first_seen and api_row(c, "CVE-2026-0731")["ce_clock"] == "detection"
+
+
+def test_a_count_from_an_earlier_day_stays_while_the_same_fix_is_held(env):
+    held = now().replace(microsecond=0) - timedelta(days=30)
+    s, a, c, report = alma(env, held)
+    report("1:3.2.2-5.el9")  # another vulnerable version: the fix it lacks is the one held since then
+    assert found(s, "CVE-2026-0731").fix_seen == held and api_row(c, "CVE-2026-0731")["ce_clock"] == "fix_seen"
+
+
+def test_a_finding_already_open_is_never_moved_to_an_earlier_day(env):
+    # the rule is for a machine first seen after the fix was held. A finding Nimstead has watched since before then keeps
+    # its detection, whatever the row says later
+    s, a, c, report = alma(env, None)
+    restate(s, "1:3.2.2-7.el9", now() - timedelta(days=30))
+    report("1:3.2.2-5.el9")
+    f = found(s, "CVE-2026-0731")
+    assert f.fix_seen == f.first_seen and api_row(c, "CVE-2026-0731")["ce_clock"] == "detection"
+
+
+@pytest.mark.parametrize("eco", ["Debian:13", "Ubuntu:24.04"])
+def test_debian_and_ubuntu_are_not_counted_from_the_day_a_fix_was_first_held(env, eco):
+    # their trackers name a fixed version while it still waits in proposed-updates, which a stable machine can't install
+    # from: the day the server first held it can be weeks before the fix was out
+    s, a, c, _ = alma(env, now() - timedelta(days=30), eco=eco)
+    f = found(s, "CVE-2026-0731")
+    assert f.fix_seen == f.first_seen and api_row(c, "CVE-2026-0731")["ce_clock"] == "detection"
+
+
+def test_the_pack_reads_a_fix_held_from_the_start_as_no_arrival_across_midnight(env):
+    # the ledger's record of the opening is written a moment after the finding's own first-seen time. Either side of
+    # midnight, the fix would read as held "on an earlier day" in the pack and not on the page
+    s, a = fleet(env)
+    seen = END - timedelta(days=3, hours=12, seconds=2)  # 23:59:58
+    f = finding(s, a, "CVE-2026-0740", seen, eco="AlmaLinux:9", package="openssl", fixed="1:3.2.2-7.el9")
+    f.fix_seen = seen
+    s.scalar(select(LedgerEntry).where(LedgerEntry.subject == f.id)).ts = (seen + timedelta(seconds=4)).replace(tzinfo=UTC).isoformat()
+    s.commit()
+    r = row(pack(s, a), "CVE-2026-0740")
+    assert (r["ce_clock"], r["fix_seen"]) == ("detection", None)
+    assert evidence.ce_deadline(f, False, END)[1] == "detection"

@@ -150,15 +150,15 @@ function ReportView({ r, days }: { r: EvidenceReport; days: number }) {
 function CePlatforms({ by, late }: { by: NonNullable<EvidenceReport["metrics"]["ce_by_platform"]>; late: number }) {
   const soonIs = { ...parseFilters({}), ceSoon: true };
   const soon = useQuery({ queryKey: ["findings", "count", "ce-soon"], queryFn: () => api<{ total: number }>(`/api/findings/count?${filtersToApi(soonIs, false)}`) }).data?.total ?? 0;
-  const cols = [["In scope", "in_scope"], ["Vendor's release", "from_release"], ["Fix first seen", "from_fix_seen"], ["Detection", "from_detection"]] as const;
+  const cols = [["In scope", "in_scope"], ["Vendor's release", "from_release"], ["Fix first held", "from_fix_seen"], ["Detection", "from_detection"]] as const;
   return (
     <div className="mt-4">
       <h3 id="ce-platforms" className="font-semibold">Cyber Essentials: the date each platform's 14 days ran from</h3>
       <p className="mb-2 mt-1 max-w-prose text-sm text-muted">
-        Where Nimstead holds no vendor release date, the count runs from the day a fix was first seen, or from detection.{" "}
+        Where Nimstead holds no vendor release date, the count runs from the day Nimstead first held the fix, or from detection.{" "}
         {late > 0 && <Link to="/findings" search={filtersToSearch({ ...parseFilters({}), ceLate: true })} className="inline-flex tap items-center font-medium text-accent underline">
           View {plural(late, "finding")} past the 14 days
-        </Link>}{" "}
+        </Link>}{late > 0 && soon > 0 ? " · " : " "}
         {soon > 0 && <Link to="/findings" search={filtersToSearch(soonIs)} className="inline-flex tap items-center font-medium text-accent underline">
           {soon.toLocaleString()} more reach them within a week
         </Link>}

@@ -503,18 +503,21 @@ def ce_no_fix(fixed_version: str | None, released: date | None, fix_seen: dateti
     return not fixed_version and released is None and fix_seen is None and ecosystem not in NOT_UPDATES
 
 
-def ce_deadline(f: Finding, came_back: bool) -> tuple[str | None, str | None, date | None]:
-    """What a finding's own page says of Cyber Essentials, by the pack's rules: (why it is in scope, which date its 14
-    days run from, their last day). All None out of scope. The last day is None unless the finding is open with a fix
-    to install: a resolved or accepted finding has no deadline left, and one with no fix has nothing to be late with.
-    came_back is whether the ledger records its return after a fix (came_back())."""
+def ce_deadline(f: Finding, came_back: bool, t: datetime) -> tuple[str | None, str | None, date | None, bool | None]:
+    """What a finding's own page says of Cyber Essentials at moment t, by the pack's rules: (why it is in scope, which
+    date its 14 days run from, their last day, whether they have passed). All None out of scope. The last day and
+    "passed" are None unless the finding is open with a fix to install: a resolved or accepted finding has no deadline
+    left, and one with no fix has nothing to be late with. "Passed" is the filter's own test (ce_late_sql): counted from
+    a moment, the 14 days end partway through their last day, and the page must not say "end today" of a finding the
+    filter already lists. came_back is whether the ledger records its return after a fix (came_back())."""
     why = ce_scope(f.vendor_severity, f.cvss, f.kev, f.ecosystem)
     if why is None:
-        return None, None, None
+        return None, None, None, None
     clock, since = ce_clock(f.first_seen, f.released, f.fix_seen, came_back)
-    last = since + timedelta(days=14)
-    counted = f.status == "open" and not ce_no_fix(f.fixed_version, f.released, f.fix_seen, f.ecosystem)
-    return why, clock, (last.date() if isinstance(last, datetime) else last) if counted else None
+    if f.status != "open" or ce_no_fix(f.fixed_version, f.released, f.fix_seen, f.ecosystem):
+        return why, clock, None, None
+    last, cut = since + timedelta(days=14), t - timedelta(days=14)
+    return (why, clock, last.date(), since < cut) if isinstance(since, datetime) else (why, clock, last, since < cut.date())
 
 
 def came_back(s: Session, org_id: str, ids: list[str] | None = None) -> set[str]:
@@ -543,6 +546,15 @@ def ce_late_sql(t: datetime):
                    and_(Finding.vendor_severity.is_(None), Finding.cvss.is_(None), Finding.ecosystem.not_in(NOT_UPDATES)))
     no_fix = and_(or_(Finding.fixed_version.is_(None), Finding.fixed_version == ""), Finding.released.is_(None), Finding.fix_seen.is_(None), Finding.ecosystem.not_in(NOT_UPDATES))
     return and_(Finding.status == "open", in_scope, late, ~no_fix)
+
+
+CE_SOON = timedelta(days=7)
+
+
+def ce_soon_sql(t: datetime):
+    """The Findings filter "Cyber Essentials' 14 days end within a week" at moment t: not past them yet, and past them
+    a week on if nothing changes. The list to work from before a deadline is missed."""
+    return and_(ce_late_sql(t + CE_SOON), ~ce_late_sql(t))
 
 
 def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_entries: bool = True) -> dict:

@@ -530,7 +530,8 @@ def sync_msrc(session: Session, months: int = 12, client=None, month: str | None
             # Office Click-to-Run: no build in MSRC, so the CVE is kept for office.sync to pair with the channel feed
             office_ch = sorted({ch for r in v.get("Remediations", []) if str(r.get("FixedBuild", "")).startswith("https://")
                                 for pid in r.get("ProductID", []) for ch in office.channels_for(names.get(pid, ""))})
-            if office_ch and not apps_only:
+            # a month read for apps only adds no Office CVE, but one the release-clock upgrade marked is read once more
+            if office_ch and (not apps_only or (f"OFFICE-{cve}", "Office CVE") in marked):
                 vec = next((s.get("Vector", "") for s in v.get("CVSSScoreSets", []) if s.get("Vector", "").startswith("CVSS:3")), "")
                 rec = {"id": f"OFFICE-{cve}", "aliases": [cve], "modified": mod, "summary": v["Title"]["Value"][:500],
                        # dated by the document, not the CVE's own day: office.sync pairs the fix build by this date (DECISIONS 195)
@@ -540,7 +541,7 @@ def sync_msrc(session: Session, months: int = 12, client=None, month: str | None
                                                  if office.channels_for(names.get(pid, "")))) else {})}, "affected": [],
                        **({"severity": [{"type": "CVSS_V3", "score": vec}]} if vec else {})}
                 row = {"id": rec["id"], "ecosystem": msproducts.ECOSYSTEM, "package": "Office CVE", "modified": mod, "record": rec}
-                if (rec["id"], "Office CVE") not in have or not keep:
+                if (rec["id"], "Office CVE") not in have or not keep or (rec["id"], "Office CVE") in marked:
                     (ins if (rec["id"], "Office CVE") not in have else upd).append(row)
                 have[(rec["id"], "Office CVE")] = mod
             for pid, (build, kb), suffix in [*((p, f, "") for p, f in fixes.items()), *((p, f, HOTPATCH) for p, f in hot.items())]:
@@ -585,7 +586,7 @@ def sync_msrc(session: Session, months: int = 12, client=None, month: str | None
                 else:
                     n["skipped"] += 1
                 have[(rec["id"], name)] = mod
-        _keep_earlier_dates(session, [r for r in upd if r["package"] != "Office CVE"])
+        _keep_earlier_dates(session, upd)  # Office's CVEs too: office.sync pairs the fix build by this date
         _flush(session, ins, upd + redated)
         # a month with no app rows stores none, so remember it was read for apps or it downloads again every hour; once
         # read whole, it's forgotten here so the usual stored-month skip applies

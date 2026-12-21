@@ -10142,7 +10142,7 @@
     },
     "/api/findings": {
       "get": {
-        "description": "Return an array of organisation findings matching the query filters.\n\nlimit defaults to 500 (maximum 5000); offset starts at zero. view=list returns a compact\nrow with one reason. Use the count endpoint with the same filters for the matching total.\nce_late=true keeps the open findings past Cyber Essentials' 14 days, the ones an evidence\npack ending now counts in ce_in_scope_overdue. A full row carries released (the vendor's\nrelease date of the fix, or null), vendor_severity, ce_scope (vendor, cvss, kev, unrated,\nor null out of scope), ce_clock (release, fix_seen, detection: the date the 14 days run\nfrom) and ce_due (their last day; null out of scope, with no fix known, or when not open).\n\nRequires a user session or a read-only organisation API token. API tokens cannot use write methods.",
+        "description": "Return an array of organisation findings matching the query filters.\n\nlimit defaults to 500 (maximum 5000); offset starts at zero. view=list returns a compact\nrow with one reason. Use the count endpoint with the same filters for the matching total.\nce_late=true keeps the open findings past Cyber Essentials' 14 days, the ones an evidence\npack ending now counts in ce_in_scope_overdue. ce_soon=true keeps the ones not past them\nyet that will be within 7 days. A full row carries released (the vendor's\nrelease date of the fix, or null), vendor_severity, ce_scope (vendor, cvss, kev, unrated,\nor null out of scope), ce_clock (release, fix_seen, detection: the date the 14 days run\nfrom), ce_due (their last day) and ce_late (whether they have passed, by ce_late's own\ntest); the last two are null out of scope, with no fix known, or when not open.\n\nRequires a user session or a read-only organisation API token. API tokens cannot use write methods.",
         "operationId": "list_findings_api_findings_get",
         "parameters": [
           {
@@ -10271,6 +10271,22 @@
                 }
               ],
               "title": "Ce Late"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ce_soon",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ce Soon"
             }
           },
           {
@@ -10578,6 +10594,22 @@
                 }
               ],
               "title": "Ce Late"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ce_soon",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ce Soon"
             }
           },
           {
@@ -11005,6 +11037,22 @@
           },
           {
             "in": "query",
+            "name": "ce_soon",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ce Soon"
+            }
+          },
+          {
+            "in": "query",
             "name": "ecosystem",
             "required": false,
             "schema": {
@@ -11251,6 +11299,22 @@
                 }
               ],
               "title": "Ce Late"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ce_soon",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ce Soon"
             }
           },
           {

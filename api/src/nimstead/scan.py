@@ -8,7 +8,7 @@ import re
 from collections import defaultdict
 from datetime import date, timedelta
 
-from sqlalchemy import Text, cast, or_, select, tuple_, update
+from sqlalchemy import Text, bindparam, cast, or_, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from nimstead import apple, containers, evidence, lifecycle, linconfig, macapps, msproducts, risk, runtime, winapps, winconfig, windrivers
@@ -225,11 +225,18 @@ def backfill_vendor_facts(s: Session) -> int:
                                       dated.get((eco, pkg), {}).get(vuln, ()), installed)
         released, severity = facts[key]
         if (released or severity) and [released, severity] != held:
-            found.append({"id": fid, "released": released, "vendor_severity": severity})
+            found.append({"b_id": fid, "b_was": installed, "b_released": released, "b_severity": severity})
+    # only where the host still has what was read: a report that landed meanwhile wrote the finding's facts itself, for
+    # what is installed now, and this answer is for what was
+    t = Finding.__table__
+    write = (update(t).where(t.c.id == bindparam("b_id"), t.c.installed_version.is_not_distinct_from(bindparam("b_was")))
+             .values(released=bindparam("b_released"), vendor_severity=bindparam("b_severity")))
+    wrote = 0
     for i in range(0, len(found), 5000):
-        s.execute(update(Finding), found[i:i + 5000])
+        n = s.execute(write, found[i:i + 5000]).rowcount
+        wrote += n if n >= 0 else len(found[i:i + 5000])  # a driver that can't count many statements: every one, as before
         s.commit()  # batch by batch: PostgreSQL holds each written row's lock until then, and agents' reports write these rows too
-    return len(found)
+    return wrote
 
 
 def hotpatch_track(hot: list[dict], version: str) -> tuple[set[str], list[dict]] | None:

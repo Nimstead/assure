@@ -1095,9 +1095,10 @@ def test_the_filter_and_the_pack_agree_on_every_generated_finding(env):
     back = evidence.came_back(s, a.org_id)
     late = set()
     for f in s.scalars(select(Finding).where(Finding.status == "open")):
-        why, clock, due = evidence.ce_deadline(f, f.id in back)
+        why, clock, due, passed = evidence.ce_deadline(f, f.id in back, END)
         if due and evidence.days_since(evidence.ce_clock(f.first_seen, f.released, f.fix_seen, f.id in back)[1], END) > 14:
             late.add(f.vuln_id)
+        assert bool(passed) == (f.vuln_id in late)  # the page's own "passed" is the same test
     assert listed == late and len(late) == p["metrics"]["ce_in_scope_overdue"] and 40 < len(late) < 400
     assert {r["ce_clock"] for r in p["findings"]} == {None, "release", "fix_seen", "detection"}  # every count is among them
 
@@ -1274,3 +1275,63 @@ def test_the_fill_skips_a_withdrawn_record_as_the_rematch_does(env):
     row_.record = {**row_.record, "withdrawn": "2026-11-20T00:00:00Z"}
     finding(s, a, "CVE-2026-0404", day("2026-11-12"), closed=day("2026-11-20"), ids=["MSRC-CVE-2026-0404-1"])
     assert scan.backfill_vendor_facts(s) == 0 and found(s, "CVE-2026-0404").released is None
+
+
+# --- Round 3: what still held it back (DECISIONS 202) ---
+
+def test_a_findings_page_says_late_at_the_moment_the_filter_does(env):
+    # counted from a moment (detection here) the 14 days end partway through their last day: the page must not say they
+    # "end today" of a finding the filter already lists as past
+    s, a, rematch, c = api_pc(env)
+    today = now().date()
+    msrc(s, "CVE-2026-0701", None)
+    msrc(s, "CVE-2026-0702", None)
+    msrc(s, "CVE-2026-0703", (today - timedelta(days=14)).isoformat())  # counted in days: day 14 is its last, whatever the hour
+    msrc(s, "CVE-2026-0704", (today - timedelta(days=15)).isoformat())
+    rematch()
+    backdate(s, "CVE-2026-0701", 14 + 1 / 24)  # an hour past
+    backdate(s, "CVE-2026-0702", 14 - 1 / 24)  # an hour to go
+    late = {v: api_row(c, f"CVE-2026-070{v}")["ce_late"] for v in (1, 2, 3, 4)}
+    assert late == {1: True, 2: False, 3: False, 4: True}
+    assert sorted(r["vuln_id"] for r in c.get("/api/findings", params={"ce_late": "true"}).json()) == ["CVE-2026-0701", "CVE-2026-0704"]
+    assert c.get(f"/api/findings/{found(s, 'CVE-2026-0701').id}").json()["ce_late"] is True  # its own page too
+    s.execute(update(Finding).where(Finding.vuln_id == "CVE-2026-0701").values(cvss=5.0, vendor_severity="low"))
+    s.commit()
+    assert api_row(c, "CVE-2026-0701")["ce_late"] is None  # out of scope: nothing to say
+
+
+def test_the_filter_lists_what_reaches_its_14_days_within_a_week(env):
+    # the list to work from before a deadline is missed: open, in scope, with a fix, not yet late, late within 7 days
+    s, a, rematch, c = api_pc(env)
+    today = now().date()
+    for n, days in ((1, 10), (2, 3), (3, 15), (4, 8), (5, 7)):
+        msrc(s, f"CVE-2026-071{n}", (today - timedelta(days=days)).isoformat())
+    nofix(s, "CVE-2026-0716")
+    rematch()
+    backdate(s, "CVE-2026-0716", 10)  # nothing to install: no deadline to meet
+    # released 8 days ago: late on day 15, a week from now. Released 7 days ago: late a day after that
+    assert sorted(r["vuln_id"] for r in c.get("/api/findings", params={"ce_soon": "true"}).json()) == ["CVE-2026-0711", "CVE-2026-0714"]
+    assert c.get("/api/findings/count", params={"ce_soon": "true"}).json() == {"total": 2}
+    assert "CVE-2026-0711" in (text := c.get("/api/findings.csv", params={"ce_soon": "true"}).text) and "CVE-2026-0713" not in text
+
+
+def test_the_fill_leaves_a_finding_a_report_changed_while_it_worked(env, monkeypatch):
+    s, a = fleet(env)
+    advisory(s, "MSRC-CVE-2026-0721-1", "2026-11-10")
+    advisory(s, "MSRC-CVE-2026-0722-1", "2026-11-11")
+    f = finding(s, a, "CVE-2026-0721", END - timedelta(days=3), ids=["MSRC-CVE-2026-0721-1"])
+    finding(s, a, "CVE-2026-0722", END - timedelta(days=3), ids=["MSRC-CVE-2026-0722-1"])
+    real, done = scan.vendor_facts, []
+
+    def during(*args, **kw):
+        if not done:  # a report lands while the fill works: the host is on another build, and the re-match wrote its facts
+            done.append(1)
+            other = sessionmaker(s.get_bind())()
+            other.execute(update(Finding).where(Finding.id == f.id).values(installed_version="10.0.26100.5", released=date(2026, 11, 20)))
+            other.commit()
+            other.close()
+        return real(*args, **kw)
+    monkeypatch.setattr(scan, "vendor_facts", during)
+    assert scan.backfill_vendor_facts(s) == 1  # the other finding, and not this one
+    s.expire_all()
+    assert (found(s, "CVE-2026-0721").released, found(s, "CVE-2026-0722").released) == (date(2026, 11, 20), date(2026, 11, 11))

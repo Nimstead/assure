@@ -2063,12 +2063,12 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         for an open finding. back says the ledger records the finding's return after a fix
         (evidence.came_back); it decides which date Cyber Essentials' 14 days run from.
         Does not query or change f. Model/plan-helper errors propagate."""
-        ce_why, ce_from, ce_last = evidence.ce_deadline(f, back)
+        ce_why, ce_from, ce_last, ce_late = evidence.ce_deadline(f, back, now())
         return {
             # the vendor's release date of the fix and its rating, and Cyber Essentials' view by the evidence pack's own
             # rules: why the finding is in scope, which date its 14 days run from, and their last day (DECISIONS 199)
             "released": f.released.isoformat() if f.released else None, "vendor_severity": f.vendor_severity,
-            "ce_scope": ce_why, "ce_clock": ce_from, "ce_due": ce_last.isoformat() if ce_last else None,
+            "ce_scope": ce_why, "ce_clock": ce_from, "ce_due": ce_last.isoformat() if ce_last else None, "ce_late": ce_late,
             "due": due.isoformat() if due else None,
             "id": f.id, "asset_id": f.asset_id, "hostname": hostname, "asset_kind": kind, "ecosystem": f.ecosystem,
             "package": f.package, "installed_version": f.installed_version, "fixed_version": f.fixed_version,
@@ -2095,6 +2095,7 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         kev: bool | None = None
         overdue: bool | None = None  # open and past its deadline
         ce_late: bool | None = None  # open and past Cyber Essentials' 14 days, as the evidence pack counts them (DECISIONS 199)
+        ce_soon: bool | None = None  # open, not past them yet, and past them within a week (DECISIONS 202)
         ecosystem: str | None = Field(None, max_length=100)  # one distribution or ecosystem ("Debian:13"): a package's own fix
         owner: str | None = Field(None, max_length=100)  # the asset's owner; "" = assets with no owner (DECISIONS 145)
         # what runs (DECISIONS 161): one or more of listening, loaded, not_loaded, restart
@@ -2124,10 +2125,12 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         limit defaults to 500 (maximum 5000); offset starts at zero. view=list returns a compact
         row with one reason. Use the count endpoint with the same filters for the matching total.
         ce_late=true keeps the open findings past Cyber Essentials' 14 days, the ones an evidence
-        pack ending now counts in ce_in_scope_overdue. A full row carries released (the vendor's
+        pack ending now counts in ce_in_scope_overdue. ce_soon=true keeps the ones not past them
+        yet that will be within 7 days. A full row carries released (the vendor's
         release date of the fix, or null), vendor_severity, ce_scope (vendor, cvss, kev, unrated,
         or null out of scope), ce_clock (release, fix_seen, detection: the date the 14 days run
-        from) and ce_due (their last day; null out of scope, with no fix known, or when not open).
+        from), ce_due (their last day) and ce_late (whether they have passed, by ce_late's own
+        test); the last two are null out of scope, with no fix known, or when not open.
 
         Requires a user session or a read-only organisation API token. API tokens cannot use write methods."""
         rows = with_due(s, user.org_id, f, limit, sort, offset)
@@ -2249,6 +2252,8 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             stmt = stmt.where(Finding.kev == kev)
         if f.ce_late:
             stmt = stmt.where(evidence.ce_late_sql(now()))
+        if f.ce_soon:
+            stmt = stmt.where(evidence.ce_soon_sql(now()))
         if f.runtime:
             stmt = stmt.where(Finding.runtime.in_(f.runtime.split(",")))
         if fixable is not None:

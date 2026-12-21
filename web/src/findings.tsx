@@ -55,7 +55,7 @@ export function FindingsPage({ search }: { search: RawSearch }) {
     onSuccess: (a) => { if (here.current !== "/findings") return; const p = aiFilterToPatch(a); setText(p.q ?? ""); setAsked(true); set(p); },
   });
   const [showFilters, setShowFilters] = useState(false);
-  const moreOn = f.priority.length + Number(f.kev) + Number(f.overdue) + Number(f.ceLate) + Number(f.fixable) + Number(!!f.owner || f.noOwner) + Number(!!f.running);
+  const moreOn = f.priority.length + Number(f.kev) + Number(f.overdue) + Number(f.ceLate || f.ceSoon) + Number(f.fixable) + Number(!!f.owner || f.noOwner) + Number(!!f.running);
   const [moreOpen, setMoreOpen] = useState(moreOn > 0);
   const active = moreOn + Number(!!f.asset) + Number(!!f.ecosystem);
   useEffect(() => {
@@ -103,7 +103,7 @@ export function FindingsPage({ search }: { search: RawSearch }) {
   const allQs = filtersToApi({ ...f, fixable: false }, false);
   const all = useQuery({ queryKey: ["findings", "count", allQs], queryFn: () => api<{ total: number }>(`/api/findings/count?${allQs}`), enabled: !f.group && f.fixable, placeholderData: (p) => p });
   // a narrowed list says of how many (DESIGN.md: a filter that hides something says how much)
-  const narrowed = f.priority.length > 0 || f.kev || f.overdue || f.ceLate || !!f.asset || !!f.ecosystem || !!f.q || !!f.owner || f.noOwner || !!f.running;
+  const narrowed = f.priority.length > 0 || f.kev || f.overdue || f.ceLate || f.ceSoon || !!f.asset || !!f.ecosystem || !!f.q || !!f.owner || f.noOwner || !!f.running;
   const baseQs = filtersToApi({ ...parseFilters({}), status: f.status, fixable: false }, false);
   const base = useQuery({ queryKey: ["findings", "count", baseQs], queryFn: () => api<{ total: number }>(`/api/findings/count?${baseQs}`), enabled: !f.group && narrowed && !f.fixable, placeholderData: (p) => p });
   const groups = useQuery({ queryKey: ["findings", "groups", f.group, filterQs], queryFn: () => api<FindingGroupRow[]>(`/api/findings/groups?by=${f.group}&${filterQs}`),
@@ -114,7 +114,7 @@ export function FindingsPage({ search }: { search: RawSearch }) {
   const owners = useMemo(() => ownersOf(assets.data ?? []), [assets.data]);
   const updating = f.group ? groups.isPlaceholderData : list.isPlaceholderData;
   // back to the default view: every open finding, by risk
-  const clearAll = () => { setAsked(false); setText(""); set({ fixable: false, kev: false, overdue: false, ceLate: false, q: "", priority: [], asset: "", ecosystem: "", owner: "", noOwner: false, running: "" }); };
+  const clearAll = () => { setAsked(false); setText(""); set({ fixable: false, kev: false, overdue: false, ceLate: false, ceSoon: false, q: "", priority: [], asset: "", ecosystem: "", owner: "", noOwner: false, running: "" }); };
 
   return (
     <div className="flex flex-col gap-4">
@@ -191,7 +191,11 @@ export function FindingsPage({ search }: { search: RawSearch }) {
             <button aria-pressed={f.overdue} onClick={() => set({ overdue: !f.overdue })} className={chip(f.overdue)}>
               Overdue
             </button>
-            <button aria-pressed={f.ceLate} onClick={() => set({ ceLate: !f.ceLate })} className={chip(f.ceLate)}
+            <button aria-pressed={f.ceSoon} onClick={() => set({ ceSoon: !f.ceSoon, ceLate: false })} className={chip(f.ceSoon)}
+              title="Open, in Cyber Essentials' scope, with a fix, and inside the last 7 of its 14 days. What becomes late this week if nothing is done">
+              Cyber Essentials' 14 days end this week
+            </button>
+            <button aria-pressed={f.ceLate} onClick={() => set({ ceLate: !f.ceLate, ceSoon: false })} className={chip(f.ceLate)}
               title="Open, in Cyber Essentials' scope, with a fix, and more than 14 days past the date its count runs from. The findings an evidence pack counts as late">
               Past Cyber Essentials' 14 days
             </button>
@@ -313,7 +317,7 @@ function Results({ rows, total, more, f, noAssets, onClear, onClearText, onShowU
   if (noAssets) {
     return <EmptyState title="No machines yet" action={<Link to="/add" className={clsx(btnQuiet, "no-underline")}>Add a machine <ArrowRight className="size-4" aria-hidden /></Link>}>Findings appear once a machine reports its installed software.</EmptyState>;
   }
-  const narrowed = !!(f.kev || f.overdue || f.ceLate || f.priority.length || f.asset);
+  const narrowed = !!(f.kev || f.overdue || f.ceLate || f.ceSoon || f.priority.length || f.asset);
   const filtered = f.q || narrowed || f.fixable || f.status !== "open";
   const why = [f.q && `the search “${f.q}”`, narrowed && "the filters", f.fixable && "Has a fix (it hides findings with no fix yet)"].filter(Boolean);
   return (
@@ -670,7 +674,7 @@ const NOT_AN_UPDATE = new Set(["Lifecycle", "WinConfig", "LinuxConfig", "WinDriv
 /** The vendor's release date of the fix, and the last of Cyber Essentials' 14 days, by the evidence pack's own rules. */
 export function VendorDates({ f }: { f: Finding }) {
   const day = (s: string) => new Date(s + "T00:00:00Z").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-  const ended = !!f.ce_due && f.ce_due < new Date().toISOString().slice(0, 10);  // UTC days, as the pack counts
+  const ended = !!f.ce_late;  // the server's own test, the filter's: counted from a moment, the days end partway through the last one
   if (!f.released && !f.ce_scope) return null;
   return (
     <div className="mt-2 text-sm text-muted">

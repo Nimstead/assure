@@ -89,7 +89,7 @@ export interface Finding {
   /** The vendor's release date of the fix ("2026-11-10") and its rating, where held; Cyber Essentials' view by the evidence
    * pack's rules: why it is in scope, which date its 14 days run from, and their last day (null: out of scope, no fix, or not open). */
   released?: string | null; vendor_severity?: string | null;
-  ce_scope?: "vendor" | "cvss" | "kev" | "unrated" | null; ce_clock?: "release" | "fix_seen" | "detection" | null; ce_due?: string | null;
+  ce_scope?: "vendor" | "cvss" | "kev" | "unrated" | null; ce_clock?: "release" | "fix_seen" | "detection" | null; ce_due?: string | null; ce_late?: boolean | null;
   /** Deadline from the SLA in force when it was first detected (ISO date); null once resolved or accepted. */
   due: string | null;
   /** Drawer only: the tracker ticket its fix is in (DECISIONS 150). */
@@ -380,6 +380,8 @@ export interface FindingsFilters {
   overdue: boolean;
   /** Open and past Cyber Essentials' 14 days, as evidence packs count them (ce_in_scope_overdue). */
   ceLate: boolean;
+  /** Inside the last week of Cyber Essentials' 14 days: late within 7 days if nothing is done. Never with ceLate. */
+  ceSoon: boolean;
   /** The asset's owner ("" for any); noOwner: only assets with none. */
   owner: string; noOwner: boolean;
   /** What runs (DECISIONS 161): "" for any. */
@@ -400,7 +402,7 @@ export function parseFilters(raw: RawSearch): FindingsFilters {
   const sort = (["score", "package", "host", "vuln", "newest"] as const).find((s) => s === raw.sort) ?? "score";
   const group = (["vuln", "package"] as const).find((g) => g === raw.group) ?? "";
   const running = RUNTIME_STATES.find((r) => r === raw.running) ?? "";
-  return { q: raw.q ?? "", priority, fixable: raw.fixable === "1", kev: raw.kev === "1", status, asset: raw.asset ?? "", ecosystem: raw.eco ?? "", open: raw.f ?? "", overdue: raw.overdue === "1", ceLate: raw.ce === "1", owner: raw.owner ?? "", noOwner: raw.noowner === "1", running, sort, group };
+  return { q: raw.q ?? "", priority, fixable: raw.fixable === "1", kev: raw.kev === "1", status, asset: raw.asset ?? "", ecosystem: raw.eco ?? "", open: raw.f ?? "", overdue: raw.overdue === "1", ceLate: raw.ce === "1", ceSoon: raw.ce === "soon", owner: raw.owner ?? "", noOwner: raw.noowner === "1", running, sort, group };
 }
 
 /** Inverse of parseFilters: only non-default values reach the URL. */
@@ -415,7 +417,7 @@ export function filtersToSearch(f: FindingsFilters): RawSearch {
     eco: f.ecosystem || undefined,
     f: f.open || undefined,
     overdue: f.overdue ? "1" : undefined,
-    ce: f.ceLate ? "1" : undefined,
+    ce: f.ceLate ? "1" : f.ceSoon ? "soon" : undefined,
     owner: f.noOwner ? undefined : f.owner || undefined,
     noowner: f.noOwner ? "1" : undefined,
     running: f.running || undefined,
@@ -439,6 +441,7 @@ export function filtersToApi(f: FindingsFilters, list = true): string {
   if (f.kev) p.set("kev", "true");
   if (f.overdue) p.set("overdue", "true");
   if (f.ceLate) p.set("ce_late", "true");
+  else if (f.ceSoon) p.set("ce_soon", "true");
   if (f.noOwner) p.set("owner", "");
   else if (f.owner) p.set("owner", f.owner);
   if (f.running) p.set("runtime", f.running);

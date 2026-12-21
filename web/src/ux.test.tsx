@@ -578,7 +578,7 @@ it("Findings: a finding shows the vendor's release date and the day Cyber Essent
   const f = { id: "f1", asset_id: "a1", hostname: "pc-1", ecosystem: "Windows", package: "Windows 11", installed_version: "1", fixed_version: "2",
     vuln_id: "CVE-1", advisory_ids: [], summary: "", cvss: 8.1, epss: null, kev: false, score: 50, priority: "next", reasons: [], status: "open",
     first_seen: "2026-11-12T00:00:00", last_seen: "2026-11-20T00:00:00", resolved_at: null, due: null, setting_fix: false, rule_evidence: null,
-    released: "2026-11-10", vendor_severity: "important", ce_scope: "vendor", ce_clock: "release", ce_due: "2026-11-24" } as unknown as Finding;
+    released: "2026-11-10", vendor_severity: "important", ce_scope: "vendor", ce_clock: "release", ce_due: "2026-11-24", ce_late: false } as unknown as Finding;
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   qc.setQueryData(meQ.queryKey, ME);
   const show = (x: Finding) => <QueryClientProvider client={qc}><FindingDetail f={x} /></QueryClientProvider>;
@@ -587,13 +587,18 @@ it("Findings: a finding shows the vendor's release date and the day Cyber Essent
   const r = render(show(f));
   expect(document.body).toHaveTextContent(`Released by the vendor on ${d("2026-11-10")}, rated important.`);
   expect(document.body).toHaveTextContent(`Cyber Essentials' 14 days end on ${d("2026-11-24")}, counted from the vendor's release.`);
-  r.rerender(show({ ...f, ce_due: "2026-11-15" } as Finding));
+  r.rerender(show({ ...f, ce_due: "2026-11-15", ce_late: true } as Finding));
   expect(document.body).toHaveTextContent(`Cyber Essentials' 14 days ended on ${d("2026-11-15")}, counted from the vendor's release.`);
   r.rerender(show({ ...f, released: null, vendor_severity: null, ce_scope: "cvss", ce_clock: "detection", ce_due: "2026-11-26" } as Finding));
   expect(document.body).toHaveTextContent("No vendor release date is held for this fix.");
   expect(document.body).toHaveTextContent(`Cyber Essentials' 14 days end on ${d("2026-11-26")}, counted from detection.`);
   r.rerender(show({ ...f, released: null, ce_scope: "cvss", ce_clock: "fix_seen", ce_due: "2026-11-27" } as Finding));
   expect(document.body).toHaveTextContent("counted from the day a fix was first seen.");
+  // counted from a moment, the 14 days end partway through their last day: the server says when, and the page follows it
+  r.rerender(show({ ...f, released: null, ce_scope: "cvss", ce_clock: "detection", ce_due: "2026-11-20", ce_late: true } as Finding));
+  expect(document.body).toHaveTextContent(`Cyber Essentials' 14 days ended on ${d("2026-11-20")}, counted from detection.`);
+  r.rerender(show({ ...f, released: null, ce_scope: "cvss", ce_clock: "detection", ce_due: "2026-11-20", ce_late: false } as Finding));
+  expect(document.body).toHaveTextContent(`Cyber Essentials' 14 days end on ${d("2026-11-20")}, counted from detection.`);
   r.rerender(show({ ...f, ce_scope: null, ce_clock: null, ce_due: null } as Finding));  // out of scope: the date, and no deadline
   expect(document.body).toHaveTextContent(`Released by the vendor on ${d("2026-11-10")}`);
   expect(document.body).not.toHaveTextContent("Cyber Essentials");

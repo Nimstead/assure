@@ -536,3 +536,53 @@ def test_microsofts_own_rating_of_each_product_is_kept_with_its_fix():
     assert fact(s, "CVE-2026-100202", "severity") == "critical"
     assert fact(s, "CVE-2026-45585", "severity") == "important"
     assert fact(s, "CVE-2026-111497", "severity") is None  # Microsoft gives this one no rating: none is stored
+
+
+# --- Round 3 (DECISIONS 202): Office's rows keep to the same two rules as every other Microsoft row ---
+
+def office_months(*months):
+    """October's real product document served under each (id, first released, last changed) given."""
+    docs = {}
+    for m, first, last in months:
+        d = json.loads((FIX / "2026-Oct-products.json").read_text())
+        d["DocumentTracking"] |= {"InitialReleaseDate": first, "CurrentReleaseDate": last}
+        docs[m] = d
+
+    def handler(req):
+        if req.url.path.endswith("/updates"):
+            return httpx.Response(200, json={"value": [{"ID": m, "DocumentTitle": d["DocumentTitle"], **d["DocumentTracking"]} for m, d in docs.items()]})
+        return httpx.Response(200, json=docs[req.url.path.rsplit("/", 1)[-1]])
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def office_cves(s):
+    s.expire_all()
+    return {a.id: (a.record["database_specific"]["released"], a.record["database_specific"].get("severity"), a.modified)
+            for a in s.scalars(select(Advisory).where(Advisory.package == "Office CVE"))}
+
+
+def test_an_office_cve_a_later_month_restates_keeps_its_earlier_date():
+    # office.sync pairs the fix build by this date: a later one would move the fix to a later build, and a host on the
+    # build that already fixed it would read as vulnerable
+    s = make_sessionmaker("sqlite://")()
+    sync_msrc(s, 600, office_months(("2026-Oct", "2026-10-13T07:00:00Z", "2026-10-20T07:00:00Z")))
+    first = office_cves(s)
+    assert first and {d for d, _, _ in first.values()} == {"2026-10-13"}
+    sync_msrc(s, 600, office_months(("2026-Oct", "2026-10-13T07:00:00Z", "2026-10-20T07:00:00Z"), ("2026-Nov", "2026-11-10T08:00:00Z", "2026-11-12T08:00:00Z")))
+    assert {d for d, _, _ in office_cves(s).values()} == {"2026-10-13"}
+
+
+def test_an_office_cve_from_a_month_now_read_for_apps_only_is_read_once_more_after_the_upgrade():
+    # stored when its month was recent; the month has since aged past the full window. The upgrade marked the row, and
+    # without one more read it would never carry Microsoft's rating
+    s = make_sessionmaker("sqlite://")()
+    months = office_months(("2026-Oct", "2026-10-13T07:00:00Z", "2026-10-20T07:00:00Z"))
+    sync_msrc(s, 600, months)
+    assert all(sev for _, sev, _ in office_cves(s).values())
+    as_upgraded(s)
+    for a in s.scalars(select(Advisory).where(Advisory.package == "Office CVE")):  # as the release before stored it: no rating
+        a.record = {**a.record, "database_specific": {k: v for k, v in a.record["database_specific"].items() if k != "severity"}}
+    s.commit()
+    sync_msrc(s, 0, months, apps_months=600)
+    assert all(sev and mod for _, sev, mod in office_cves(s).values())
+    assert sync_msrc(s, 0, months, apps_months=600)["documents"] == 0  # and once only

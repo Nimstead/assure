@@ -173,6 +173,10 @@ test("sign up, enrol a sandbox host, plan and approve a fix, see evidence", asyn
   await page.getByRole("button", { name: "Past Cyber Essentials' 14 days" }).click();
   await expect(page).toHaveURL(/ce=1/);
   await expect(page.getByRole("button", { name: "Past Cyber Essentials' 14 days" })).toHaveAttribute("aria-pressed", "true");
+  // the week before that deadline is the other value of the same filter: choosing it lets go of "past"
+  await page.getByRole("button", { name: "Cyber Essentials' 14 days end this week" }).click();
+  await expect(page).toHaveURL(/ce=soon/);
+  await expect(page.getByRole("button", { name: "Past Cyber Essentials' 14 days" })).toHaveAttribute("aria-pressed", "false");
 
   // Settings lists the tokens
   await page.goto("/settings");

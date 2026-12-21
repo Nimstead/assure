@@ -10,7 +10,7 @@ COPY web/ ./
 RUN npm run build
 
 # uv as a named stage: Dependabot reads FROM lines, not COPY --from=<image>
-FROM ghcr.io/astral-sh/uv:0.13@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
+FROM ghcr.io/astral-sh/uv:0.14@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
 FROM python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
 COPY --from=uv /uv /usr/local/bin/uv

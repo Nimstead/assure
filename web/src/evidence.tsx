@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { CircleAlert, CircleCheck, CircleMinus, CircleX, Download, ShieldAlert, ShieldCheck } from "lucide-react";
 import clsx from "clsx";
 import type { ReactNode } from "react";
-import { api, assetsQ, filtersToSearch, jobsQ, humaniseKind, parseFilters, parseUtc, plural, relativeTime, summaryQ, useTitle, type ControlStatus, type EvidenceReport, type LedgerEntry } from "./lib";
+import { api, assetsQ, filtersToApi, filtersToSearch, jobsQ, humaniseKind, parseFilters, parseUtc, plural, relativeTime, summaryQ, useTitle, type ControlStatus, type EvidenceReport, type LedgerEntry } from "./lib";
 import { btnPrimary, CopyBlock, ErrorState, HowJudged, input, Loading } from "./ui";
 
 const LEDGER_SHOWN = 50;
@@ -148,6 +148,8 @@ function ReportView({ r, days }: { r: EvidenceReport; days: number }) {
 /** What a "Met" doesn't say: how little it may rest on, and what is wrong right now. */
 /** Where a vendor's date started Cyber Essentials' 14 days and where Nimstead fell back on another, for each platform (ce_by_platform). */
 function CePlatforms({ by, late }: { by: NonNullable<EvidenceReport["metrics"]["ce_by_platform"]>; late: number }) {
+  const soonIs = { ...parseFilters({}), ceSoon: true };
+  const soon = useQuery({ queryKey: ["findings", "count", "ce-soon"], queryFn: () => api<{ total: number }>(`/api/findings/count?${filtersToApi(soonIs, false)}`) }).data?.total ?? 0;
   const cols = [["In scope", "in_scope"], ["Vendor's release", "from_release"], ["Fix first seen", "from_fix_seen"], ["Detection", "from_detection"]] as const;
   return (
     <div className="mt-4">
@@ -156,6 +158,9 @@ function CePlatforms({ by, late }: { by: NonNullable<EvidenceReport["metrics"]["
         Where Nimstead holds no vendor release date, the count runs from the day a fix was first seen, or from detection.{" "}
         {late > 0 && <Link to="/findings" search={filtersToSearch({ ...parseFilters({}), ceLate: true })} className="inline-flex tap items-center font-medium text-accent underline">
           View {plural(late, "finding")} past the 14 days
+        </Link>}{" "}
+        {soon > 0 && <Link to="/findings" search={filtersToSearch(soonIs)} className="inline-flex tap items-center font-medium text-accent underline">
+          {soon.toLocaleString()} more reach them within a week
         </Link>}
       </p>
       <div className="overflow-x-auto border border-line bg-surface">

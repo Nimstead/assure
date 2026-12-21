@@ -730,9 +730,13 @@ it("Evidence: a table says, for each platform, which date Cyber Essentials' 14 d
       metrics: { resolved: 40, resolved_within_sla: 40, overdue_open: 0, mttr_days: 2, ce_in_scope_overdue: 2,
         ce_by_platform: { AlmaLinux: { in_scope: 46, from_release: 0, from_fix_seen: 0, from_detection: 46 },
           Windows: { in_scope: 723, from_release: 720, from_fix_seen: 2, from_detection: 1 } } }, ledger: { head_hash: "x", entries: 0 } },
-    "GET /api/evidence/public-key": { pem: "", fingerprint_sha256: "ab", verifier_sha256: "cd" }, "GET /api/summary": { open_by_priority: {}, hosts_not_reporting: 0 } });
+    "GET /api/evidence/public-key": { pem: "", fingerprint_sha256: "ab", verifier_sha256: "cd" }, "GET /api/summary": { open_by_priority: {}, hosts_not_reporting: 0 },
+    "GET /api/findings/count": { total: 3 } });
   wrap(<EvidencePage />);
   const table = await screen.findByRole("table", { name: "Cyber Essentials: the date each platform's 14 days ran from" });
+  // and what is about to be late, while there is still time: counted as things stand now, not at the period's end
+  expect(await screen.findByRole("link", { name: "3 more reach them within a week" })).toHaveAttribute("href", expect.stringContaining("ce=soon"));
+  expect(vi.mocked(fetch).mock.calls.map(([u]) => String(u)).find((u) => u.includes("/api/findings/count"))).toContain("ce_soon=true");
   expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Platform", "In scope", "Vendor's release", "Fix first seen", "Detection"]);
   expect(within(table).getByRole("row", { name: /^AlmaLinux/ })).toHaveTextContent("AlmaLinux460046");
   expect(within(table).getByRole("row", { name: /^Windows/ })).toHaveTextContent("Windows72372021");

@@ -33,7 +33,7 @@ MANAGERS = {"Debian": "apt", "Ubuntu": "apt", "Alpine": "apk", "Rocky Linux": "d
 WINGET_KEYS = frozenset({
     "google:chrome", "mozilla:firefox", "mozilla:firefox_esr", "7-zip:7-zip", "notepad-plus-plus:notepad++", "videolan:vlc_media_player",
     "zoom:workplace_desktop", "adobe:acrobat_reader", "git-scm:git", "putty:putty", "rarlab:winrar", "wireshark:wireshark",
-    "winscp:winscp", "filezilla-project:filezilla_client", "keepass:keepass", "vivaldi:vivaldi", "opera:opera_browser",
+    "winscp:winscp", "keepass:keepass", "vivaldi:vivaldi", "opera:opera_browser",
     "mozilla:thunderbird", "libreoffice:libreoffice", "foxit:pdf_reader", "teamviewer:teamviewer", "anydesk:anydesk",
     "oracle:vm_virtualbox", "docker:desktop", "Microsoft Edge", "Visual Studio Code", "irfanview:irfanview", "gimp:gimp", "golang:go",
     "grafana:grafana", "calibre-ebook:calibre", "tigervnc:tigervnc", "sumatrapdfreader:sumatrapdf", "nextcloud:desktop", "nomachine:nomachine",

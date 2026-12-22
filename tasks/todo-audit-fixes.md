@@ -238,5 +238,10 @@ that day's OSV data. The images are older builds, so there is something to find;
 - **T4, plan check 3:** on a copy of the 0.15.0 demo (206 assets cloned from real Linux hosts), 121,631 flaws have a fixed
   copy that would close a finding today; the new rule holds 0 of them. No Windows host was in it: there, only another
   install of the same product whose version can't be read holds a finding.
+- **Speed, before and after (T1 to T11, T16 to T22):** `sandbox/perf.py --assets 200` on SQLite, 59,400 findings: the home page
+  0.114 s -> 0.060, the findings list 0.126 -> 0.090, a year of progress 1.15 -> 0.88, a pack 11.2 -> 8.1 (the PC was quieter
+  the second time). The hourly pass read 19.4 s -> 28.2; run again side by side on one database it costs the same: 19.5 s of
+  processor time each, then 17.6 (old) and 16.9 (new). Not run on PostgreSQL or with 1,000 hosts.
+- The live OSV comparison passed on 2026-12-22: 148 cases against answers fetched that day.
 - T2 also folds "High Availability Extension 16.x": its 36 notices name packages (pacemaker) no other SLES 16 name covers.
 - No notice gives two binaries of one source different fixes (plan check 2), on AlmaLinux or Rocky.

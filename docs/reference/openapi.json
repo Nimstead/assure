@@ -3262,6 +3262,28 @@
             ],
             "type": "object"
           },
+          "auto_updates": {
+            "properties": {
+              "how": {
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "on",
+                  "off",
+                  "unknown"
+                ]
+              }
+            },
+            "required": [
+              "state",
+              "how"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
           "containers": {
             "items": {
               "additionalProperties": false,
@@ -3403,6 +3425,7 @@
           "not_reporting",
           "agent_update_error",
           "facts",
+          "auto_updates",
           "tls_group",
           "tls_group_problem",
           "maintenance_window"

@@ -122,7 +122,8 @@ def collected(arch, tmp_path, sw=None, safari=True):
     run = runs({("sw_vers",): (0, sw_vers(arch)) if sw is None else sw})
     (tmp_path / "Applications").mkdir(exist_ok=True)
     return agent.collect_macos(run=run, safari=paths, kernel="25.6.0", machine=arch,
-                               apps={"roots": (str(tmp_path / "Applications"),), "users": str(tmp_path / "Users")})
+                               apps={"roots": (str(tmp_path / "Applications"),), "users": str(tmp_path / "Users")},
+                               updates={"local": str(tmp_path / "no-updates.plist")})
 
 
 @pytest.mark.parametrize("arch", RUNNERS)
@@ -134,7 +135,7 @@ def test_collect_macos_on_real_output(arch, tmp_path):
     assert inv["ecosystem"] == "macOS"
     assert inv["agent_version"] == agent.AGENT_VERSION
     assert inv["facts"] == {"os_id": "macos", "os_version_id": version, "os_build": build, "os_version_extra": None, "arch": arch,
-                            "kernel_release": "25.6.0"}
+                            "kernel_release": "25.6.0", "os_updates": {"tool": "macos", "local": {}}}
     assert inv["packages"] == [{"ecosystem": "Apple", "name": f"macOS {version.split('.')[0]}", "version": version},
                                {"ecosystem": "Apple", "name": "Safari", "version": safari}]
     assert inv["collection"] == {"v": 1, "sources": {"sw_vers": {"state": "ok", "count": 1}, "safari": {"state": "ok", "count": 1},

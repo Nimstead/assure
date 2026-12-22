@@ -44,6 +44,8 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 sys.path.insert(0, str(Path(__file__).parent))
 from signin import signup  # noqa: E402
 
+from nimstead import autoupdate  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 TMP = Path(tempfile.mkdtemp(prefix="nimstead-macos-"))
 PORT = 8772
@@ -262,9 +264,14 @@ def compare(api, asset_id, lines, csaf_seen, inv) -> dict:
         want = expected(lines, csaf_seen, line, version)
         if name == "Safari":
             want -= got.get(os_pkg, set())
-        have = got.get(name, set())
+        have = got.get(line, set())  # findings carry the line ("Safari 27"), the inventory row only "Safari"
         out[name] = {"version": version, "open": len(have), "expected": len(want), "missing": sorted(want - have), "extra": sorted(have - want)}
     return out
+
+
+def auto_updates(inv) -> dict:
+    """What this Mac's switches were read as, and the server's answer (DECISIONS 203)."""
+    return {"read": inv["facts"].get("os_updates"), "judged": autoupdate.judge(inv["facts"])}
 
 
 def scenario_proof(api, rel_dir, agent, key, db_url) -> dict:
@@ -299,6 +306,13 @@ def scenario_proof(api, rel_dir, agent, key, db_url) -> dict:
     inv = collected(py)
     reported = {p["name"]: p["version"] for p in inv["packages"] if p.get("ecosystem") == "MacApp"}
     found = {x["bundle"]: reported.get(x["bundle"]) for x in apps}
+    updates = {"as found": auto_updates(inv)}
+    for value, change in (("true", "switched on"), ("false", "switched off")):
+        for k in ("AutomaticDownload", "AutomaticallyInstallMacOSUpdates", "CriticalUpdateInstall"):
+            sh("sudo", "defaults", "write", "/Library/Preferences/com.apple.SoftwareUpdate", k, "-bool", value, check=True)
+        time.sleep(3)  # cfprefsd writes the file shortly after
+        updates[change] = auto_updates(collected(py))
+    note("automatic updates", **updates)
     note("apps reported", found=found, mac_app_source=inv["collection"]["sources"].get("mac_apps"))
     real = compare(api, a["id"], lines, seen, inv)
     note("real build", **real)
@@ -326,9 +340,10 @@ def scenario_proof(api, rel_dir, agent, key, db_url) -> dict:
     removed = uninstall()
     ok = (all(found[x["bundle"]] == x["version"] for x in apps)
           and all(not (v.get("missing") or v.get("extra")) for v in (*real.values(), *old.values(), *real_again.values()) if "open" in v)
+          and updates["switched on"]["judged"][0] == "on" and updates["switched off"]["judged"][0] == "off"
           and len(opened) > len(after) and removed["rc"] == 0 and not removed["left_behind"])
     return {"ok": ok, "feeds": source, "apple_rows": apple_rows, "apple_sync": counts, "os_row": os_pkg, "apps": found,
-            "real": real, "planted_release": first, "planted": old, "opened_by_planted": len(opened), "closed_by_real": len(closed),
+            "auto_updates": updates, "real": real, "planted_release": first, "planted": old, "opened_by_planted": len(opened), "closed_by_real": len(closed),
             "real_again": real_again, "uninstall": removed}
 
 

@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { useState, type ReactNode } from "react";
 import { afterEach, vi } from "vitest";
 import { SsoSection } from "./integrations";
-import { ApiError, fixLabel, meQ, NO_OWNER, whyMatched, type Action, type Asset, type Finding, type Job, type Settings } from "./lib";
+import { ApiError, autoUpdates, fixLabel, meQ, NO_OWNER, whyMatched, type Action, type Asset, type Finding, type Job, type Settings } from "./lib";
 import { ActionCard, Home } from "./home";
 import { PlanFixButton } from "./planfix";
 import { foldRuns } from "./evidence";
@@ -531,6 +531,12 @@ it("Attack paths: a key or fingerprint reads short, an action splits at its colo
   expect(fixLabel({ fixed_version: null, ecosystem: "LinuxConfig" })).toBe("change the setting");
   expect(whyMatched({ installed_version: "www-data (docker)", fixed_version: null, advisory_ids: [], vuln_id: "CFG:root-equivalent-group", ecosystem: "LinuxConfig" }))
     .toBe("Found www-data (docker) on this host.");
+  expect(fixLabel({ fixed_version: null, ecosystem: "UpdateConfig" })).toBe("change the setting");
+  expect(whyMatched({ installed_version: "dnf-automatic isn't installed", fixed_version: null, advisory_ids: [], vuln_id: "CFG:automatic-updates-off", ecosystem: "UpdateConfig" }))
+    .toBe("Found on this host: dnf-automatic isn't installed.");
+  expect([null, { state: "on", how: "dnf-automatic" }, { state: "off", how: "dnf-automatic isn't installed" }, { state: "unknown", how: "its settings couldn't be read" }]
+    .map((u) => autoUpdates({ auto_updates: u } as never)))
+    .toEqual(["", "Installs updates by itself (dnf-automatic)", "Automatic updates are off: dnf-automatic isn't installed", "Automatic updates not known: its settings couldn't be read"]);
 });
 
 const BASE = { name: "DISA STIG for Windows Server 2025", version: "V1R4", automated: 156, manual: 135, pass: 100, fail: 20, not_assessed: 16, not_applicable: 20 };

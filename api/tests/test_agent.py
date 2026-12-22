@@ -69,9 +69,11 @@ def _linux(tmp_path, os_release, answer, tool="dpkg-query"):
 def test_linux_collect_reports_what_it_read_with_the_command_status(tmp_path):
     from nimstead.engine.collection import valid_document
     inv, ran = _linux(tmp_path, 'ID=debian\nVERSION_ID="13"\nPRETTY_NAME="Debian GNU/Linux 13 (trixie)"\n', (0, "libssl3t64\t3.5.1-1\topenssl\t3.5.1-1\tii \nbash\t5.2-1\t\t5.2-1\tii \n", ""))
-    assert ran == [agent.DPKG_QUERY]  # read-only, fixed argv
+    assert ran == [agent.DPKG_QUERY, ["systemctl", "is-enabled", "apt-daily-upgrade.timer"], ["apt-config", "dump"]]  # read-only, fixed argv
     assert inv["ecosystem"] == "Debian:13" and inv["collection"]["sources"] == {"os_release": {"state": "ok", "count": 1}, "package_db": {"state": "ok", "count": 2, "exit": 0}}
-    assert inv["facts"] == {"os_id": "debian", "os_version_id": "13", "kernel_release": "6.12.48+deb13-amd64", "pending_reboot": None}
+    assert inv["facts"] == {"os_id": "debian", "os_version_id": "13", "kernel_release": "6.12.48+deb13-amd64", "pending_reboot": None,
+                            "os_updates": {"tool": "apt", "timers": {"apt-daily-upgrade.timer": None}, "installed": False,
+                                           "settings": {"enable": None, "lists": None, "upgrade": None, "origins": "none"}}}
     assert valid_document(inv["collection"]) and inv["packages"][0] == {"name": "libssl3t64", "version": "3.5.1-1", "source": "openssl", "ecosystem": "Debian:13"}
 
 

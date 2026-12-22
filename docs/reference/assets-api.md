@@ -49,6 +49,7 @@ Host rows add:
 | agent_update_error | Last reported text or null |
 | not_reporting | last_seen precedes the configured silent interval |
 | facts | Selected stored facts, possibly from an earlier report |
+| auto_updates | Whether a Linux host or a Mac installs updates by itself: `state` and `how`, or null where it isn't read ([automatic updates](findings.md#automatic-updates)) |
 | maintenance_window | Asset window dictionary or null to inherit the organisation window |
 
 A version mismatch does not prove that the host is older. Update classification does not prove a newer eligible release exists. The retained fact names are os_unmatched, pending_reboot, wsus, wufb_quality_deferral_days, last_update_success, domain_role, edition_id and esu.

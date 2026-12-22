@@ -36,6 +36,7 @@ from sqlalchemy.orm import Session, load_only
 from nimstead import (
     access,
     ai,
+    autoupdate,
     containers,
     engine,
     evidence,
@@ -1646,6 +1647,8 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
                 "agent_update": agent_update_status(a, paused, release), "agent_update_error": a.agent_update_error,
                 "tls_group": a.tls_group, "tls_group_problem": a.tls_group_problem,
                 "not_reporting": a.last_seen < now() - notify.SILENT_AFTER, "facts": {k: v for k, v in (a.facts or {}).items() if k in LIST_FACTS},
+                # whether a Linux host or a Mac installs updates by itself; None: not read there (DECISIONS 203)
+                "auto_updates": {"state": auto[0], "how": auto[1]} if (auto := autoupdate.judge(a.facts or {})) else None,
                 "maintenance_window": a.maintenance_window}
                if a.kind == "host" else {}),
             **({"verified": a.verified_at is not None, "verified_at": a.verified_at, "txt_name": external.txt_name(a.hostname),
@@ -2258,7 +2261,7 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             stmt = stmt.where(Finding.runtime.in_(f.runtime.split(",")))
         if fixable is not None:
             # a setting, an end of support or an exposure never has a fixed version, but there is always something to do
-            has_fix = Finding.fixed_version.is_not(None) | Finding.ecosystem.in_(("WinConfig", "LinuxConfig", lifecycle.ECOSYSTEM, external.ECOSYSTEM, neighbours.ECOSYSTEM, windrivers.ECOSYSTEM))
+            has_fix = Finding.fixed_version.is_not(None) | Finding.ecosystem.in_(("WinConfig", "LinuxConfig", "UpdateConfig", lifecycle.ECOSYSTEM, external.ECOSYSTEM, neighbours.ECOSYSTEM, windrivers.ECOSYSTEM))
             stmt = stmt.where(has_fix if fixable else ~has_fix)
         if q:
             like = f"%{q.lower()}%"

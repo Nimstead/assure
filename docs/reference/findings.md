@@ -22,7 +22,7 @@ List, count, group, and CSV operations accept these filters:
 | `priority` | No filter. Comma-separated exact priority strings. Values are not trimmed or enum-validated |
 | `asset_id` | No filter. Exact asset ID |
 | `q` | No filter. At most 200 characters, applied to lowercase package, vulnerability ID, or hostname through SQL LIKE |
-| `fixable` | No filter. True selects a nonnull fixed version or a WinConfig, LinuxConfig, Lifecycle, External, or WinDriver result. False selects the inverse |
+| `fixable` | No filter. True selects a nonnull fixed version or a WinConfig, LinuxConfig, UpdateConfig, Lifecycle, External, or WinDriver result. False selects the inverse |
 | `kev` | No filter. True/false selects the corresponding flag |
 | `overdue` | No filter. True selects open findings past their computed deadline. False behaves like no filter. Groups ignore this parameter |
 | `ce_late` | No filter. True selects the open findings past Cyber Essentials' 14 days: in the scheme's scope, with a fix known, and more than 14 days past the date their count runs from. They are the findings an [evidence pack](evidence-format.md) ending now counts in `ce_in_scope_overdue`. False behaves like no filter. Unlike `overdue`, groups apply it |
@@ -167,3 +167,18 @@ Inventory receipts are logged when the package digest changes, or after one day 
 - [From inventory to evidence](../explanation/inventory-to-evidence.md)
 - [External scan reference](external-scans.md)
 - Source: [`scan.py`](../../api/src/nimstead/scan.py) and finding handlers in [`app.py`](../../api/src/nimstead/app.py)
+
+## Automatic updates
+
+From agent 0.16.0 a Linux host or a Mac reports what says whether it installs updates by itself, and the server judges it. Only a clear "off" opens a finding: `CFG:automatic-updates-off`, ecosystem `UpdateConfig`, low on Linux and planned on a Mac. It closes once the settings were read and are no longer off. Settings that couldn't be read, or an older agent, neither open nor close it. Windows keeps its own check, `CFG:windows-update-off`, which reads the policy.
+
+The asset's `auto_updates` gives the answer for every such machine: `state` (`on`, `off` or `unknown`) and `how`. It is null where nothing is read: Windows, Alpine and older agents.
+
+| System | On | Off |
+| --- | --- | --- |
+| Debian, Ubuntu | unattended-upgrades is installed, its timer is enabled, apt runs it and refreshes its lists, and a security source is allowed | It isn't installed, its timer is disabled, apt's settings don't run it, or no source is allowed |
+| AlmaLinux, Rocky Linux | `dnf-automatic-install.timer` is enabled, or `dnf-automatic.timer` with `apply_updates = yes` | dnf-automatic isn't installed, its timers are off, or it only downloads or notifies |
+| openSUSE, SLES | `os-update.timer` or `transactional-update.timer` is enabled, or YaST's online update job is in place and switched on | None of them is |
+| macOS | "Download new updates when available", "Install macOS updates" and "Install Security Responses and system files" are all on, set on the Mac, by a profile (macOS 26 and earlier) or by declarative management | Any of them is off |
+
+These are settings, not proof that an update was installed. The check knows each system's own tool, so a machine patched by another one (Ansible, Landscape, an MDM's own agent, or Nimstead's Auto mode) can be reported as off. Accept the finding there and say which tool does it. On a Mac, a switch nobody has ever touched may have no stored value, and Apple doesn't document what that means: it is `unknown`.

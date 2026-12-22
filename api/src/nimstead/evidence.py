@@ -360,7 +360,8 @@ def _pem(pub) -> bytes:
 
 # --- evidence pack ---------------------------------------------------------
 
-AUTO_UPDATE_OFF = "CFG:windows-update-off"  # winconfig.py: automatic updates turned off by policy (NoAutoUpdate)
+# automatic updates off: by Windows policy (winconfig.py, NoAutoUpdate), and on Linux and Macs (autoupdate.py)
+AUTO_UPDATE_OFF = ("CFG:windows-update-off", "CFG:automatic-updates-off")
 
 
 def _controls(m: dict, sla: dict, auto_off: list[str] = ()) -> list[dict]:
@@ -387,7 +388,7 @@ def _controls(m: dict, sla: dict, auto_off: list[str] = ()) -> list[dict]:
                      f"{m['ce_unsupported_open']} open findings for software past its end of support (unsupported software), {m['ce_unsupported_accepted']} more with the risk accepted. "
                      "The scheme has no allowance for accepting it, only for a sub-set with no internet access, which Nimstead can't see. "
                      # the scheme asks for automatic updates "where possible": the machines are said, and the status is not changed
-                     + (f"Automatic updates are turned off by policy on {len(auto_off)} machine{'' if len(auto_off) == 1 else 's'} "
+                     + (f"Automatic updates are off on {len(auto_off)} machine{'' if len(auto_off) == 1 else 's'} "
                         f"({', '.join(auto_off[:5])}{f' and {len(auto_off) - 5} more' if len(auto_off) > 5 else ''}), "
                         "which the scheme asks for where possible. " if auto_off else "") +
                      f"{m['ce_from_release']} counted from the vendor's release date, {m['ce_from_fix_seen']} from the day Nimstead first held a fix where no vendor date could be used (one arriving for a finding that had none, or one held before the machine was first seen), "
@@ -431,7 +432,7 @@ def _controls(m: dict, sla: dict, auto_off: list[str] = ()) -> list[dict]:
 # "no severity given" and "a fix has been available" readings are about updates, so none of these comes into its scope
 # for want of a score, and none is excused for having no fixed version: a setting is put right by changing it. Literal names:
 # external.py and neighbours.py import this module (tests/test_release_clock.py holds them to the modules' own).
-NOT_UPDATES = frozenset({"Lifecycle", "WinConfig", "LinuxConfig", "WinDriver", "External", "Network"})
+NOT_UPDATES = frozenset({"Lifecycle", "WinConfig", "LinuxConfig", "UpdateConfig", "WinDriver", "External", "Network"})
 
 
 PLATFORMS = {"Windows": "Windows", "Microsoft": "Microsoft products", "Apple": "macOS", "WinApp": "Windows apps", "MacApp": "Mac apps"}
@@ -626,7 +627,7 @@ def build_pack(s: Session, org_id: str, start: datetime, end: datetime, with_ent
             continue  # closed before the period: out of scope
         days = ((closed or end) - first_seen).total_seconds() / 86400
         sla = sla_at(first_seen).get(priority, 180)
-        if vuln_id == AUTO_UPDATE_OFF and status != "resolved":  # a policy that turns automatic updates off, as things stand
+        if vuln_id in AUTO_UPDATE_OFF and status != "resolved":  # automatic updates off, as things stand
             auto_off.add(host.get(asset_id, "?"))
         why = ce_scope(vendor, cvss, kev, eco)
         ce = why is not None

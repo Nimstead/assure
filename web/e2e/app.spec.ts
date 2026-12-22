@@ -570,9 +570,10 @@ test("a Mac: on Assets with its build, its findings, Fix first's update with who
   const api = (await setup.newPage()).request;
   const tok = await (await api.post("/api/enroll-tokens", { data: { sandbox: true } })).json();
   const a = await (await api.post("/api/agent/enroll", { data: { token: tok.token, hostname: "mac-studio-1", ecosystem: "macOS" } })).json();
-  // as agent 0.14.0 sends it (collect_macos): the OS and Safari as Apple rows, curated apps by bundle identifier
-  const inv = { os_name: "macOS 26.7.2 (25G300)", ecosystem: "macOS", agent_version: "0.14.0",
-    facts: { os_id: "macos", os_version_id: "26.7.2", os_build: "25G300", os_version_extra: null, arch: "arm64", kernel_release: "25.6.0" },
+  // as agent 0.16.0 sends it (collect_macos): the OS and Safari as Apple rows, curated apps by bundle identifier
+  const inv = { os_name: "macOS 26.7.2 (25G300)", ecosystem: "macOS", agent_version: "0.16.0",
+    facts: { os_id: "macos", os_version_id: "26.7.2", os_build: "25G300", os_version_extra: null, arch: "arm64", kernel_release: "25.6.0",
+      os_updates: { tool: "macos", local: { AutomaticDownload: true, AutomaticallyInstallMacOSUpdates: false, CriticalUpdateInstall: true }, managed: {}, ddm: {} } },
     packages: [{ ecosystem: "Apple", name: "macOS 26", version: "26.7.2" }, { ecosystem: "Apple", name: "Safari", version: "27.2" },
       { ecosystem: "MacApp", name: "com.google.Chrome", version: "158.0.8127.108" }],
     collection: { v: 1, sources: { sw_vers: { state: "ok", count: 1 }, safari: { state: "ok", count: 1 }, mac_apps: { state: "ok", count: 1 } } } };
@@ -581,7 +582,8 @@ test("a Mac: on Assets with its build, its findings, Fix first's update with who
   const findings = await (await api.get(`/api/findings?asset_id=${a.asset_id}`)).json();
   const os = findings.find((f: { package: string }) => f.package === "macOS 26");
   const chrome = findings.find((f: { package: string }) => f.package === "google:chrome");
-  expect(os && chrome, JSON.stringify(findings.map((f: { package: string }) => f.package))).toBeTruthy();
+  const auto = findings.find((f: { package: string }) => f.package === "automatic-updates-off");
+  expect(os && chrome && auto, JSON.stringify(findings.map((f: { package: string }) => f.package))).toBeTruthy();
   await setup.close();
   for (const width of [1440, 375] as const) {
     for (const scheme of ["light", "dark"] as const) {
@@ -590,6 +592,11 @@ test("a Mac: on Assets with its build, its findings, Fix first's update with who
       await page.getByRole("button", { name: /mac-studio-1/ }).first().click();
       const drawer = page.getByRole("dialog", { name: "mac-studio-1" });
       await expect(drawer).toContainText("macOS 26.7.2 (25G300)");
+      await expect(drawer).toContainText('Automatic updates are off: macOS has "Install macOS updates" turned off');
+      if (width === 1440 && scheme === "light") {
+        mkdirSync(SHOTS, { recursive: true });
+        await page.screenshot({ path: `${SHOTS}/mac-drawer-1440.png` });
+      }
       await axe(page, `mac drawer @${width} ${scheme}`);
       await page.goto(`/findings?f=${os.id}`);
       await expect(page.getByRole("dialog").getByText(MAC_REFUSAL)).toBeVisible();
@@ -597,6 +604,12 @@ test("a Mac: on Assets with its build, its findings, Fix first's update with who
       await axe(page, `mac finding @${width} ${scheme}`);
       await page.goto(`/findings?f=${chrome.id}`);
       await expect(page.getByRole("dialog").getByText(/seen on a real Mac/)).toBeVisible();
+      await page.goto(`/findings?f=${auto.id}`);
+      await expect(page.getByRole("dialog").getByText(/Turn on every automatic update option in System Settings/).first()).toBeVisible();
+      await expect(page.getByRole("dialog").getByText("The advisory has the full text")).toHaveCount(0);
+      await expect(page.getByRole("dialog").getByRole("button", { name: /Plan fix/ })).toHaveCount(0);
+      await axe(page, `mac automatic updates @${width} ${scheme}`);
+      if (width === 1440 && scheme === "light") await page.screenshot({ path: `${SHOTS}/mac-auto-updates-1440.png` });
       await page.goto("/");
       // a Mac's update is never a card (nothing to plan): it is named with the others, and the line says who updates Macs
       const line = page.getByRole("link", { name: "macOS 26" }).locator("xpath=ancestor::p[1]");

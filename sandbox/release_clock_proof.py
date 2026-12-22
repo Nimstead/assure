@@ -174,7 +174,7 @@ def measure(folder: Path) -> None:
 
     samples: dict[str, set] = defaultdict(set)
     for f in s.scalars(select(Finding).where(Finding.status == "open")):
-        if f.ecosystem in ("Lifecycle", "WinConfig", "LinuxConfig"):
+        if f.ecosystem in ("Lifecycle", "WinConfig", "LinuxConfig", "UpdateConfig"):
             continue
         m = out.setdefault(eco_of[f.asset_id], Counter())
         m["open"] += 1

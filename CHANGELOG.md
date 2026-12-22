@@ -4,6 +4,22 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-22 (preview)
+
+Agent 0.16.0. No database migration.
+
+### Upgrade notes
+- **Expect new findings.** Every Linux machine with automatic updates off gets one low finding, and every Mac one planned finding (`CFG:automatic-updates-off`), once its agent is at 0.16.0. Of the distributions read, only Ubuntu turns them on out of the box, so on other servers this is the usual state. Where another tool deploys updates, accept the finding and say which.
+- The Cyber Essentials control names these machines with the Windows ones, and `ce_auto_update_off` counts them. Its status doesn't change. The sentence now reads "Automatic updates are off on ...", where it read "turned off by policy".
+- **Known limits.** A Mac whose update switches nobody has touched may read "not known": Apple doesn't document what that means. Macs managed by a profile or by declarative management are read from Apple's and NIST's published descriptions and haven't been tried on a real one. Alpine has no automatic update tool and isn't read.
+
+### Highlights
+- **Automatic updates checked on Linux and Macs, not only Windows.** Nimstead reads each system's own tool: unattended-upgrades on Debian and Ubuntu, dnf-automatic on AlmaLinux and Rocky Linux, os-update, transactional-update and YaST on SUSE, and Software Update on a Mac.
+
+### Added
+- Finding `CFG:automatic-updates-off` for Linux and macOS, with what is off and how to turn it on. Settings that couldn't be read never open or close it.
+- Each Linux machine's and Mac's panel says whether it installs updates by itself, and `auto_updates` in the assets API does the same.
+
 ## [0.20.0] - 2026-12-22 (preview)
 
 Agent 0.15.1. One database migration: three new columns on findings, one on advisories, and one pass over findings to note which already hold a fix. It is quick; the work that follows it is done by the first hourly feed run (see the upgrade notes).
@@ -1102,7 +1118,8 @@ The first early-access release. Everything listed is proven by tests and, for an
 
 Licensed under FSL-1.1-ALv2: this release becomes available under Apache 2.0 on 2028-10-27.
 
-[Unreleased]: https://github.com/Nimstead/assure/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/Nimstead/assure/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/Nimstead/assure/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/Nimstead/assure/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/Nimstead/assure/compare/v0.18.1...v0.19.0
 [0.18.1]: https://github.com/Nimstead/assure/compare/v0.18.0...v0.18.1

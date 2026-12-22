@@ -32,7 +32,7 @@ The text parsers preserve row order and do not deduplicate. Malformed field cont
 
 `collect_linux()` uses the first existing os-release path. A read failure does not try the next path. Defaults are `/etc/os-release` and `/usr/lib/os-release`. A truthy kernel override replaces os.uname().release. A supplied reboot callback receives query and which.
 
-The result has `os_name`, `ecosystem`, `agent_version`, `facts`, `collection` and `packages`. Facts include declared OS ID/version, kernel release and pending_reboot. Unmapped platforms retain their packages and receive an os_unmatched explanation. Each package receives the ecosystem string, including when empty.
+The result has `os_name`, `ecosystem`, `agent_version`, `facts`, `collection` and `packages`. Facts include declared OS ID/version, kernel release and pending_reboot. From agent 0.16.0 they include `os_updates` on every listed distribution but Alpine, and on macOS: a closed set of values from the system's automatic update tool, with null for one that couldn't be read. Repository names and URLs are never sent. The server [judges them](findings.md#automatic-updates). Unmapped platforms retain their packages and receive an os_unmatched explanation. Each package receives the ecosystem string, including when empty.
 
 ## Collection status and optional scans
 

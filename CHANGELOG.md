@@ -4,6 +4,19 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+Agent 0.16.0. No database migration.
+
+### Upgrade notes
+- **Expect new findings.** Every Linux machine with automatic updates off gets one low finding, and every Mac one planned finding (`CFG:automatic-updates-off`), once its agent is at 0.16.0. Of the distributions read, only Ubuntu turns them on out of the box, so on other servers this is the usual state. Where another tool deploys updates, accept the finding and say which.
+- The Cyber Essentials control names these machines with the Windows ones, and `ce_auto_update_off` counts them. Its status doesn't change. The sentence now reads "Automatic updates are off on ...", where it read "turned off by policy".
+
+### Highlights
+- **Automatic updates checked on Linux and Macs, not only Windows.** Nimstead reads each system's own tool: unattended-upgrades on Debian and Ubuntu, dnf-automatic on AlmaLinux and Rocky Linux, os-update, transactional-update and YaST on SUSE, and Software Update on a Mac.
+
+### Added
+- Finding `CFG:automatic-updates-off` for Linux and macOS, with what is off and how to turn it on. Settings that couldn't be read never open or close it.
+- Each Linux machine's and Mac's panel says whether it installs updates by itself, and `auto_updates` in the assets API does the same.
+
 ## [0.20.0] - 2026-12-22 (preview)
 
 Agent 0.15.1. One database migration: three new columns on findings, one on advisories, and one pass over findings to note which already hold a fix. It is quick; the work that follows it is done by the first hourly feed run (see the upgrade notes).

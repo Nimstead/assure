@@ -48,7 +48,7 @@ MUTANTS = [
     ('evidence.py', '    if f.status != "open" or ce_no_fix(f.fixed_version, f.released, f.fix_seen, f.ecosystem):\n        return why, clock, None, None', '    if ce_no_fix(f.fixed_version, f.released, f.fix_seen, f.ecosystem):\n        return why, clock, None, None', 'a deadline on an accepted finding'),
     ("evidence.py", "    last, cut = since + timedelta(days=14), t - timedelta(days=14)", "    last, cut = since + timedelta(days=15), t - timedelta(days=14)", "the finding's last day one late"),
     ("evidence.py", "             and m[\"ce_unsupported_open\"] == 0 and m[\"ce_unsupported_accepted\"] == 0)", "             and m[\"ce_unsupported_open\"] == 0)", "accepted unsupported software passes"),
-    ("evidence.py", "        if vuln_id == AUTO_UPDATE_OFF and status != \"resolved\":", "        if vuln_id == AUTO_UPDATE_OFF:", "a policy put right still named"),
+    ("evidence.py", "        if vuln_id in AUTO_UPDATE_OFF and status != \"resolved\":", "        if vuln_id in AUTO_UPDATE_OFF:", "a policy put right still named"),
     ("evidence.py", "        age = days if clock == \"detection\" else days_since(since, closed or end)", "        age = days", "the report always counts from detection"),
     ("evidence.py", "    return head if release else \"Settings and exposures\" if ecosystem in NOT_UPDATES else \"Application packages\"", "    return head", "platforms not grouped"),
     ("scan.py", "        for day in (ds.get(\"released\"), *(b.get(\"date\") for b in ds.get(\"bsi\") or [])):", "        for day in (ds.get(\"released\"),):", "Apple's earlier background fix ignored"),

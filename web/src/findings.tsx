@@ -669,7 +669,7 @@ export function Due({ due }: { due: string }) {
 }
 
 const CE_FROM = { release: "the vendor's release", fix_seen: "the day Nimstead first held the fix", detection: "detection" };
-const NOT_AN_UPDATE = new Set(["Lifecycle", "WinConfig", "LinuxConfig", "WinDriver", "External", "Network"]);  // evidence.NOT_UPDATES
+const NOT_AN_UPDATE = new Set(["Lifecycle", "WinConfig", "LinuxConfig", "UpdateConfig", "WinDriver", "External", "Network"]);  // evidence.NOT_UPDATES
 
 /** The vendor's release date of the fix, and the last of Cyber Essentials' 14 days, by the evidence pack's own rules. */
 export function VendorDates({ f }: { f: Finding }) {

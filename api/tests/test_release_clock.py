@@ -223,8 +223,8 @@ def test_a_finding_that_is_not_a_missing_update_is_not_in_scope_for_want_of_a_sc
 
 
 def test_the_ecosystems_that_are_not_updates_are_the_modules_own_names():
-    from nimstead import external, lifecycle, linconfig, neighbours, winconfig, windrivers
-    assert {m.ECOSYSTEM for m in (external, lifecycle, linconfig, neighbours, winconfig, windrivers)} == evidence.NOT_UPDATES
+    from nimstead import autoupdate, external, lifecycle, linconfig, neighbours, winconfig, windrivers
+    assert {m.ECOSYSTEM for m in (autoupdate, external, lifecycle, linconfig, neighbours, winconfig, windrivers)} == evidence.NOT_UPDATES
 
 
 def test_an_open_finding_with_no_fix_known_is_left_out_of_past_14_days_and_counted(env):
@@ -946,7 +946,19 @@ def test_machines_with_automatic_updates_turned_off_are_named_and_the_status_doe
     finding(s, a, "CFG:windows-update-off", END - timedelta(days=30), eco="WinConfig", package="Windows Update", cvss=None, fixed=None, priority="planned")
     p = pack(s, a)
     assert p["metrics"]["ce_auto_update_off"] == 1 and ce(p)["status"] == before["status"]
-    assert "Automatic updates are turned off by policy on 1 machine (web-1), which the scheme asks for where possible. " in ce(p)["evidence"]
+    assert "Automatic updates are off on 1 machine (web-1), which the scheme asks for where possible. " in ce(p)["evidence"]
+
+
+def test_a_linux_host_or_a_mac_with_automatic_updates_off_is_named_beside_a_windows_one(env):
+    s, a = fleet(env)
+    for name, eco, check in (("mac-1", "UpdateConfig", "automatic-updates-off"), ("db-1", "UpdateConfig", "automatic-updates-off"), ("pc-1", "WinConfig", "windows-update-off")):
+        other = Asset(org_id=a.org_id, hostname=name, agent_key_hash=name)
+        s.add(other)
+        s.flush()
+        finding(s, other, "CFG:" + check, END - timedelta(days=30), eco=eco, package=check, cvss=None, fixed=None, priority="low")
+    p = pack(s, a)
+    assert p["metrics"]["ce_auto_update_off"] == 3 and "Automatic updates are off on 3 machines (db-1, mac-1, pc-1)" in ce(p)["evidence"]
+    assert (p["metrics"]["ce_unscored"], p["metrics"]["ce_in_scope_overdue"]) == (0, 0)  # a setting is not a missing update
 
 
 def test_a_policy_put_right_or_another_setting_is_not_counted(env):

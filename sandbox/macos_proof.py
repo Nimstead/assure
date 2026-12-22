@@ -44,6 +44,8 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 sys.path.insert(0, str(Path(__file__).parent))
 from signin import signup  # noqa: E402
 
+from nimstead import autoupdate  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 TMP = Path(tempfile.mkdtemp(prefix="nimstead-macos-"))
 PORT = 8772
@@ -299,6 +301,7 @@ def scenario_proof(api, rel_dir, agent, key, db_url) -> dict:
     inv = collected(py)
     reported = {p["name"]: p["version"] for p in inv["packages"] if p.get("ecosystem") == "MacApp"}
     found = {x["bundle"]: reported.get(x["bundle"]) for x in apps}
+    note("automatic updates", read=inv["facts"].get("os_updates"), judged=autoupdate.judge(inv["facts"]))
     note("apps reported", found=found, mac_app_source=inv["collection"]["sources"].get("mac_apps"))
     real = compare(api, a["id"], lines, seen, inv)
     note("real build", **real)

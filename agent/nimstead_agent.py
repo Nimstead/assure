@@ -13,6 +13,7 @@ import base64
 import binascii
 import calendar
 import collections
+import configparser
 import email.utils
 import errno
 import glob
@@ -46,7 +47,7 @@ import urllib.request
 import warnings
 import zipfile
 
-AGENT_VERSION = "0.15.1"  # the server reads this line to flag outdated agents; bump on every agent change
+AGENT_VERSION = "0.16.0"  # the server reads this line to flag outdated agents; bump on every agent change
 # Ed25519 public keys (hex) allowed to sign releases (DECISIONS 31): primary (GitHub Actions) and offline backup.
 # The server only relays signed releases, so it can withhold an update but never forge one. Empty = never self-update.
 RELEASE_KEYS = ["a91fa6539c6c2593009fc71b1c1fba341b5685ba7bc97c127c068b1d732b21d2", "2438f2ccebab5bf26edf9e21a8aa8f09abd1861f52fbe0d6641b28b90f8b0e5a"]  # noqa: E501
@@ -264,6 +265,110 @@ def reboot_pending(query=_query, which=shutil.which, exists=os.path.exists):
     return None
 
 
+# ---- automatic updates (DECISIONS 203) ---------------------------------------
+# Whether this host installs updates by itself. The agent sends a closed list of values and the server judges them
+# (autoupdate.py). A value that couldn't be read is None, never "off". Nothing here changes a setting.
+
+UPDATE_TOOL = {"debian": "apt", "ubuntu": "apt", "rocky": "dnf", "almalinux": "dnf",
+               "opensuse-leap": "zypper", "opensuse-tumbleweed": "zypper", "sles": "zypper"}
+UPDATE_TIMERS = {"apt": ("apt-daily-upgrade.timer",),
+                 "dnf": ("dnf-automatic.timer", "dnf-automatic-install.timer", "dnf-automatic-download.timer", "dnf-automatic-notifyonly.timer"),
+                 "zypper": ("os-update.timer", "transactional-update.timer")}
+_UNIT_STATES = frozenset(("enabled", "enabled-runtime", "disabled", "masked", "masked-runtime", "static", "linked", "linked-runtime",
+                          "indirect", "alias", "generated", "transient", "bad", "not-found"))
+_APT_LINE = re.compile(r'(\S+) "(.*)";')
+YAST_JOB = "opensuse.org-online_update"  # YaST's link in cron.daily, .weekly or .monthly; its switch does nothing without it
+
+
+def _unit_state(query, unit):
+    """What systemd says of a unit, "not-found" for one that isn't installed, or None when systemd couldn't be asked."""
+    rc, out, err = query(["systemctl", "is-enabled", unit], timeout=30)
+    if out.strip() in _UNIT_STATES:
+        return out.strip()
+    # EL9's systemd says this on stderr; rc None is our own failure to run systemctl, which can use the same words
+    return "not-found" if rc is not None and "No such file or directory" in err else None
+
+
+def _apt_updates(query, which):
+    """unattended-upgrades and the apt settings its daily job reads, from apt's own merged view of its configuration."""
+    rc, out, _ = query(["apt-config", "dump"], timeout=60)
+    values, origins = {}, []
+    for line in out.splitlines() if rc == 0 else []:
+        if m := _APT_LINE.fullmatch(line.strip()):
+            key = m.group(1).lower()  # apt's names are case-insensitive
+            if key in ("unattended-upgrade::allowed-origins::", "unattended-upgrade::origins-pattern::"):
+                origins.append(m.group(2).lower())
+            elif key.startswith("apt::periodic::"):
+                values[key[15:]] = m.group(2)[:20]
+    return {"installed": bool(which("unattended-upgrade")), "settings": None if rc != 0 else {
+        "enable": values.get("enable"), "lists": values.get("update-package-lists"), "upgrade": values.get("unattended-upgrade"),
+        # what it may install from, as an answer: the entries can name private repositories
+        "origins": "none" if not origins else "security" if any("security" in o or "*" in o for o in origins) else "other"}}
+
+
+def linux_updates(distro, query=_query, which=shutil.which, root=""):
+    """What says whether this distribution's own tool installs updates, or None for one with no tool read here (Alpine)."""
+    tool = UPDATE_TOOL.get(distro)
+    if tool is None:
+        return None
+    out = {"tool": tool, "timers": {u: _unit_state(query, u) for u in UPDATE_TIMERS[tool]}}
+    if tool == "apt":
+        out.update(_apt_updates(query, which))
+    elif tool == "dnf":
+        conf = configparser.ConfigParser(interpolation=None, strict=False)
+        try:
+            conf.read_string(_text_of(root + "/etc/dnf/automatic.conf") or "")
+            out["apply"] = conf.get("commands", "apply_updates", fallback="no")[:20] if conf.has_section("commands") else None
+        except configparser.Error:
+            out["apply"] = None
+    else:
+        job = any(os.path.lexists(f"{root}/etc/cron.{d}/{YAST_JOB}") for d in ("daily", "weekly", "monthly"))
+        switch = re.findall(r"""(?m)^\s*AOU_ENABLE_CRONJOB=["']?(\w*)""", _text_of(root + "/etc/sysconfig/automatic_online_update") or "")
+        out["yast"] = (switch[-1:] == ["true"]) if job else None
+    return out
+
+
+# macOS keeps the switches in System Settings, a profile's, and declarative management's in three files
+MAC_UPDATE_FILES = {"local": "/Library/Preferences/com.apple.SoftwareUpdate.plist",
+                    "managed": "/Library/Managed Preferences/com.apple.SoftwareUpdate.plist",
+                    "ddm": "/private/var/db/softwareupdate/SoftwareUpdateDDMStatePersistence.plist"}
+MAC_UPDATE_KEYS = ("AutomaticCheckEnabled", "AutomaticDownload", "AutomaticallyInstallMacOSUpdates", "CriticalUpdateInstall")
+MAC_DDM_KEYS = ("automaticallyDownload", "automaticallyInstallOSUpdates", "automaticallyInstallSystemAndSecurityUpdates")
+
+
+def mac_updates(files=None):
+    """A Mac's automatic update switches from each file: {} where it isn't there, None where it is and couldn't be read."""
+    out = {"tool": "macos"}
+    for name, path in (files or MAC_UPDATE_FILES).items():
+        try:
+            os.lstat(path)
+        except FileNotFoundError:
+            out[name] = {}
+            continue
+        except OSError:  # a folder that refuses us hides whether the file is there
+            out[name] = None
+            continue
+        d = read_plist(path)
+        keys = MAC_UPDATE_KEYS
+        if name == "ddm" and d is not None:
+            keys = MAC_DDM_KEYS
+            for k in ("SUCorePersistedStatePolicyFields", "SUCoreDDMDeclarationGlobalSettings"):
+                d = d.get(k) if isinstance(d, dict) else None
+            d = d if isinstance(d, dict) else {}  # the file is also written with no declaration applied
+        # a value of another kind is sent as None, so it reads as unknown and not as unset
+        out[name] = None if d is None else {k: d[k] if isinstance(d[k], (bool, int)) and abs(d[k]) < 100 else None for k in keys if k in d}
+    return out
+
+
+def _updates_fact(read, *args):
+    """{"os_updates": ...} for the facts, or {} when there is nothing to say: this read must never cost the host its report."""
+    try:
+        got = read(*args)
+    except Exception:  # noqa: BLE001 - anything at all
+        got = None
+    return {"os_updates": got} if got else {}
+
+
 def collect_linux(query=_query, files=OS_RELEASE, apk_db=APK_DB, which=shutil.which, kernel=None, reboot=None):
     """Return a base Linux inventory dictionary from local files and package queries.
 
@@ -288,7 +393,7 @@ def collect_linux(query=_query, files=OS_RELEASE, apk_db=APK_DB, which=shutil.wh
     eco = ecosystem_from_os_release(text)
     pkgs, db = package_db(query, apk_db, which)
     facts = {"os_id": r.get("ID", ""), "os_version_id": r.get("VERSION_ID", ""), "kernel_release": kernel or os.uname().release,
-             "pending_reboot": (reboot or reboot_pending)(query, which)}
+             "pending_reboot": (reboot or reboot_pending)(query, which), **_updates_fact(linux_updates, r.get("ID"), query, which)}
     if not eco:
         facts["os_unmatched"] = f"no advisory feed maps this platform: ID={r.get('ID', '?')} VERSION_ID={r.get('VERSION_ID', '?')}"[:300]
     return {"os_name": r.get("PRETTY_NAME") or r.get("NAME", ""), "ecosystem": eco, "agent_version": AGENT_VERSION, "facts": facts,
@@ -605,7 +710,7 @@ def collect_mac_apps(roots=MAC_APP_ROOTS, users=MAC_USERS, cap=MAC_APPS_MAX, ent
     return rows, _source(len(rows), "; ".join(problems) or None)
 
 
-def collect_macos(run=None, safari=SAFARI_PLISTS, kernel=None, machine=None, apps=None):
+def collect_macos(run=None, safari=SAFARI_PLISTS, kernel=None, machine=None, apps=None, updates=None):
     """A Mac's base inventory: the OS from `sw_vers` as one Apple row ("macOS <major>"), Safari's version as another, and the
     build, any Rapid Security Response and the architecture as facts. A part that couldn't be read is a failed source with
     its reason, never an empty answer. Runs nothing that changes the Mac."""
@@ -613,7 +718,8 @@ def collect_macos(run=None, safari=SAFARI_PLISTS, kernel=None, machine=None, app
     sv = parse_sw_vers(out) if rc == 0 else None
     problem = None if sv else (f"sw_vers: exit {rc}" if rc else "sw_vers: no ProductVersion")
     facts = {"os_id": "macos", "os_version_id": sv["version"] if sv else "", "os_build": sv and sv["build"],
-             "os_version_extra": sv and sv["extra"], "arch": machine or os.uname().machine, "kernel_release": kernel or os.uname().release}
+             "os_version_extra": sv and sv["extra"], "arch": machine or os.uname().machine, "kernel_release": kernel or os.uname().release,
+             **_updates_fact(mac_updates, updates)}
     pkgs = []
     if sv:
         pkgs.append({"ecosystem": "Apple", "name": f"macOS {sv['version'].split('.')[0]}", "version": sv["version"]})

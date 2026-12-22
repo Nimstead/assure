@@ -173,6 +173,8 @@ def render() -> dict[str, str]:
     host_fields = {name: {"type": "string"} for name in ("agent_version", "agent_update")}
     host_fields |= {name: {"type": "boolean"} for name in ("agent_outdated", "not_reporting")}
     host_fields |= {"agent_update_error": {"type": ["string", "null"]}, "facts": {"type": "object"},
+                    "auto_updates": {"type": ["object", "null"], "required": ["state", "how"], "properties": {
+                        "state": {"enum": ["on", "off", "unknown"]}, "how": {"type": "string"}}},
                     "tls_group": {"type": ["string", "null"], "maxLength": 64}, "tls_group_problem": {"type": ["string", "null"], "maxLength": 200},
                     "maintenance_window": {"type": ["object", "null"]}}
     external_fields = {name: {"type": "string"} for name in ("txt_name", "txt_value", "proof_path")}

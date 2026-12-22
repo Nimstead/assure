@@ -11,7 +11,21 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import Text, bindparam, cast, or_, select, tuple_, update
 from sqlalchemy.orm import Session
 
-from nimstead import apple, containers, evidence, lifecycle, linconfig, macapps, msproducts, risk, runtime, winapps, winconfig, windrivers
+from nimstead import (
+    apple,
+    autoupdate,
+    containers,
+    evidence,
+    lifecycle,
+    linconfig,
+    macapps,
+    msproducts,
+    risk,
+    runtime,
+    winapps,
+    winconfig,
+    windrivers,
+)
 from nimstead.db import Advisory, Asset, AssetAccess, Cvss, Epss, Finding, InstalledPackage, Kev, now
 from nimstead.match import Match, canonical_id
 from nimstead.notify import notify
@@ -43,6 +57,8 @@ def unproven(asset: Asset) -> set[str]:
         out.add(winconfig.ECOSYSTEM)
     if (((asset.collection or {}).get("sources") or {}).get("access") or {}).get("state") != "ok":  # Linux settings: only a complete read closes one
         out.add(linconfig.ECOSYSTEM)
+    if autoupdate.judge(asset.facts or {}) in (None, autoupdate.UNREAD):  # settings nobody read can't close "automatic updates are off"
+        out.add(autoupdate.ECOSYSTEM)
     return out
 
 
@@ -270,8 +286,9 @@ def hotpatch_track(hot: list[dict], version: str) -> tuple[set[str], list[dict]]
 def host_checks(pkgs: list, facts: dict, today, eol: dict | None = None, drivers: dict | None = None,
                 access_data: dict | None = None, ssh: tuple[bool, str] | None = None) -> list[dict]:
     """Findings from the host's own state rather than an advisory: end of support (lifecycle.py), Windows
-    configuration (winconfig.py), listed driver files (windrivers.py) and Linux settings from the access read (linconfig.py,
-    with whether sshd listens beyond loopback). `risk` None = score it as the CVE it names (KEV, EPSS, CVSS)."""
+    configuration (winconfig.py), listed driver files (windrivers.py), Linux settings from the access read (linconfig.py,
+    with whether sshd listens beyond loopback) and automatic updates off on Linux and Macs (autoupdate.py).
+    `risk` None = score it as the CVE it names (KEV, EPSS, CVSS)."""
     out = []
     for x in lifecycle.findings(pkgs, facts, today, eol):
         out.append({**x, "ecosystem": lifecycle.ECOSYSTEM, "risk": risk.Risk(
@@ -281,6 +298,7 @@ def host_checks(pkgs: list, facts: dict, today, eol: dict | None = None, drivers
     out += [{**x, "ecosystem": winconfig.ECOSYSTEM} for x in winconfig.evaluate(facts, os_version, today)]
     out += [{**x, "ecosystem": windrivers.ECOSYSTEM} for x in windrivers.findings(pkgs, drivers or {})]
     out += [{**x, "ecosystem": linconfig.ECOSYSTEM} for x in linconfig.evaluate(access_data, ssh)]
+    out += [{**x, "ecosystem": autoupdate.ECOSYSTEM} for x in autoupdate.evaluate(facts)]
     return out
 
 
@@ -462,7 +480,7 @@ def rescan(s: Session, asset: Asset, inventory_received: bool = True, cache: dic
             cvss=cvss,
             criticality=asset.criticality,
             internet_facing=asset.internet_facing,
-            fix_available=m.fixed is not None or eco in ("WinConfig", linconfig.ECOSYSTEM),  # a setting is fixed by changing it
+            fix_available=m.fixed is not None or eco in ("WinConfig", linconfig.ECOSYSTEM, autoupdate.ECOSYSTEM),  # a setting is fixed by changing it
         )
         # a distribution package on a host whose agent reads what runs: its state ranks the finding (DECISIONS 161)
         bins = [b.name for b in binaries.get(name, [])]

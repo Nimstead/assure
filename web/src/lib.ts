@@ -24,6 +24,12 @@ export function updateSource(f?: HostFacts): string {
   return from + defer + last;
 }
 
+/** Whether a Linux host or a Mac installs updates by itself, in one line, or "" where that isn't read (DECISIONS 203). */
+export function autoUpdates(a: Pick<Asset, "auto_updates">): string {
+  const u = a.auto_updates;
+  return !u ? "" : u.state === "on" ? `Installs updates by itself (${u.how})` : `Automatic updates ${u.state === "off" ? "are off" : "not known"}: ${u.how}`;
+}
+
 /** Where one container runs, or what one host runs (DECISIONS 139): an image lists its hosts, a host its images. */
 export interface ContainerRun { name: string; runtime: string; ref: string; since: string; host_id?: string; hostname?: string; image_id?: string }
 export interface Asset {
@@ -32,6 +38,7 @@ export interface Asset {
   owner?: string | null; // the team accountable for it (DECISIONS 145)
   first_seen: string; last_seen: string; open_by_priority: Partial<Record<Priority, number>>;
   apps?: { assessed: number; inventory_only: number }; // Windows hosts: installed apps checked against those only listed
+  auto_updates?: { state: "on" | "off" | "unknown"; how: string } | null; // Linux hosts and Macs only
   agent_version?: string; agent_outdated?: boolean; agent_update?: AgentUpdate; agent_update_error?: string | null; not_reporting?: boolean; // hosts only
   tls_group?: string | null; tls_group_problem?: string | null; // hosts only: the TLS key exchange of the agent's link to this server
   facts?: HostFacts; // hosts only: what the agent reports about the host itself
@@ -341,11 +348,12 @@ export const pct = (x: number) => (x < 0.01 ? "<1%" : `${Math.round(x * 100)}%`)
 
 /** What to move to. Settings, end of support and exposures never have a fixed version, and "no fix yet" would be untrue. */
 export function fixLabel(f: Pick<Finding, "fixed_version" | "ecosystem">): string {
-  return f.fixed_version ?? ({ WinConfig: "change the setting", LinuxConfig: "change the setting", Lifecycle: "move to a supported version", External: "close or restrict it", Network: "close or restrict it", WinDriver: "update or remove the driver" } as Record<string, string>)[f.ecosystem] ?? "no fix yet";
+  return f.fixed_version ?? ({ WinConfig: "change the setting", LinuxConfig: "change the setting", UpdateConfig: "change the setting", Lifecycle: "move to a supported version", External: "close or restrict it", Network: "close or restrict it", WinDriver: "update or remove the driver" } as Record<string, string>)[f.ecosystem] ?? "no fix yet";
 }
 
 /** "Installed A < fixed B per DSA-1" sentence parts. */
 export function whyMatched(f: Pick<Finding, "installed_version" | "fixed_version" | "advisory_ids" | "vuln_id"> & { ecosystem?: string }): string {
+  if (f.ecosystem === "UpdateConfig") return `Found on this host: ${f.installed_version}.`;
   if (f.ecosystem === "WinConfig" || f.ecosystem === "LinuxConfig") return `Found ${f.installed_version} on this host.`;
   if (f.ecosystem === "Lifecycle") return `Installed ${f.installed_version}, which is past its end of support.`;
   if (f.ecosystem === "External") return "Seen from outside by an external scan.";

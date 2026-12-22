@@ -61,7 +61,11 @@ M three to five.
 
 ### Checkpoint A
 - [ ] Full API suite on SQLite and PostgreSQL; the live OSV comparison (`oracle.yml`'s commands) passes
-- [ ] AlmaLinux 9 findings compared with `dnf updateinfo list` on a real host, every difference explained
+- [x] AlmaLinux 9 findings compared with `dnf updateinfo list` on a real host, every difference explained
+  - AlmaLinux 9.2, 2026-12-22: `dnf` lists 211 notices naming 443 CVEs; every one is covered by a finding (a notice's CVEs
+    are one finding). One of ours isn't in its list: CVE-2026-41411 in vim, from a notice OSV carries.
+  - Rocky 9.2: of 200 notices, all 176 that OSV publishes are covered. 24 aren't in OSV at all (40 CVEs), such as
+    RLSA-2023:6593: a gap in the source, not in the matching. Three of ours aren't in `dnf`'s list, all from RLSA notices in OSV.
 - [ ] Before and after counts per distribution shown to the owner
 
 ## Phase 2: the host agent
@@ -88,7 +92,8 @@ M three to five.
     (`sandbox/agent_schedule.py`).
   - Files: `agent/nimstead_agent.py`, `api/tests/test_agent_schedule.py`. Depends on: none. DECISIONS 205.
 
-- [x] **T9 Windows jobs: no restart loop, no wrong outcome** (M; F13, F18, S5).
+- [x] **T9 Windows jobs: no restart loop, no wrong outcome** (M; F13, F18, S5). Code and tests only: **the VM run is still
+  to do** (no Windows image on this PC, 2026-12-22).
   - Acceptance: after a real restart with the restart flag still set, the job verifies and asks for no second restart; a
     restart that was put off is still asked for.
   - Acceptance: an error line after the installer's JSON no longer ends as "No changes made", and an error after the

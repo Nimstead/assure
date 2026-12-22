@@ -103,7 +103,60 @@ def test_job_poll_reports_inventory_only_when_a_job_ran(cfgfile, monkeypatch):
     assert agent.main(["--no-self-update", "remediate", "--if-jobs"]) == 0 and posted == ["/api/health", "/api/agent/inventory"]
     jobs.clear()
     posted.clear()
-    assert agent.main(["--no-self-update", "remediate"]) == 0 and posted == ["/api/health", "/api/agent/inventory"]  # the 6-hourly run always reports
+    monkeypatch.setattr(agent, "safe_containers", lambda **k: {"images": [], "complete": True, "listed": {}, "error": None, "line": {"state": "ok", "count": 0}})
+    assert agent.main(["--no-self-update", "remediate"]) == 0  # the 6-hourly run always reports, and everything `report` does
+    assert posted == ["/api/health", "/api/agent/inventory"] + (["/api/agent/containers"] if sys.platform == "linux" else [])
+
+
+@pytest.mark.parametrize("os_name", ["posix", "nt"])
+def test_the_6_hourly_run_reports_what_report_does(cfgfile, monkeypatch, os_name):
+    """Audit: hosts that allow fixes run `remediate` instead of `report`, and never sent containers, network checks or
+    the domain's computers after the day they were enrolled."""
+    cfgfile.parent.mkdir(parents=True)
+    cfgfile.write_text(json.dumps({**CFG, "allow_remediation": True, "network_checks": True, "ad_discovery": True}))
+    held, posted, problems = [], [], [0]
+
+    class Lock:
+        def __enter__(self):
+            held.append(1)
+
+        def __exit__(self, *a):
+            held.pop()
+
+    def containers(**k):
+        assert not held, "up to two minutes of reading would block every job poll"
+        return {"images": [], "complete": True, "listed": {}, "error": None, "line": {"state": "ok", "count": 0}}
+
+    def inventory(cfg):
+        assert held or cmd == "report", "a job finishing meanwhile would be judged by the packages from before it"
+        return {"packages": [], "collection": {"sources": {}}, "neighbours": {"seen": []}}
+    monkeypatch.setattr(agent, "run_lock", Lock)
+    monkeypatch.setattr(agent, "safe_containers", containers)
+    monkeypatch.setattr(agent, "inventory", inventory)
+    monkeypatch.setattr(agent, "network_checks", lambda seen: {"devices": []})
+    monkeypatch.setattr(agent, "ad_computers", lambda: {"domain": "corp.example", "computers": []})
+    monkeypatch.setattr(agent, "with_link", lambda inv, *a: inv)
+    monkeypatch.setattr(agent, "run_jobs", lambda *a, **k: (problems[0], False))
+    monkeypatch.setattr(agent, "log_event", lambda text: None)
+    monkeypatch.setattr(agent, "post", lambda server, path, body, insecure, key=None: posted.append((path, body)) or {})
+    monkeypatch.setattr(agent, "MACOS", False)
+    monkeypatch.setattr(agent.os, "name", os_name)
+    sent = {}
+    for cmd in ("report", "remediate"):
+        posted.clear()
+        assert agent.main(["--no-self-update", cmd]) == 0
+        sent[cmd] = list(posted)
+    last = "/api/agent/containers" if os_name == "posix" else "/api/agent/directory"
+    assert {p for p, _ in sent["report"]} == {"/api/agent/inventory", "/api/agent/network-checks", last}
+    assert sent["remediate"] == sent["report"]
+    posted.clear()
+    problems[0] = 1
+    assert agent.main(["--no-self-update", "remediate"]) == 2 and posted == sent["report"]  # a failed job is still said
+
+    def refused():
+        raise agent.AgentError("no domain controller")
+    monkeypatch.setattr(agent, "ad_computers", refused)
+    assert agent.main(["--no-self-update", "remediate"]) == 2  # whatever else goes wrong after it
 
 
 def test_busy_lock_skips_the_update_instead_of_failing_the_run(cfgfile, monkeypatch):

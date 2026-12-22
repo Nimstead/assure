@@ -79,7 +79,7 @@ M three to five.
     archive, and the scan then says it is partial.
   - Verify: `test_agent_jars.py`. Depends on: T6.
 
-- [ ] **T8 Hosts that allow fixes report everything every 6 hours** (M; F3). The `report` body becomes a function.
+- [x] **T8 Hosts that allow fixes report everything every 6 hours** (M; F3). The `report` body becomes a function.
   - Acceptance: the 6-hourly `remediate` run sends inventory, containers, network checks and the domain list, as `report`
     does; `--if-jobs` sends the inventory only, when a job ran; a failed job still exits 2.
   - Acceptance: the containers are read after the run lock is released.

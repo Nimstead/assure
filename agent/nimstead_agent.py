@@ -14,6 +14,7 @@ import binascii
 import calendar
 import collections
 import configparser
+import contextlib
 import email.utils
 import errno
 import glob
@@ -8426,6 +8427,52 @@ def app_roots(a):
     return [os.path.abspath(r) for r in a.app_root[:20]]
 
 
+def _report(cfg, insecure_http, lock):
+    """Send what this host reports every 6 hours: its inventory, containers, network checks and the domain's computers.
+    lock is held from collecting the inventory until it is sent: a fix finishing in between would be judged by the packages
+    from before it. The containers, up to CONTAINER_SECONDS of reading, are read without it."""
+    ctr, line = None, {"state": "off", "count": 0, **({"error": "not read on macOS"} if MACOS else {})}  # Linux only (V1)
+    if os.name != "nt" and not MACOS and cfg.get("containers", True):  # before the inventory, whose collection document says how far it got
+        ctr = safe_containers(apps=cfg.get("container_apps", True))
+        line = ctr.pop("line")
+    with lock:
+        inv = inventory(cfg)
+        if (MACOS or os.name != "nt") and isinstance((inv.get("collection") or {}).get("sources"), dict):
+            inv["collection"]["sources"]["containers"] = line
+        post(cfg["server"], "/api/agent/inventory", with_link(inv, cfg["server"], insecure_http), insecure_http, cfg["agent_key"])
+    print(f"reported {len(inv['packages'])} packages")
+    log_event(f"reported {len(inv['packages'])} packages")
+    # after the inventory: a refusal here never costs the host's own report. Nothing read, nothing listed (not root, every
+    # runtime failing) would change nothing on the server; the inventory's collection line already says why
+    if ctr is not None and (ctr["images"] or ctr["complete"] or ctr["listed"]):
+        n = sum(len(i["containers"]) for i in ctr["images"])
+        try:
+            post(cfg["server"], "/api/agent/containers", ctr, insecure_http, cfg["agent_key"])
+            print(f"reported {n} containers in {len(ctr['images'])} images")
+            log_event(f"reported {n} containers in {len(ctr['images'])} images" + (f" ({ctr['error']})" if ctr["error"] else ""))
+        except AgentError as e:
+            if not str(e).startswith("server returned 404"):  # a server older than 0.10.0 doesn't take them: nothing to say
+                print(f"nimstead-agent: containers not sent: {e}", file=sys.stderr)
+                log_event(f"containers not sent: {e}")
+    if cfg.get("network_checks") and inv.get("neighbours"):  # local opt-in only (DECISIONS 129): the agent picks every target
+        checked = network_checks(inv["neighbours"]["seen"])
+        try:
+            post(cfg["server"], "/api/agent/network-checks", checked, insecure_http, cfg["agent_key"])
+            print(f"checked {len(checked['devices'])} devices on this machine's networks")
+            log_event(f"checked {len(checked['devices'])} devices: {', '.join(d['ip'] for d in checked['devices'])}")
+        except AgentError as e:  # the inventory went through: say why the checks didn't
+            print(f"nimstead-agent: network checks not sent: {e}", file=sys.stderr)
+            log_event(f"network checks not sent: {e}")
+    if cfg.get("ad_discovery") and os.name == "nt":  # local opt-in only: which domain computers have no agent
+        d = ad_computers()
+        try:
+            post(cfg["server"], "/api/agent/directory", d, insecure_http, cfg["agent_key"])
+            print(f"reported {len(d['computers'])} computers from {d['domain']}")
+        except AgentError as e:  # the inventory went through: say why the list didn't (an admin chooses the source, DECISIONS 102)
+            print(f"nimstead-agent: directory not sent: {e}", file=sys.stderr)
+            log_event(f"directory not sent: {e}")
+
+
 def _main(argv):
     global _log_on
     if MACOS:  # sudo on a Mac keeps the caller's PATH (/usr/local/bin first, a Homebrew user's): only the system's tools as root
@@ -8493,6 +8540,7 @@ def _main(argv):
     vr.add_argument("--slh-sig", help="the release.json.slh-dsa.sig file: required once this agent pins an SLH-DSA key")
     rj.add_argument("--fail-after-apply", action="store_true", help="sandbox testing: force a failure after the change to exercise rollback")
     a = ap.parse_args(argv)
+    failed = 1
     try:
         if os.name == "nt" and a.cmd in ("report", "remediate", "resume-job", "schedule", "uninstall"):  # before reading anything from the folder
             secure_windows_dir()
@@ -8580,57 +8628,21 @@ def _main(argv):
                     print(msg)
                     log_event(msg)
                     return 0
-                if ran or not a.if_jobs:  # server verifies the fix
+                if ran and a.if_jobs:  # server verifies the fix
                     post(cfg["server"], "/api/agent/inventory", with_link(inventory(cfg), cfg["server"], a.insecure_http), a.insecure_http,
                          cfg["agent_key"])
             if problems:
-                return 2
+                failed = 2
+            if not a.if_jobs:
+                _report(cfg, a.insecure_http, run_lock())
+            if problems:
+                return failed
         else:
-            cfg = load_config()
-            inv = inventory(cfg)
-            ctr = None
-            if MACOS and isinstance((inv.get("collection") or {}).get("sources"), dict):  # Linux only (V1)
-                inv["collection"]["sources"]["containers"] = {"state": "off", "count": 0, "error": "not read on macOS"}
-            elif os.name != "nt":  # read before the inventory goes, so its collection document can say how far the read got
-                ctr = safe_containers(apps=cfg.get("container_apps", True)) if cfg.get("containers", True) else None
-                if isinstance((inv.get("collection") or {}).get("sources"), dict):
-                    inv["collection"]["sources"]["containers"] = ctr.pop("line") if ctr else {"state": "off", "count": 0}
-            post(cfg["server"], "/api/agent/inventory", with_link(inv, cfg["server"], a.insecure_http), a.insecure_http, cfg["agent_key"])
-            print(f"reported {len(inv['packages'])} packages")
-            log_event(f"reported {len(inv['packages'])} packages")
-            # after the inventory: a refusal here never costs the host's own report. Nothing read, nothing listed (not root, every
-            # runtime failing) would change nothing on the server; the inventory's collection line already says why
-            if ctr is not None and (ctr["images"] or ctr["complete"] or ctr["listed"]):
-                n = sum(len(i["containers"]) for i in ctr["images"])
-                try:
-                    post(cfg["server"], "/api/agent/containers", ctr, a.insecure_http, cfg["agent_key"])
-                    print(f"reported {n} containers in {len(ctr['images'])} images")
-                    log_event(f"reported {n} containers in {len(ctr['images'])} images" + (f" ({ctr['error']})" if ctr["error"] else ""))
-                except AgentError as e:
-                    if not str(e).startswith("server returned 404"):  # a server older than 0.10.0 doesn't take them: nothing to say
-                        print(f"nimstead-agent: containers not sent: {e}", file=sys.stderr)
-                        log_event(f"containers not sent: {e}")
-            if cfg.get("network_checks") and inv.get("neighbours"):  # local opt-in only (DECISIONS 129): the agent picks every target
-                checked = network_checks(inv["neighbours"]["seen"])
-                try:
-                    post(cfg["server"], "/api/agent/network-checks", checked, a.insecure_http, cfg["agent_key"])
-                    print(f"checked {len(checked['devices'])} devices on this machine's networks")
-                    log_event(f"checked {len(checked['devices'])} devices: {', '.join(d['ip'] for d in checked['devices'])}")
-                except AgentError as e:  # the inventory went through: say why the checks didn't
-                    print(f"nimstead-agent: network checks not sent: {e}", file=sys.stderr)
-                    log_event(f"network checks not sent: {e}")
-            if cfg.get("ad_discovery") and os.name == "nt":  # local opt-in only: which domain computers have no agent
-                d = ad_computers()
-                try:
-                    post(cfg["server"], "/api/agent/directory", d, a.insecure_http, cfg["agent_key"])
-                    print(f"reported {len(d['computers'])} computers from {d['domain']}")
-                except AgentError as e:  # the inventory went through: say why the list didn't (an admin chooses the source, DECISIONS 102)
-                    print(f"nimstead-agent: directory not sent: {e}", file=sys.stderr)
-                    log_event(f"directory not sent: {e}")
+            _report(load_config(), a.insecure_http, contextlib.nullcontext())
     except AgentError as e:
         print(f"nimstead-agent: error: {e}", file=sys.stderr)
         log_event(f"error: {e}")
-        return 1
+        return failed
     return 0
 
 

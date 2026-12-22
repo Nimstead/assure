@@ -361,6 +361,9 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
     docs = os.environ.get("NIMSTEAD_API_DOCS") == "1"
     app = FastAPI(title="Nimstead", docs_url="/api/docs" if docs else None, redoc_url=None, openapi_url="/api/openapi.json", max_body_size=MAX_BODY)
     allowed_origins = {o for o in os.environ.get("NIMSTEAD_ALLOWED_ORIGINS", "").split(",") if o}
+    # The public https address, as a browser writes an origin: behind a proxy uvicorn doesn't trust, the request itself says http
+    if m := re.fullmatch(r"(?ai)https://([a-z0-9.\-]+)(?::(\d{1,5}))?(?:/.*)?", os.environ.get("NIMSTEAD_PUBLIC_URL", "")):
+        allowed_origins.add(f"https://{m[1].lower()}" + (f":{int(m[2])}" if m[2] and int(m[2]) != 443 else ""))
     policy = csp(WEB_DIST / "index.html")
     # findings lists and the JS bundle shrink 5-10x; event streams are skipped by Starlette. BREACH needs a private value
     # reflected next to attacker-chosen text in one response, which these JSON bodies don't carry (no CSRF tokens in bodies)
@@ -371,7 +374,8 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         """Apply optional write-Origin checks, then add response security headers.
 
         request/call_next are the middleware inputs. An Origin-bearing unsafe method
-        needs an exact request-origin or configured allowlist match. Refusal returns
+        needs an exact match with the request origin, the https NIMSTEAD_PUBLIC_URL's
+        origin or the configured allowlist. Refusal returns
         JSON 403 before downstream/header decoration. Otherwise use setdefault for
         headers, with CSP omitted on opted-in docs paths. Handler errors propagate.
         This is not authentication or independent proxy-origin verification."""

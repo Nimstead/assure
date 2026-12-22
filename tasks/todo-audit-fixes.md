@@ -138,7 +138,7 @@ M three to five.
   - Verify: `test_feeds.py`, `test_winapps.py`, with a release list recorded from the real page. Amends DECISIONS 54.
   - Files: `feeds.py`, `winapps.py`, tests. Depends on: none.
 
-- [ ] **T15 HTTPS works with only the public address set** (S; F12). `app.py` guard.
+- [x] **T15 HTTPS works with only the public address set** (S; F12). `app.py` guard.
   - Acceptance: a write from the `NIMSTEAD_PUBLIC_URL` origin is accepted behind an untrusted proxy; any other origin is
     still refused. Only an `https://` address counts, so the localhost default opens nothing.
   - Acceptance: the HTTPS guide says how to find the proxy's address and what `FORWARDED_ALLOW_IPS` still changes.

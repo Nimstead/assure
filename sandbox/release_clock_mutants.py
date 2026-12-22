@@ -1,4 +1,6 @@
-"""Apply one small change at a time to a scratch copy of the source and check the release-clock tests notice. Args: COPY_SRC API_DIR"""
+"""Apply one small change at a time to a scratch copy of the source and check the release-clock tests notice.
+
+Args: COPY_SRC API_DIR [I/N]. I/N runs every Nth change starting at the Ith, so N runs, each with its own copy, share the work."""
 import os
 import subprocess
 import sys
@@ -109,6 +111,9 @@ MUTANTS = [
     ('feeds.py', 'fix_seen=None if not (new := _fixes(r)) else at if at and fixes == new else now()))', 'fix_seen=None if not (new := _fixes(r)) else now()))', 'a CVE List row restated gives its fix a fresh day'),
     ('feeds.py', 'old = {(aid.removesuffix("-v5"), eco, pkg): (_fixes(rec), at)', 'old = {(aid, eco, pkg): (_fixes(rec), at)', "NVD's row loses the day the CVE List row held"),
 ]
+if len(sys.argv) > 3:
+    start, step = map(int, sys.argv[3].split("/"))
+    MUTANTS = MUTANTS[start::step]
 env = {**os.environ, "PYTHONPATH": str(src)}
 tests = ["tests/test_release_clock.py", "tests/test_msrc_products.py", "tests/test_feeds_apple.py", "tests/test_windows.py", "tests/test_feeds.py"]
 survived = []

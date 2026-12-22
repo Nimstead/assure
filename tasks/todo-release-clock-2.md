@@ -269,7 +269,8 @@ IASME's guidance on vendor words: not found, what was tried is recorded there.
     `ce_late` on each row; the fill's guarded write; Office CVE rows keeping their earlier date and old months read
     once more. Checked and rejected: AlmaLinux's own errata feed (T26) and winget's `ReleaseDate` (T24). An independent
     review of the new rule found one real fault (an early start kept after the fix changed) and three smaller ones,
-    all fixed; Debian and Ubuntu are left out of the rule. The mutation list is now 97 changes.
+    all fixed; Debian and Ubuntu are left out of the rule. The mutation list is now 97 changes, all caught. Full API
+    suite: 3,128 passed on SQLite, 3,126 passed on PostgreSQL 17.12 (`sandbox/pg.py`); web 157; e2e 24.
 - [ ] **T21 Release** — only on the owner's word. The routine in memory (`windows-round-2-resume`).
 
 ## Phase 7: more date sources (each only on the owner's word, after T1)

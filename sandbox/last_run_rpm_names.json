@@ -1682,36 +1682,1106 @@
    ],
    "ecosystem": "SUSE:Linux Enterprise Server 15 SP7",
    "packages": 137,
-   "findings": 0,
-   "by_package": {},
-   "notices": 0,
+   "findings": 115,
+   "by_package": {
+    "acl": 1,
+    "attr": 1,
+    "brotli": 1,
+    "bzip2": 1,
+    "ca-certificates-mozilla": 1,
+    "container-suseconnect": 12,
+    "cpio": 1,
+    "curl": 8,
+    "cyrus-sasl": 1,
+    "diffutils": 1,
+    "elfutils": 1,
+    "glib2": 6,
+    "glibc": 7,
+    "gpg2": 3,
+    "gpgme": 1,
+    "gzip": 2,
+    "krb5": 2,
+    "libcap": 1,
+    "libgcrypt": 1,
+    "libgpg-error": 1,
+    "libselinux": 1,
+    "libsemanage": 1,
+    "libsolv": 2,
+    "libssh": 4,
+    "libtasn1": 1,
+    "libtirpc": 1,
+    "libusb-1_0": 1,
+    "libxml2": 3,
+    "libzypp": 3,
+    "ncurses": 1,
+    "nghttp2": 2,
+    "openssl": 1,
+    "openssl-3": 9,
+    "pam": 1,
+    "pcre2": 2,
+    "perl": 1,
+    "popt": 1,
+    "rpm-ndb": 1,
+    "sed": 1,
+    "shadow": 3,
+    "sqlite3": 4,
+    "systemd": 3,
+    "tar": 3,
+    "util-linux": 5,
+    "xz": 1,
+    "zchunk": 1,
+    "zlib": 1,
+    "zstd": 1,
+    "zypper": 3
+   },
+   "notices": 2274,
    "notices_naming_only_a_binary": 0,
    "sources_named_only_by_a_binary": {},
    "different_fixes_within_a_source": [],
-   "open": [],
+   "open": [
+    [
+     "acl",
+     "CVE-2026-54369",
+     "2.4.0-150000.4.6.1"
+    ],
+    [
+     "attr",
+     "CVE-2026-54369",
+     "2.6.0-150000.4.3.1"
+    ],
+    [
+     "brotli",
+     "CVE-2026-111497",
+     "1.0.7-150200.3.8.1"
+    ],
+    [
+     "bzip2",
+     "CVE-2026-42250",
+     "1.0.8-150400.3.4.1"
+    ],
+    [
+     "ca-certificates-mozilla",
+     "CVE-2026-114406",
+     "2.92-150200.50.2"
+    ],
+    [
+     "container-suseconnect",
+     "SUSE-SU-2025:4373-1",
+     "2.5.5-150000.4.75.1"
+    ],
+    [
+     "container-suseconnect",
+     "SUSE-SU-2026:0319-1",
+     "2.5.5-150000.4.77.1"
+    ],
+    [
+     "container-suseconnect",
+     "SUSE-SU-2026:0909-1",
+     "2.5.6-150000.4.82.1"
+    ],
+    [
+     "container-suseconnect",
+     "SUSE-SU-2026:1484-1",
+     "2.5.6-150000.4.84.1"
+    ],
+    [
+     "container-suseconnect",
+     "SUSE-SU-2026:2042-1",
+     "2.5.6-150000.4.86.1"
+    ],
+    [
+     "container-suseconnect",
+     "SUSE-SU-2026:2420-1",
+     "2.5.6-150000.4.88.1"
+    ],
+    [
+     "container-suseconnect",
+     "SUSE-SU-2026:3048-1",
+     "2.5.6-150000.4.90.1"
+    ],
+    [
+     "container-suseconnect",
+     "SUSE-SU-2026:3654-1",
+     "2.5.6-150000.4.92.1"
+    ],
+    [
+     "container-suseconnect",
+     "SUSE-SU-2026:4675-1",
+     "2.6.0-150000.4.97.1"
+    ],
+    [
+     "container-suseconnect",
+     "SUSE-SU-2026:4902-1",
+     "2.6.0-150000.4.99.1"
+    ],
+    [
+     "container-suseconnect",
+     "SUSE-SU-2026:5270-1",
+     "2.6.0-150000.4.101.1"
+    ],
+    [
+     "container-suseconnect",
+     "SUSE-SU-2026:6064-1",
+     "2.6.0-150000.4.103.1"
+    ],
+    [
+     "cpio",
+     "CVE-2026-66484",
+     "2.13-150400.3.10.1"
+    ],
+    [
+     "curl",
+     "CVE-2025-11563",
+     "8.14.1-150700.7.5.1"
+    ],
+    [
+     "curl",
+     "CVE-2025-14017",
+     "8.14.1-150700.7.11.1"
+    ],
+    [
+     "curl",
+     "CVE-2025-14524",
+     "8.14.1-150700.7.8.1"
+    ],
+    [
+     "curl",
+     "CVE-2026-10536",
+     "8.14.1-150700.7.20.1"
+    ],
+    [
+     "curl",
+     "CVE-2026-107929",
+     "8.22.0-150700.7.33.1"
+    ],
+    [
+     "curl",
+     "CVE-2026-13608",
+     "8.14.1-150700.7.26.1"
+    ],
+    [
+     "curl",
+     "CVE-2026-1965",
+     "8.14.1-150700.7.14.1"
+    ],
+    [
+     "curl",
+     "CVE-2026-5545",
+     "8.14.1-150700.7.23.1"
+    ],
+    [
+     "cyrus-sasl",
+     "CVE-2026-107161",
+     "2.1.28-150600.7.17.1"
+    ],
+    [
+     "diffutils",
+     "CVE-2026-53910",
+     "3.6-150000.4.6.1"
+    ],
+    [
+     "elfutils",
+     "CVE-2025-1352",
+     "0.185-150400.5.8.3"
+    ],
+    [
+     "glib2",
+     "CVE-2025-13601",
+     "2.78.6-150600.4.25.1"
+    ],
+    [
+     "glib2",
+     "CVE-2025-7039",
+     "2.78.6-150600.4.22.1"
+    ],
+    [
+     "glib2",
+     "CVE-2026-0988",
+     "2.78.6-150600.4.28.1"
+    ],
+    [
+     "glib2",
+     "CVE-2026-1484",
+     "2.78.6-150600.4.35.1"
+    ],
+    [
+     "glib2",
+     "CVE-2026-15588",
+     "2.78.6-150600.4.41.1"
+    ],
+    [
+     "glib2",
+     "CVE-2026-58010",
+     "2.78.6-150600.4.38.1"
+    ],
+    [
+     "glibc",
+     "CVE-2025-15281",
+     "2.38-150600.14.40.1"
+    ],
+    [
+     "glibc",
+     "CVE-2026-18374",
+     "2.38-150600.14.58.1"
+    ],
+    [
+     "glibc",
+     "CVE-2026-4046",
+     "2.38-150600.14.49.1"
+    ],
+    [
+     "glibc",
+     "CVE-2026-4437",
+     "2.38-150600.14.46.1"
+    ],
+    [
+     "glibc",
+     "CVE-2026-5435",
+     "2.38-150600.14.52.1"
+    ],
+    [
+     "glibc",
+     "CVE-2026-84243",
+     "2.38-150600.14.64.1"
+    ],
+    [
+     "glibc",
+     "CVE-2026-8674",
+     "2.38-150600.14.61.1"
+    ],
+    [
+     "gpg2",
+     "CVE-2025-68973",
+     "2.4.4-150600.3.12.1"
+    ],
+    [
+     "gpg2",
+     "CVE-2026-24882",
+     "2.4.4-150600.3.15.1"
+    ],
+    [
+     "gpg2",
+     "CVE-2026-57062",
+     "2.4.4-150600.3.18.1"
+    ],
+    [
+     "gpgme",
+     "CVE-2026-129975",
+     "1.23.0-150600.3.8.1"
+    ],
+    [
+     "gzip",
+     "CVE-2026-41991",
+     "1.10-150200.13.1"
+    ],
+    [
+     "gzip",
+     "CVE-2026-41992",
+     "1.10-150200.16.1"
+    ],
+    [
+     "krb5",
+     "CVE-2026-107364",
+     "1.20.1-150600.11.26.1"
+    ],
+    [
+     "krb5",
+     "CVE-2026-11850",
+     "1.20.1-150600.11.19.1"
+    ],
+    [
+     "libcap",
+     "CVE-2026-4878",
+     "2.63-150400.3.6.1"
+    ],
+    [
+     "libgcrypt",
+     "CVE-2026-41989",
+     "1.11.0-150700.5.10.1"
+    ],
+    [
+     "libgpg-error",
+     "SUSE-SU-2026:5968-1",
+     "1.50-150700.3.3.1"
+    ],
+    [
+     "libselinux",
+     "SUSE-SU-2026:5923-1",
+     "3.5-150600.3.6.1"
+    ],
+    [
+     "libsemanage",
+     "SUSE-SU-2026:6060-1",
+     "3.5-150600.3.3.1"
+    ],
+    [
+     "libsolv",
+     "CVE-2026-104621",
+     "0.7.41-150700.11.16.1"
+    ],
+    [
+     "libsolv",
+     "CVE-2026-25707",
+     "0.7.39-150700.11.10.1"
+    ],
+    [
+     "libssh",
+     "CVE-2026-0964",
+     "0.9.8-150600.11.9.1"
+    ],
+    [
+     "libssh",
+     "CVE-2026-3731",
+     "0.9.8-150600.11.12.1"
+    ],
+    [
+     "libssh",
+     "CVE-2026-59843",
+     "0.9.8-150600.11.15.1"
+    ],
+    [
+     "libssh",
+     "CVE-2026-59846",
+     "0.9.8-150600.11.18.2"
+    ],
+    [
+     "libtasn1",
+     "CVE-2025-13151",
+     "4.13-150000.4.14.1"
+    ],
+    [
+     "libtirpc",
+     "CVE-2026-85231",
+     "1.3.4-150300.3.31.1"
+    ],
+    [
+     "libusb-1_0",
+     "CVE-2026-23679",
+     "1.0.24-150400.3.6.1"
+    ],
+    [
+     "libxml2",
+     "CVE-2025-10911",
+     "2.12.10-150700.4.11.1"
+    ],
+    [
+     "libxml2",
+     "CVE-2026-11979",
+     "2.12.10-150700.4.14.1"
+    ],
+    [
+     "libxml2",
+     "CVE-2026-76781",
+     "2.12.10-150700.4.19.1"
+    ],
+    [
+     "libzypp",
+     "CVE-2026-104621",
+     "17.38.17-150700.6.22.1"
+    ],
+    [
+     "libzypp",
+     "CVE-2026-25707",
+     "17.38.13-150700.6.13.1"
+    ],
+    [
+     "libzypp",
+     "SUSE-SU-2026:4092-1",
+     "17.38.15-150700.6.16.1"
+    ],
+    [
+     "ncurses",
+     "CVE-2025-69720",
+     "6.1-150000.5.33.1"
+    ],
+    [
+     "nghttp2",
+     "CVE-2026-27135",
+     "1.64.0-150700.3.3.1"
+    ],
+    [
+     "nghttp2",
+     "CVE-2026-58055",
+     "1.64.0-150700.3.6.1"
+    ],
+    [
+     "openssl",
+     "CVE-2024-13176",
+     "3.5.0-150700.3.4.1"
+    ],
+    [
+     "openssl-3",
+     "CVE-2024-13176",
+     "3.5.0-150700.5.45.2"
+    ],
+    [
+     "openssl-3",
+     "CVE-2025-15467",
+     "3.2.3-150700.5.24.1"
+    ],
+    [
+     "openssl-3",
+     "CVE-2026-14456",
+     "3.5.0-150700.5.50.1"
+    ],
+    [
+     "openssl-3",
+     "CVE-2026-28387",
+     "3.2.3-150700.5.31.1"
+    ],
+    [
+     "openssl-3",
+     "CVE-2026-34180",
+     "3.2.3-150700.5.36.1"
+    ],
+    [
+     "openssl-3",
+     "CVE-2026-34182",
+     "3.5.0-150700.5.56.1"
+    ],
+    [
+     "openssl-3",
+     "CVE-2026-35189",
+     "3.5.0-150700.5.53.2"
+    ],
+    [
+     "openssl-3",
+     "CVE-2026-88822",
+     "3.5.0-150700.5.61.1"
+    ],
+    [
+     "openssl-3",
+     "SUSE-SU-2026:3444-1",
+     "3.2.3-150700.5.40.1"
+    ],
+    [
+     "pam",
+     "CVE-2026-54411",
+     "1.3.0-150000.6.89.1"
+    ],
+    [
+     "pcre2",
+     "CVE-2026-103111",
+     "10.42-150600.3.6.1"
+    ],
+    [
+     "pcre2",
+     "CVE-2026-86145",
+     "10.42-150600.3.3.1"
+    ],
+    [
+     "perl",
+     "CVE-2026-12087",
+     "5.26.1-150300.17.23.1"
+    ],
+    [
+     "popt",
+     "CVE-2026-18739",
+     "1.16-150000.5.3.1"
+    ],
+    [
+     "rpm-ndb",
+     "CVE-2026-44605",
+     "4.14.3-150400.59.19.1"
+    ],
+    [
+     "sed",
+     "CVE-2026-5958",
+     "4.9-150600.3.3.1"
+    ],
+    [
+     "shadow",
+     "CVE-2013-4235",
+     "4.17.2-150600.17.18.1"
+    ],
+    [
+     "shadow",
+     "CVE-2026-135901",
+     "4.17.2-150600.17.29.1"
+    ],
+    [
+     "shadow",
+     "CVE-2026-150246",
+     "4.17.2-150600.17.32.1"
+    ],
+    [
+     "sqlite3",
+     "CVE-2025-70873",
+     "3.51.3-150000.3.39.1"
+    ],
+    [
+     "sqlite3",
+     "CVE-2025-7709",
+     "3.51.2-150000.3.36.1"
+    ],
+    [
+     "sqlite3",
+     "CVE-2026-11822",
+     "3.53.2-150000.3.42.1"
+    ],
+    [
+     "sqlite3",
+     "CVE-2026-119371",
+     "3.54.1-150000.3.47.1"
+    ],
+    [
+     "systemd",
+     "CVE-2026-15059",
+     "254.27-150600.4.74.3"
+    ],
+    [
+     "systemd",
+     "CVE-2026-29111",
+     "254.27-150600.4.62.1"
+    ],
+    [
+     "systemd",
+     "CVE-2026-40226",
+     "254.27-150600.4.71.2"
+    ],
+    [
+     "tar",
+     "CVE-2025-45582",
+     "1.34-150000.3.37.1"
+    ],
+    [
+     "tar",
+     "CVE-2026-18477",
+     "1.34-150000.3.45.1"
+    ],
+    [
+     "tar",
+     "CVE-2026-5704",
+     "1.34-150000.3.42.1"
+    ],
+    [
+     "util-linux",
+     "CVE-2025-14104",
+     "2.40.4-150700.4.3.1"
+    ],
+    [
+     "util-linux",
+     "CVE-2026-13595",
+     "2.40.4-150700.4.18.1"
+    ],
+    [
+     "util-linux",
+     "CVE-2026-27456",
+     "2.40.4-150700.4.13.1"
+    ],
+    [
+     "util-linux",
+     "CVE-2026-3184",
+     "2.40.4-150700.4.10.1"
+    ],
+    [
+     "util-linux",
+     "CVE-2026-53615",
+     "2.40.4-150700.4.21.1"
+    ],
+    [
+     "xz",
+     "CVE-2026-34743",
+     "5.4.1-150600.3.6.1"
+    ],
+    [
+     "zchunk",
+     "CVE-2026-117556",
+     "1.5.1-150700.3.3.1"
+    ],
+    [
+     "zlib",
+     "CVE-2026-27171",
+     "1.2.13-150500.4.6.1"
+    ],
+    [
+     "zstd",
+     "CVE-2026-124851",
+     "1.5.7-150700.3.3.1"
+    ],
+    [
+     "zypper",
+     "CVE-2026-104621",
+     "1.14.102-150700.13.15.1"
+    ],
+    [
+     "zypper",
+     "CVE-2026-25707",
+     "1.14.98-150700.13.6.1"
+    ],
+    [
+     "zypper",
+     "SUSE-SU-2026:4092-1",
+     "1.14.101-150700.13.9.1"
+    ]
+   ],
    "read": {
     "os_release": "NAME=\"SLES\"\nVERSION=\"15-SP7\"\nVERSION_ID=\"15.7\"\nPRETTY_NAME=\"SUSE Linux Enterprise Server 15 SP7\"\nID=\"sles\"\nID_LIKE=\"suse\"\nANSI_COLOR=\"0;32\"\nCPE_NAME=\"cpe:/o:suse:sles:15:sp7\"\nDOCUMENTATION_URL=\"https://documentation.suse.com/\"\n",
     "rpm": "file-magic\t0:5.32-7.14.1\tfile-5.32-7.14.1.src.rpm\nsystem-user-root\t0:20190513-3.3.1\tsystem-user-root-20190513-3.3.1.src.rpm\nfilesystem\t0:15.0-11.8.1\tfilesystem-15.0-11.8.1.src.rpm\ncrypto-policies\t0:20230920.570ea89-150600.3.12.1\tcrypto-policies-20230920.570ea89-150600.3.12.1.src.rpm\nlibssh-config\t0:0.9.8-150600.11.6.1\tlibssh-0.9.8-150600.11.6.1.src.rpm\nglibc\t0:2.38-150600.14.37.1\tglibc-2.38-150600.14.37.1.src.rpm\nlibsasl2-3\t0:2.1.28-150600.7.6.2\tcyrus-sasl-2.1.28-150600.7.6.2.src.rpm\nliblzma5\t0:5.4.1-150600.3.3.1\txz-5.4.1-150600.3.3.1.src.rpm\nlibfa1\t0:1.14.1-150600.3.3.1\taugeas-1.14.1-150600.3.3.1.src.rpm\nlibcom_err2\t0:1.47.0-150600.4.6.2\te2fsprogs-1.47.0-150600.4.6.2.src.rpm\nboost-license1_66_0\t0:1.66.0-150200.12.7.1\tboost-base-1.66.0-150200.12.7.1.src.rpm\nlibbrotlicommon1\t0:1.0.7-150200.3.5.1\tbrotli-1.0.7-150200.3.5.1.src.rpm\nlibbrotlidec1\t0:1.0.7-150200.3.5.1\tbrotli-1.0.7-150200.3.5.1.src.rpm\nlibtirpc-netconfig\t0:1.3.4-150300.3.23.1\tlibtirpc-1.3.4-150300.3.23.1.src.rpm\nlibcrypt1\t0:4.4.15-150300.4.7.1\tlibxcrypt-4.4.15-150300.4.7.1.src.rpm\nperl-base\t0:5.26.1-150300.17.20.1\tperl-5.26.1-150300.17.20.1.src.rpm\ncracklib-dict-small\t0:2.9.11-150600.1.90\tcracklib-2.9.11-150600.1.90.src.rpm\nlibldap-data\t0:2.4.46-150600.23.21\topenldap2-2.4.46-150600.23.21.src.rpm\nlibsemanage-conf\t0:3.5-150600.1.48\tlibsemanage-3.5-150600.1.48.src.rpm\nlibsepol2\t0:3.5-150600.1.49\tlibsepol-3.5-150600.1.49.src.rpm\nlibpcre2-8-0\t0:10.42-150600.1.26\tpcre2-10.42-150600.1.26.src.rpm\nkubic-locale-archive\t0:2.38-150600.18.3\tkubic-locale-archive-2.38-150600.18.3.src.rpm\nlibselinux1\t0:3.5-150600.1.46\tlibselinux-3.5-150600.1.46.src.rpm\nlibbz2-1\t0:1.0.8-150400.1.122\tbzip2-1.0.8-150400.1.122.src.rpm\nlibzstd1\t0:1.5.7-150700.1.2\tzstd-1.5.7-150700.1.2.src.rpm\nlibuuid1\t0:2.40.4-150700.2.4\tutil-linux-2.40.4-150700.2.4.src.rpm\nlibsmartcols1\t0:2.40.4-150700.2.4\tutil-linux-2.40.4-150700.2.4.src.rpm\nlibnghttp2-14\t0:1.64.0-150700.1.5\tnghttp2-1.64.0-150700.1.5.src.rpm\nlibgpg-error0\t0:1.50-150700.1.8\tlibgpg-error-1.50-150700.1.8.src.rpm\nfindutils\t0:4.10.0-150700.2.6\tfindutils-4.10.0-150700.2.6.src.rpm\nlibz1\t0:1.2.13-150500.4.3.1\tzlib-1.2.13-150500.4.3.1.src.rpm\nlibeconf0\t0:0.5.2-150400.3.6.1\tlibeconf-0.5.2-150400.3.6.1.src.rpm\nlibcap2\t0:2.63-150400.3.3.1\tlibcap-2.63-150400.3.3.1.src.rpm\nlibaudit1\t0:3.0.6-150400.4.16.1\taudit-3.0.6-150400.4.16.1.src.rpm\nlibelf1\t0:0.185-150400.5.3.1\telfutils-0.185-150400.5.3.1.src.rpm\nlibdw1\t0:0.185-150400.5.3.1\telfutils-0.185-150400.5.3.1.src.rpm\nlibcap-ng0\t0:0.7.9-4.37\tlibcap-ng-0.7.9-4.37.src.rpm\nlibunistring2\t0:0.9.10-1.1\tlibunistring-0.9.10-1.1.src.rpm\nlibsqlite3-0\t0:3.50.2-150000.3.33.1\tsqlite3-3.50.2-150000.3.33.1.src.rpm\nliblua5_3-5\t0:5.3.6-3.6.1\tlua53-5.3.6-3.6.1.src.rpm\nlibkeyutils1\t0:1.6.3-5.6.1\tkeyutils-1.6.3-5.6.1.src.rpm\nlibjitterentropy3\t0:3.4.1-150000.1.12.1\tjitterentropy-3.4.1-150000.1.12.1.src.rpm\nlibgmp10\t0:6.1.2-4.9.1\tgmp-6.1.2-4.9.1.src.rpm\nlibgcc_s1\t0:14.3.0+git11799-150000.1.11.1\tgcc14-14.3.0+git11799-150000.1.11.1.src.rpm\nlibassuan0\t0:2.5.5-150000.4.7.1\tlibassuan-2.5.5-150000.4.7.1.src.rpm\nlibmagic1\t0:5.32-7.14.1\tfile-5.32-7.14.1.src.rpm\nlibidn2-0\t0:2.2.0-3.6.1\tlibidn2-2.2.0-3.6.1.src.rpm\nlibstdc++6\t0:14.3.0+git11799-150000.1.11.1\tgcc14-14.3.0+git11799-150000.1.11.1.src.rpm\nlibpsl5\t0:0.20.1-150000.3.3.1\tlibpsl-0.20.1-150000.3.3.1.src.rpm\nlibncurses6\t0:6.1-150000.5.30.1\tncurses-6.1-150000.5.30.1.src.rpm\nterminfo-base\t0:6.1-150000.5.30.1\tncurses-6.1-150000.5.30.1.src.rpm\ngpg-pubkey\t0:73f03759-626bd414\t(none)\ngpg-pubkey\t0:d588dc46-63c939db\t(none)\nncurses-utils\t0:6.1-150000.5.30.1\tncurses-6.1-150000.5.30.1.src.rpm\nlibverto1\t0:0.2.6-3.20\tlibverto-0.2.6-3.20.src.rpm\nlibpopt0\t0:1.16-3.22\tpopt-1.16-3.22.src.rpm\nlibnpth0\t0:1.5-2.11\tnpth-1.5-2.11.src.rpm\nlibattr1\t0:2.4.47-2.19\tattr-2.4.47-2.19.src.rpm\nfillup\t0:1.42-2.18\tfillup-1.42-2.18.src.rpm\nlibzio1\t0:1.06-2.20\tlibzio-1.06-2.20.src.rpm\nlibglib-2_0-0\t0:2.78.6-150600.4.16.1\tglib2-2.78.6-150600.4.16.1.src.rpm\nlibudev1\t0:254.27-150600.4.43.3\tsystemd-254.27-150600.4.43.3.src.rpm\nlibksba8\t0:1.6.4-150600.1.2\tlibksba-1.6.4-150600.1.2.src.rpm\nlibsemanage2\t0:3.5-150600.1.48\tlibsemanage-3.5-150600.1.48.src.rpm\nlibsigc-2_0-0\t0:2.12.1-150600.1.2\tlibsigc++2-2.12.1-150600.1.2.src.rpm\nlibxml2-2\t0:2.12.10-150700.4.6.1\tlibxml2-2.12.10-150700.4.6.1.src.rpm\nlibopenssl3\t0:3.2.3-150700.5.21.1\topenssl-3-3.2.3-150700.5.21.1.src.rpm\nlibgcrypt20\t0:1.11.0-150700.5.7.1\tlibgcrypt-1.11.0-150700.5.7.1.src.rpm\nlibopenssl-3-fips-provider\t0:3.2.3-150700.5.21.1\topenssl-3-3.2.3-150700.5.21.1.src.rpm\nlibblkid1\t0:2.40.4-150700.2.4\tutil-linux-2.40.4-150700.2.4.src.rpm\nlibzck1\t0:1.5.1-150700.1.2\tzchunk-1.5.1-150700.1.2.src.rpm\npatterns-base-fips\t0:20200124-150700.36.1\tpatterns-base-20200124-150700.36.1.src.rpm\nlibmount1\t0:2.40.4-150700.2.4\tutil-linux-2.40.4-150700.2.4.src.rpm\nlibfdisk1\t0:2.40.4-150700.2.4\tutil-linux-2.40.4-150700.2.4.src.rpm\nlibboost_system1_66_0\t0:1.66.0-150200.12.7.1\tboost-base-1.66.0-150200.12.7.1.src.rpm\nlibboost_thread1_66_0\t0:1.66.0-150200.12.7.1\tboost-base-1.66.0-150200.12.7.1.src.rpm\nlibyaml-cpp0_6\t0:0.6.3-150400.4.3.1\tyaml-cpp-0.6.3-150400.4.3.1.src.rpm\nlibreadline7\t0:7.0-150400.27.3.2\tbash-4.4-150400.27.3.2.src.rpm\nlibusb-1_0-0\t0:1.0.24-150400.3.3.1\tlibusb-1_0-1.0.24-150400.3.3.1.src.rpm\nbash\t0:4.4-150400.27.3.2\tbash-4.4-150400.27.3.2.src.rpm\nbash-sh\t0:4.4-150400.27.3.2\tbash-4.4-150400.27.3.2.src.rpm\ncpio\t0:2.13-150400.3.6.1\tcpio-2.13-150400.3.6.1.src.rpm\nlibacl1\t0:2.2.52-4.3.1\tacl-2.2.52-4.3.1.src.rpm\nlibaugeas0\t0:1.14.1-150600.3.3.1\taugeas-1.14.1-150600.3.3.1.src.rpm\nkrb5\t0:1.20.1-150600.11.14.1\tkrb5-1.20.1-150600.11.14.1.src.rpm\nlogin_defs\t0:4.8.1-150600.17.9.1\tshadow-4.8.1-150600.17.9.1.src.rpm\nlibssh4\t0:0.9.8-150600.11.6.1\tlibssh-0.9.8-150600.11.6.1.src.rpm\nlibldap-2_4-2\t0:2.4.46-150600.23.21\topenldap2-2.4.46-150600.23.21.src.rpm\nlibcrack2\t0:2.9.11-150600.1.90\tcracklib-2.9.11-150600.1.90.src.rpm\ncracklib\t0:2.9.11-150600.1.90\tcracklib-2.9.11-150600.1.90.src.rpm\nsed\t0:4.9-150600.1.4\tsed-4.9-150600.1.4.src.rpm\ninfo\t0:6.5-4.17\ttexinfo-6.5-4.17.src.rpm\ncoreutils\t0:8.32-150400.9.9.1\tcoreutils-8.32-150400.9.9.1.src.rpm\nlibtirpc3\t0:1.3.4-150300.3.23.1\tlibtirpc-1.3.4-150300.3.23.1.src.rpm\nlibcurl4\t0:8.14.1-150700.7.2.1\tcurl-8.14.1-150700.7.2.1.src.rpm\ngrep\t0:3.11-150700.1.8\tgrep-3.11-150700.1.8.src.rpm\nsles-release\t0:15.7-150700.28.1\tsles-release-15.7-150700.28.1.src.rpm\npinentry\t0:1.1.0-4.3.1\tpinentry-1.1.0-4.3.1.src.rpm\ndiffutils\t0:3.6-4.3.1\tdiffutils-3.6-4.3.1.src.rpm\nlibnsl2\t0:1.2.0-2.44\tlibnsl-1.2.0-2.44.src.rpm\ngpg2\t0:2.4.4-150600.3.9.1\tgpg2-2.4.4-150600.3.9.1.src.rpm\nlibgpgme11\t0:1.23.0-150600.3.2.1\tgpgme-1.23.0-150600.3.2.1.src.rpm\npermissions\t0:20240826-150700.14.4\tpermissions-20240826-150700.14.4.src.rpm\nrpm-config-SUSE\t0:1-150400.14.3.1\trpm-config-SUSE-1-150400.14.3.1.src.rpm\nrpm-ndb\t0:4.14.3-150400.59.16.1\trpm-ndb-4.14.3-150400.59.16.1.src.rpm\npam\t0:1.3.0-150000.6.86.1\tpam-1.3.0-150000.6.86.1.src.rpm\nlibsolv-tools-base\t0:0.7.35-150700.11.3.1\tlibsolv-0.7.35-150700.11.3.1.src.rpm\nlibzypp\t0:17.37.18-150700.6.3.1\tlibzypp-17.37.18-150700.6.3.1.src.rpm\nzypper\t0:1.14.94-150700.13.3.1\tzypper-1.14.94-150700.13.3.1.src.rpm\nshadow\t0:4.8.1-150600.17.9.1\tshadow-4.8.1-150600.17.9.1.src.rpm\nsysuser-shadow\t0:3.2-150400.3.5.3\tsysuser-tools-3.2-150400.3.5.3.src.rpm\nsystem-group-hardware\t0:20170617-150400.24.2.1\tsystem-users-20170617-150400.24.2.1.src.rpm\nlibutempter0\t0:1.1.6-3.42\tutempter-1.1.6-3.42.src.rpm\nutil-linux\t0:2.40.4-150700.2.4\tutil-linux-2.40.4-150700.2.4.src.rpm\naaa_base\t0:84.87+git20180409.04c9dae-150300.10.28.2\taaa_base-84.87+git20180409.04c9dae-150300.10.28.2.src.rpm\ncontainer-suseconnect\t0:2.5.5-150000.4.71.1\tcontainer-suseconnect-2.5.5-150000.4.71.1.src.rpm\nlibtasn1-6\t0:4.13-150000.4.11.1\tlibtasn1-4.13-150000.4.11.1.src.rpm\nlibtasn1\t0:4.13-150000.4.11.1\tlibtasn1-4.13-150000.4.11.1.src.rpm\nnetcfg\t0:11.6-150000.3.6.1\tnetcfg-11.6-150000.3.6.1.src.rpm\nsuse-build-key\t0:12.0-150000.8.61.2\tsuse-build-key-12.0-150000.8.61.2.src.rpm\ntar\t0:1.34-150000.3.34.1\ttar-1.34-150000.3.34.1.src.rpm\nsystem-user-nobody\t0:20170617-150400.24.2.1\tsystem-users-20170617-150400.24.2.1.src.rpm\nlibffi7\t0:3.2.1.git259-10.8\tlibffi-3.2.1.git259-10.8.src.rpm\ntimezone\t0:2025b-150600.91.6.2\ttimezone-2025b-150600.91.6.2.src.rpm\ngzip\t0:1.10-150200.10.1\tgzip-1.10-150200.10.1.src.rpm\ncurl\t0:8.14.1-150700.7.2.1\tcurl-8.14.1-150700.7.2.1.src.rpm\nbranding-SLE\t0:15-150700.48.2\tbranding-SLE-15-150700.48.2.src.rpm\nopenssl\t0:3.2.3-150700.1.1\topenssl-3.2.3-150700.1.1.src.rpm\nskelcd-EULA-bci\t0:20250430-150700.1.1\tskelcd-bci-20250430-150700.1.1.src.rpm\nsle-module-basesystem-release\t0:15.7-150700.28.1\tsle-module-basesystem-release-15.7-150700.28.1.src.rpm\npatterns-base-minimal_base\t0:20200124-150700.36.1\tpatterns-base-20200124-150700.36.1.src.rpm\nsle-module-server-applications-release\t0:15.7-150700.28.1\tsle-module-server-applications-release-15.7-150700.28.1.src.rpm\nsle-module-python3-release\t0:15.7-150700.28.1\tsle-module-python3-release-15.7-150700.28.1.src.rpm\nlibp11-kit0\t0:0.23.22-150500.8.3.1\tp11-kit-0.23.22-150500.8.3.1.src.rpm\np11-kit\t0:0.23.22-150500.8.3.1\tp11-kit-0.23.22-150500.8.3.1.src.rpm\np11-kit-tools\t0:0.23.22-150500.8.3.1\tp11-kit-0.23.22-150500.8.3.1.src.rpm\nopenssl-3\t0:3.2.3-150700.5.21.1\topenssl-3-3.2.3-150700.5.21.1.src.rpm\nca-certificates\t0:2+git20240416.98ae794-150300.4.3.3\tca-certificates-2+git20240416.98ae794-150300.4.3.3.src.rpm\nca-certificates-mozilla\t0:2.74-150200.41.1\tca-certificates-mozilla-2.74-150200.41.1.src.rpm\ngpg-pubkey\t0:09d9ea69-68595a8c\t(none)\ngpg-pubkey\t0:39db7c82-66c5d91a\t(none)\ngpg-pubkey\t0:3fa1d6ce-67c856ee\t(none)\ngpg-pubkey\t0:50a3dd1c-50f35137\t(none)\n"
    }
   },
   "sles-16.0": {
-   "image": "bci/bci-base:16.0",
+   "image": "bci/bci-base:16.0-6.20",
    "id": [
     "VERSION_ID=\"16.0\"",
     "ID=\"sles\""
    ],
    "ecosystem": "SUSE:Linux Enterprise Server 16 SP0",
    "packages": 99,
-   "findings": 0,
-   "by_package": {},
-   "notices": 0,
+   "findings": 81,
+   "by_package": {
+    "acl": 1,
+    "attr": 1,
+    "bzip2": 1,
+    "ca-certificates-mozilla": 1,
+    "container-suseconnect": 1,
+    "coreutils": 1,
+    "curl": 6,
+    "curl-mini": 6,
+    "glib2": 4,
+    "glibc": 4,
+    "gpg2": 3,
+    "gpgme": 1,
+    "gzip": 2,
+    "libcap": 1,
+    "libgcrypt": 3,
+    "libgpg-error": 3,
+    "libsolv": 1,
+    "libtasn1": 1,
+    "libusb-1_0": 1,
+    "libxml2": 3,
+    "libzypp": 3,
+    "ncurses": 1,
+    "nghttp2": 2,
+    "openssl-3": 8,
+    "p11-kit": 1,
+    "pam": 2,
+    "pcre2": 3,
+    "rpm": 2,
+    "sed": 1,
+    "sqlite3": 3,
+    "systemd": 2,
+    "tar": 1,
+    "xz": 1,
+    "zchunk": 1,
+    "zlib": 1,
+    "zstd": 1,
+    "zypper": 3
+   },
+   "notices": 1243,
    "notices_naming_only_a_binary": 0,
    "sources_named_only_by_a_binary": {},
    "different_fixes_within_a_source": [],
-   "open": [],
+   "open": [
+    [
+     "acl",
+     "CVE-2026-54369",
+     "2.4.0-160000.1.1"
+    ],
+    [
+     "attr",
+     "CVE-2026-54369",
+     "2.6.0-160000.1.1"
+    ],
+    [
+     "bzip2",
+     "CVE-2026-42250",
+     "1.0.8-160000.3.1"
+    ],
+    [
+     "ca-certificates-mozilla",
+     "CVE-2026-114406",
+     "2.92-160000.1.1"
+    ],
+    [
+     "container-suseconnect",
+     "SUSE-SU-2026:21405-1",
+     "2.5.6-160000.2.1"
+    ],
+    [
+     "coreutils",
+     "CVE-2026-56391",
+     "9.6-160000.3.1"
+    ],
+    [
+     "curl",
+     "CVE-2025-10148",
+     "8.14.1-160000.3.1"
+    ],
+    [
+     "curl",
+     "CVE-2025-14017",
+     "8.14.1-160000.4.1"
+    ],
+    [
+     "curl",
+     "CVE-2026-10536",
+     "8.14.1-160000.8.1"
+    ],
+    [
+     "curl",
+     "CVE-2026-13608",
+     "8.14.1-160000.9.1"
+    ],
+    [
+     "curl",
+     "CVE-2026-1965",
+     "8.14.1-160000.5.1"
+    ],
+    [
+     "curl",
+     "CVE-2026-4873",
+     "8.14.1-160000.6.1"
+    ],
+    [
+     "curl-mini",
+     "CVE-2025-10148",
+     "8.14.1-160000.3.1"
+    ],
+    [
+     "curl-mini",
+     "CVE-2025-14017",
+     "8.14.1-160000.4.1"
+    ],
+    [
+     "curl-mini",
+     "CVE-2026-10536",
+     "8.14.1-160000.8.1"
+    ],
+    [
+     "curl-mini",
+     "CVE-2026-13608",
+     "8.14.1-160000.9.1"
+    ],
+    [
+     "curl-mini",
+     "CVE-2026-1965",
+     "8.14.1-160000.5.1"
+    ],
+    [
+     "curl-mini",
+     "CVE-2026-4873",
+     "8.14.1-160000.6.1"
+    ],
+    [
+     "glib2",
+     "CVE-2025-13601",
+     "2.84.4-160000.1.1"
+    ],
+    [
+     "glib2",
+     "CVE-2026-0988",
+     "2.84.4-160000.2.1"
+    ],
+    [
+     "glib2",
+     "CVE-2026-15588",
+     "2.84.4-160000.5.1"
+    ],
+    [
+     "glib2",
+     "CVE-2026-58010",
+     "2.84.4-160000.4.1"
+    ],
+    [
+     "glibc",
+     "CVE-2025-0395",
+     "2.40-160000.3.1"
+    ],
+    [
+     "glibc",
+     "CVE-2026-18374",
+     "2.40-160000.7.1"
+    ],
+    [
+     "glibc",
+     "CVE-2026-4046",
+     "2.40-160000.5.1"
+    ],
+    [
+     "glibc",
+     "CVE-2026-4437",
+     "2.40-160000.4.1"
+    ],
+    [
+     "gpg2",
+     "CVE-2025-68973",
+     "2.5.5-160000.3.1"
+    ],
+    [
+     "gpg2",
+     "CVE-2026-24882",
+     "2.5.5-160000.4.1"
+    ],
+    [
+     "gpg2",
+     "CVE-2026-57062",
+     "2.5.5-160000.6.1"
+    ],
+    [
+     "gpgme",
+     "CVE-2026-129975",
+     "1.24.3-160000.4.1"
+    ],
+    [
+     "gzip",
+     "CVE-2026-41991",
+     "1.13-160000.3.1"
+    ],
+    [
+     "gzip",
+     "CVE-2026-41992",
+     "1.13-160000.4.1"
+    ],
+    [
+     "libcap",
+     "CVE-2026-4878",
+     "2.73-160000.3.1"
+    ],
+    [
+     "libgcrypt",
+     "CVE-2024-2236",
+     "1.12.1-160000.1.1"
+    ],
+    [
+     "libgcrypt",
+     "CVE-2026-41989",
+     "1.12.1-160000.3.1"
+    ],
+    [
+     "libgcrypt",
+     "CVE-2026-41990",
+     "1.12.1-160000.2.1"
+    ],
+    [
+     "libgpg-error",
+     "CVE-2024-2236",
+     "1.58-160000.1.1"
+    ],
+    [
+     "libgpg-error",
+     "SUSE-SU-2026:23583-1",
+     "1.58-160000.2.1"
+    ],
+    [
+     "libgpg-error",
+     "SUSE-SU-2026:25457-1",
+     "1.58-160000.3.1"
+    ],
+    [
+     "libsolv",
+     "CVE-2026-25707",
+     "0.7.39-160000.1.1"
+    ],
+    [
+     "libtasn1",
+     "CVE-2025-13151",
+     "4.21.0-160000.1.1"
+    ],
+    [
+     "libusb-1_0",
+     "CVE-2026-23679",
+     "1.0.28-160000.3.1"
+    ],
+    [
+     "libxml2",
+     "CVE-2025-10911",
+     "2.13.8-160000.4.1"
+    ],
+    [
+     "libxml2",
+     "CVE-2026-0989",
+     "2.13.8-160000.3.1"
+    ],
+    [
+     "libxml2",
+     "CVE-2026-11979",
+     "2.13.8-160000.5.1"
+    ],
+    [
+     "libzypp",
+     "CVE-2026-25707",
+     "17.38.13-160000.1.1"
+    ],
+    [
+     "libzypp",
+     "SUSE-SU-2026:23689-1",
+     "17.38.15-160000.1.1"
+    ],
+    [
+     "libzypp",
+     "SUSE-SU-2026:23709-1",
+     "17.38.15-160000.1.1"
+    ],
+    [
+     "ncurses",
+     "CVE-2025-69720",
+     "6.5.20250531-160000.3.1"
+    ],
+    [
+     "nghttp2",
+     "CVE-2026-27135",
+     "1.64.0-160000.3.1"
+    ],
+    [
+     "nghttp2",
+     "CVE-2026-58055",
+     "1.64.0-160000.4.1"
+    ],
+    [
+     "openssl-3",
+     "CVE-2025-11187",
+     "3.5.0-160000.5.1"
+    ],
+    [
+     "openssl-3",
+     "CVE-2025-9230",
+     "3.5.0-160000.4.1"
+    ],
+    [
+     "openssl-3",
+     "CVE-2026-124709",
+     "3.5.0-160000.12.1"
+    ],
+    [
+     "openssl-3",
+     "CVE-2026-14456",
+     "3.5.0-160000.10.1"
+    ],
+    [
+     "openssl-3",
+     "CVE-2026-2673",
+     "3.5.0-160000.7.1"
+    ],
+    [
+     "openssl-3",
+     "CVE-2026-35189",
+     "3.5.0-160000.11.1"
+    ],
+    [
+     "openssl-3",
+     "SUSE-SU-2026:22947-1",
+     "3.5.0-160000.9.1"
+    ],
+    [
+     "openssl-3",
+     "SUSE-SU-2026:22955-1",
+     "3.5.0-160000.9.1"
+    ],
+    [
+     "p11-kit",
+     "CVE-2026-13757",
+     "0.25.5-160000.3.1"
+    ],
+    [
+     "pam",
+     "CVE-2024-10041",
+     "1.7.1-160000.3.1"
+    ],
+    [
+     "pam",
+     "CVE-2026-54411",
+     "1.7.1-160000.5.1"
+    ],
+    [
+     "pcre2",
+     "CVE-2025-58050",
+     "10.45-160000.3.1"
+    ],
+    [
+     "pcre2",
+     "CVE-2026-103111",
+     "10.45-160000.5.1"
+    ],
+    [
+     "pcre2",
+     "CVE-2026-86145",
+     "10.45-160000.4.1"
+    ],
+    [
+     "rpm",
+     "CVE-2026-103242",
+     "4.20.1-160000.5.1"
+    ],
+    [
+     "rpm",
+     "CVE-2026-44604",
+     "4.20.1-160000.3.1"
+    ],
+    [
+     "sed",
+     "CVE-2026-5958",
+     "4.9-160000.3.1"
+    ],
+    [
+     "sqlite3",
+     "CVE-2025-70873",
+     "3.51.3-160000.1.1"
+    ],
+    [
+     "sqlite3",
+     "CVE-2026-11822",
+     "3.53.2-160000.1.1"
+    ],
+    [
+     "sqlite3",
+     "CVE-2026-119371",
+     "3.54.1-160000.1.1"
+    ],
+    [
+     "systemd",
+     "CVE-2026-16742",
+     "257.13-160000.4.1"
+    ],
+    [
+     "systemd",
+     "CVE-2026-29111",
+     "257.13-160000.1.1"
+    ],
+    [
+     "tar",
+     "CVE-2025-45582",
+     "1.35-160000.3.1"
+    ],
+    [
+     "xz",
+     "CVE-2026-34743",
+     "5.8.1-160000.3.1"
+    ],
+    [
+     "zchunk",
+     "CVE-2026-117556",
+     "1.5.1-160000.3.1"
+    ],
+    [
+     "zlib",
+     "CVE-2023-45853",
+     "1.2.13-160000.3.1"
+    ],
+    [
+     "zstd",
+     "CVE-2026-124851",
+     "1.5.7-160000.3.1"
+    ],
+    [
+     "zypper",
+     "CVE-2026-25707",
+     "1.14.98-160000.1.1"
+    ],
+    [
+     "zypper",
+     "SUSE-SU-2026:23689-1",
+     "1.14.101-160000.1.1"
+    ],
+    [
+     "zypper",
+     "SUSE-SU-2026:23709-1",
+     "1.14.101-160000.1.1"
+    ]
+   ],
    "read": {
     "os_release": "# The NAME and PRETTY_NAME fields have been chosen to state compatibility between our products.\n# The use of \"SLES\" and \"SUSE Linux Enterprise\" rather than a more generic name is due to backward compatibility with existing OS detection code in applications of third party vendors.\nNAME=\"SLES\"\nPRETTY_NAME=\"SUSE Linux Enterprise Server 16.0\"\nVARIANT=\"Enterprise Server\"\nVARIANT_ID=\"server\"\nVERSION=\"16.0\"\nVERSION_ID=\"16.0\"\nANSI_COLOR=\"0;32\"\nID=\"sles\"\nID_LIKE=\"suse opensuse\"\nCPE_NAME=\"cpe:/o:suse:sles:16:16.0\"\nSUSE_SUPPORT_PRODUCT=\"SUSE Linux Enterprise Server\"\nSUSE_SUPPORT_PRODUCT_VERSION=\"16.0\"\nHOME_URL=\"https://www.suse.com/products/server/\"\nDOCUMENTATION_URL=\"https://documentation.suse.com/sles/16.0/\"\nLOGO=\"distributor-logo\"\n",
-    "rpm": "boost-license1_86_0\t0:1.86.0-160000.2.2\tboost-base-1.86.0-160000.2.2.src.rpm\nbranding-SLE\t0:16-160000.2.2\tbranding-SLE-16-160000.2.2.src.rpm\ncracklib-dict-small\t0:2.9.11-160000.2.2\tcracklib-2.9.11-160000.2.2.src.rpm\ncrypto-policies\t0:20250714.cd6043a-160000.3.1\tcrypto-policies-20250714.cd6043a-160000.3.1.src.rpm\nlibsemanage-conf\t0:3.8.1-160000.4.1\tlibsemanage-3.8.1-160000.4.1.src.rpm\nsystem-user-root\t0:20190513-160000.2.2\tsystem-user-root-20190513-160000.2.2.src.rpm\ngpg-pubkey\t0:3fa1d6ce-67c856ee\t(none)\nfilesystem\t0:84.87-160000.2.2\tfilesystem-84.87-160000.2.2.src.rpm\nglibc\t0:2.40-160000.7.1\tglibc-2.40-160000.7.1.src.rpm\nterminfo-base\t0:6.5.20250531-160000.3.1\tncurses-6.5.20250531-160000.3.1.src.rpm\nlibncurses6\t0:6.5.20250531-160000.3.1\tncurses-6.5.20250531-160000.3.1.src.rpm\nncurses-utils\t0:6.5.20250531-160000.3.1\tncurses-6.5.20250531-160000.3.1.src.rpm\nlibzstd1\t0:1.5.7-160000.3.1\tzstd-1.5.7-160000.3.1.src.rpm\nlibz1\t0:1.2.13-160000.3.1\tzlib-1.2.13-160000.3.1.src.rpm\nlibunistring5\t0:1.3-160000.3.2\tlibunistring-1.3-160000.3.2.src.rpm\nlibsqlite3-0\t0:3.54.1-160000.1.1\tsqlite3-3.54.1-160000.1.1.src.rpm\nlibsepol2\t0:3.8.1-160000.2.2\tlibsepol-3.8.1-160000.2.2.src.rpm\nlibpopt0\t0:1.19-160000.2.2\tpopt-1.19-160000.2.2.src.rpm\nlibpcre2-8-0\t0:10.45-160000.5.1\tpcre2-10.45-160000.5.1.src.rpm\nlibnpth0\t0:1.8-160000.2.3\tnpth-1.8-160000.2.3.src.rpm\nlibnghttp2-14\t0:1.64.0-160000.4.1\tnghttp2-1.64.0-160000.4.1.src.rpm\nliblzma5\t0:5.8.1-160000.3.1\txz-5.8.1-160000.3.1.src.rpm\nliblua5_4-5\t0:5.4.7-160000.2.2\tlua54-5.4.7-160000.2.2.src.rpm\ngpg-pubkey\t0:73f03759-626bd414\t(none)\nlibjitterentropy3\t0:3.6.3-160000.3.1\tjitterentropy-3.6.3-160000.3.1.src.rpm\nlibgpg-error0\t0:1.58-160000.3.1\tlibgpg-error-1.58-160000.3.1.src.rpm\nlibgmp10\t0:6.3.0-160000.2.2\tgmp-6.3.0-160000.2.2.src.rpm\nlibgcc_s1\t0:16.2.0+git9497-160000.3.1\tgcc16-16.2.0+git9497-160000.3.1.src.rpm\nlibfa1\t0:1.14.1-160000.2.2\taugeas-1.14.1-160000.2.2.src.rpm\nlibeconf0\t0:0.7.9-160000.2.2\tlibeconf-0.7.9-160000.2.2.src.rpm\nlibcrypt1\t0:4.4.38-160000.3.2\tlibxcrypt-4.4.38-160000.3.2.src.rpm\nlibcap2\t0:2.73-160000.3.1\tlibcap-2.73-160000.3.1.src.rpm\nlibbz2-1\t0:1.0.8-160000.3.1\tbzip2-1.0.8-160000.3.1.src.rpm\nlibaudit1\t0:4.0-160000.2.2\taudit-4.0-160000.2.2.src.rpm\nlibattr1\t0:2.6.0-160000.1.1\tattr-2.6.0-160000.1.1.src.rpm\nlibacl1\t0:2.4.0-160000.1.1\tacl-2.4.0-160000.1.1.src.rpm\nglibc-locale-base\t0:2.40-160000.7.1\tglibc-2.40-160000.7.1.src.rpm\nfillup\t0:1.42-160000.2.2\tfillup-1.42-160000.2.2.src.rpm\nlibreadline8\t0:8.2.13-160000.2.2\treadline-8.2.13-160000.2.2.src.rpm\nlibidn2-0\t0:2.3.8-160000.2.2\tlibidn2-2.3.8-160000.2.2.src.rpm\nlibselinux1\t0:3.8.1-160000.5.1\tlibselinux-3.8.1-160000.5.1.src.rpm\nlibglib-2_0-0\t0:2.84.4-160000.5.1\tglib2-2.84.4-160000.5.1.src.rpm\nlibxml2-2\t0:2.13.8-160000.6.1\tlibxml2-2.13.8-160000.6.1.src.rpm\nlibksba8\t0:1.6.7-160000.2.2\tlibksba-1.6.7-160000.2.2.src.rpm\nlibgcrypt20\t0:1.12.1-160000.3.1\tlibgcrypt-1.12.1-160000.3.1.src.rpm\nlibassuan9\t0:3.0.2-160000.2.2\tlibassuan-3.0.2-160000.2.2.src.rpm\nlibstdc++6\t0:16.2.0+git9497-160000.3.1\tgcc16-16.2.0+git9497-160000.3.1.src.rpm\nlibudev1\t0:257.13-160000.5.1\tsystemd-257.13-160000.5.1.src.rpm\npermctl\t0:1699_20250120-160000.2.2\tpermissions-1699_20250120-160000.2.2.src.rpm\nbash\t0:5.2.37-160000.2.2\tbash-5.2.37-160000.2.2.src.rpm\nbash-sh\t0:5.2.37-160000.2.2\tbash-5.2.37-160000.2.2.src.rpm\nlibpsl5\t0:0.21.5-160000.3.2\tlibpsl-0.21.5-160000.3.2.src.rpm\nsed\t0:4.9-160000.3.1\tsed-4.9-160000.3.1.src.rpm\nlibsubid5\t0:4.17.2-160000.2.2\tshadow-4.17.2-160000.2.2.src.rpm\nlibsemanage2\t0:3.8.1-160000.4.1\tlibsemanage-3.8.1-160000.4.1.src.rpm\nlibaugeas0\t0:1.14.1-160000.2.2\taugeas-1.14.1-160000.2.2.src.rpm\nlibyaml-cpp0_8\t0:0.8.0-160000.2.2\tyaml-cpp-0.8.0-160000.2.2.src.rpm\nlibsigc-2_0-0\t0:2.12.1-160000.3.2\tlibsigc++2-2.12.1-160000.3.2.src.rpm\nlibboost_thread1_86_0\t0:1.86.0-160000.2.2\tboost-base-1.86.0-160000.2.2.src.rpm\nlibusb-1_0-0\t0:1.0.28-160000.3.1\tlibusb-1_0-1.0.28-160000.3.1.src.rpm\nxz\t0:5.8.1-160000.3.1\txz-5.8.1-160000.3.1.src.rpm\npinentry\t0:1.3.1-160000.2.2\tpinentry-1.3.1-160000.2.2.src.rpm\nlogin_defs\t0:4.17.2-160000.2.2\tshadow-4.17.2-160000.2.2.src.rpm\ngrep\t0:3.11-160000.2.2\tgrep-3.11-160000.2.2.src.rpm\ncoreutils\t0:9.6-160000.3.1\tcoreutils-9.6-160000.3.1.src.rpm\ngpg2\t0:2.5.5-160000.6.1\tgpg2-2.5.5-160000.6.1.src.rpm\nrpm-config-SUSE\t0:20250328-160000.2.2\trpm-config-SUSE-20250328-160000.2.2.src.rpm\nrpm\t0:4.20.1-160000.5.1\trpm-4.20.1-160000.5.1.src.rpm\nlibopenssl3\t0:3.5.0-160000.12.1\topenssl-3-3.5.0-160000.12.1.src.rpm\nlibgpgme11\t0:1.24.3-160000.4.1\tgpgme-1.24.3-160000.4.1.src.rpm\nlibsolv-tools-base\t0:0.7.41-160000.1.1\tlibsolv-0.7.41-160000.1.1.src.rpm\nlibzck1\t0:1.5.1-160000.3.1\tzchunk-1.5.1-160000.3.1.src.rpm\nlibopenssl-3-fips-provider\t0:3.5.0-160000.12.1\topenssl-3-3.5.0-160000.12.1.src.rpm\nlibcurl-mini4\t0:8.22.0-160000.1.1\tcurl-mini-8.22.0-160000.1.1.src.rpm\npam\t0:1.7.1-160000.5.1\tpam-1.7.1-160000.5.1.src.rpm\nlibzypp\t0:17.38.17-160000.1.1\tlibzypp-17.38.17-160000.1.1.src.rpm\nshadow\t0:4.17.2-160000.2.2\tshadow-4.17.2-160000.2.2.src.rpm\nzypper\t0:1.14.102-160000.1.1\tzypper-1.14.102-160000.1.1.src.rpm\nSLES-release\t0:16.0-160000.43.1\tSLES-release-16.0-160000.43.1.src.rpm\naaa_base\t0:84.87+git20260610.3b5a868c-160000.1.1\taaa_base-84.87+git20260610.3b5a868c-160000.1.1.src.rpm\ncontainer-suseconnect\t0:2.7.0-160000.1.3\tcontainer-suseconnect-2.7.0-160000.1.3.src.rpm\ncurl\t0:8.22.0-160000.1.1\tcurl-8.22.0-160000.1.1.src.rpm\ngzip\t0:1.13-160000.4.1\tgzip-1.13-160000.4.1.src.rpm\nlibffi8\t0:3.4.6-160000.2.2\tlibffi-3.4.6-160000.2.2.src.rpm\nlibnss_usrfiles2\t0:2.27.1-160000.3.2\tlibnss_usrfiles-2.27.1-160000.3.2.src.rpm\nlibtasn1-6\t0:4.21.0-160000.1.1\tlibtasn1-4.21.0-160000.1.1.src.rpm\nopenssl\t0:3.5.0-160000.2.2\topenssl-3.5.0-160000.2.2.src.rpm\nopenssl-3\t0:3.5.0-160000.12.1\topenssl-3-3.5.0-160000.12.1.src.rpm\nsuse-build-key\t0:12.0-160000.4.1\tsuse-build-key-12.0-160000.4.1.src.rpm\nsysuser-shadow\t0:3.3-160000.2.2\tsysuser-tools-3.3-160000.2.2.src.rpm\ntar\t0:1.35-160000.5.1\ttar-1.35-160000.5.1.src.rpm\ntimezone\t0:2026e-160000.1.1\ttimezone-2026e-160000.1.1.src.rpm\nlibp11-kit0\t0:0.25.5-160000.3.1\tp11-kit-0.25.5-160000.3.1.src.rpm\nnetcfg\t0:11.6-160000.4.1\tnetcfg-11.6-160000.4.1.src.rpm\npatterns-base-minimal_base\t0:20241218-160000.4.1\tpatterns-base-20241218-160000.4.1.src.rpm\nsystem-user-nobody\t0:20170617-160000.2.2\tsystem-users-20170617-160000.2.2.src.rpm\np11-kit\t0:0.25.5-160000.3.1\tp11-kit-0.25.5-160000.3.1.src.rpm\np11-kit-tools\t0:0.25.5-160000.3.1\tp11-kit-0.25.5-160000.3.1.src.rpm\nca-certificates\t0:2+git20240805.fd24d50-160000.2.2\tca-certificates-2+git20240805.fd24d50-160000.2.2.src.rpm\nca-certificates-mozilla\t0:2.92-160000.1.1\tca-certificates-mozilla-2.92-160000.1.1.src.rpm\nskelcd-EULA-BCI\t0:20250701-160000.3.38\tskelcd-EULA-BCI-20250701-160000.3.38.src.rpm\ngpg-pubkey\t0:09d9ea69-68595a8c\t(none)\ngpg-pubkey\t0:d588dc46-63c939db\t(none)\ngpg-pubkey\t0:39db7c82-66c5d91a\t(none)\ngpg-pubkey\t0:50a3dd1c-50f35137\t(none)\n"
+    "rpm": "boost-license1_86_0\t0:1.86.0-160000.2.2\tboost-base-1.86.0-160000.2.2.src.rpm\nbranding-SLE\t0:16-160000.2.2\tbranding-SLE-16-160000.2.2.src.rpm\ngpg-pubkey\t0:3fa1d6ce-67c856ee\t(none)\ncracklib-dict-small\t0:2.9.11-160000.2.2\tcracklib-2.9.11-160000.2.2.src.rpm\ncrypto-policies\t0:20250124.4d262e7-160000.2.2\tcrypto-policies-20250124.4d262e7-160000.2.2.src.rpm\nlibsemanage-conf\t0:3.8.1-160000.2.2\tlibsemanage-3.8.1-160000.2.2.src.rpm\nsuse-build-key\t0:12.0-160000.2.2\tsuse-build-key-12.0-160000.2.2.src.rpm\nsystem-user-root\t0:20190513-160000.2.2\tsystem-user-root-20190513-160000.2.2.src.rpm\nfilesystem\t0:84.87-160000.2.2\tfilesystem-84.87-160000.2.2.src.rpm\nglibc\t0:2.40-160000.2.2\tglibc-2.40-160000.2.2.src.rpm\nterminfo-base\t0:6.5.20250531-160000.2.2\tncurses-6.5.20250531-160000.2.2.src.rpm\nlibncurses6\t0:6.5.20250531-160000.2.2\tncurses-6.5.20250531-160000.2.2.src.rpm\nncurses-utils\t0:6.5.20250531-160000.2.2\tncurses-6.5.20250531-160000.2.2.src.rpm\nlibzstd1\t0:1.5.7-160000.2.2\tzstd-1.5.7-160000.2.2.src.rpm\nlibz1\t0:1.2.13-160000.2.2\tzlib-1.2.13-160000.2.2.src.rpm\nlibunistring5\t0:1.3-160000.3.2\tlibunistring-1.3-160000.3.2.src.rpm\nlibsqlite3-0\t0:3.50.4-160000.1.2\tsqlite3-3.50.4-160000.1.2.src.rpm\nlibsepol2\t0:3.8.1-160000.2.2\tlibsepol-3.8.1-160000.2.2.src.rpm\nlibpopt0\t0:1.19-160000.2.2\tpopt-1.19-160000.2.2.src.rpm\nlibpcre2-8-0\t0:10.45-160000.2.2\tpcre2-10.45-160000.2.2.src.rpm\nlibnpth0\t0:1.8-160000.2.3\tnpth-1.8-160000.2.3.src.rpm\nlibnghttp2-14\t0:1.64.0-160000.2.2\tnghttp2-1.64.0-160000.2.2.src.rpm\nliblzma5\t0:5.8.1-160000.2.2\txz-5.8.1-160000.2.2.src.rpm\nliblua5_4-5\t0:5.4.7-160000.2.2\tlua54-5.4.7-160000.2.2.src.rpm\ngpg-pubkey\t0:73f03759-626bd414\t(none)\nlibjitterentropy3\t0:3.6.3-160000.2.2\tjitterentropy-3.6.3-160000.2.2.src.rpm\nlibgpg-error0\t0:1.54-160000.2.2\tlibgpg-error-1.54-160000.2.2.src.rpm\nlibgmp10\t0:6.3.0-160000.2.2\tgmp-6.3.0-160000.2.2.src.rpm\nlibgcc_s1\t0:15.1.1+git9973-160000.2.2\tgcc15-15.1.1+git9973-160000.2.2.src.rpm\nlibfa1\t0:1.14.1-160000.2.2\taugeas-1.14.1-160000.2.2.src.rpm\nlibeconf0\t0:0.7.9-160000.2.2\tlibeconf-0.7.9-160000.2.2.src.rpm\nlibcrypt1\t0:4.4.38-160000.3.2\tlibxcrypt-4.4.38-160000.3.2.src.rpm\nlibcap2\t0:2.73-160000.2.2\tlibcap-2.73-160000.2.2.src.rpm\nlibbz2-1\t0:1.0.8-160000.2.2\tbzip2-1.0.8-160000.2.2.src.rpm\nlibaudit1\t0:4.0-160000.2.2\taudit-4.0-160000.2.2.src.rpm\nlibattr1\t0:2.5.2-160000.2.2\tattr-2.5.2-160000.2.2.src.rpm\nlibacl1\t0:2.3.2-160000.2.2\tacl-2.3.2-160000.2.2.src.rpm\nglibc-locale-base\t0:2.40-160000.2.2\tglibc-2.40-160000.2.2.src.rpm\nfillup\t0:1.42-160000.2.2\tfillup-1.42-160000.2.2.src.rpm\nlibreadline8\t0:8.2.13-160000.2.2\treadline-8.2.13-160000.2.2.src.rpm\nlibidn2-0\t0:2.3.8-160000.2.2\tlibidn2-2.3.8-160000.2.2.src.rpm\nlibselinux1\t0:3.8.1-160000.2.2\tlibselinux-3.8.1-160000.2.2.src.rpm\nlibglib-2_0-0\t0:2.84.3-160000.2.2\tglib2-2.84.3-160000.2.2.src.rpm\nlibxml2-2\t0:2.13.8-160000.2.2\tlibxml2-2.13.8-160000.2.2.src.rpm\nlibksba8\t0:1.6.7-160000.2.2\tlibksba-1.6.7-160000.2.2.src.rpm\nlibgcrypt20\t0:1.11.1-160000.2.2\tlibgcrypt-1.11.1-160000.2.2.src.rpm\nlibassuan9\t0:3.0.2-160000.2.2\tlibassuan-3.0.2-160000.2.2.src.rpm\nlibstdc++6\t0:15.1.1+git9973-160000.2.2\tgcc15-15.1.1+git9973-160000.2.2.src.rpm\nlibudev1\t0:257.7-160000.2.2\tsystemd-257.7-160000.2.2.src.rpm\npermctl\t0:1699_20250120-160000.2.2\tpermissions-1699_20250120-160000.2.2.src.rpm\nbash\t0:5.2.37-160000.2.2\tbash-5.2.37-160000.2.2.src.rpm\nbash-sh\t0:5.2.37-160000.2.2\tbash-5.2.37-160000.2.2.src.rpm\nlibpsl5\t0:0.21.5-160000.3.2\tlibpsl-0.21.5-160000.3.2.src.rpm\nsed\t0:4.9-160000.2.2\tsed-4.9-160000.2.2.src.rpm\nlibsubid5\t0:4.17.2-160000.2.2\tshadow-4.17.2-160000.2.2.src.rpm\nlibsemanage2\t0:3.8.1-160000.2.2\tlibsemanage-3.8.1-160000.2.2.src.rpm\nlibaugeas0\t0:1.14.1-160000.2.2\taugeas-1.14.1-160000.2.2.src.rpm\nlibyaml-cpp0_8\t0:0.8.0-160000.2.2\tyaml-cpp-0.8.0-160000.2.2.src.rpm\nlibsigc-2_0-0\t0:2.12.1-160000.3.2\tlibsigc++2-2.12.1-160000.3.2.src.rpm\nlibboost_thread1_86_0\t0:1.86.0-160000.2.2\tboost-base-1.86.0-160000.2.2.src.rpm\nlibusb-1_0-0\t0:1.0.28-160000.2.2\tlibusb-1_0-1.0.28-160000.2.2.src.rpm\nxz\t0:5.8.1-160000.2.2\txz-5.8.1-160000.2.2.src.rpm\npinentry\t0:1.3.1-160000.2.2\tpinentry-1.3.1-160000.2.2.src.rpm\nlogin_defs\t0:4.17.2-160000.2.2\tshadow-4.17.2-160000.2.2.src.rpm\ngrep\t0:3.11-160000.2.2\tgrep-3.11-160000.2.2.src.rpm\ncoreutils\t0:9.6-160000.2.2\tcoreutils-9.6-160000.2.2.src.rpm\ngpg2\t0:2.5.5-160000.2.2\tgpg2-2.5.5-160000.2.2.src.rpm\nrpm-config-SUSE\t0:20250328-160000.2.2\trpm-config-SUSE-20250328-160000.2.2.src.rpm\nrpm\t0:4.20.1-160000.2.2\trpm-4.20.1-160000.2.2.src.rpm\nlibopenssl3\t0:3.5.0-160000.3.2\topenssl-3-3.5.0-160000.3.2.src.rpm\nlibgpgme11\t0:1.24.3-160000.2.2\tgpgme-1.24.3-160000.2.2.src.rpm\nlibsolv-tools-base\t0:0.7.34-160000.2.2\tlibsolv-0.7.34-160000.2.2.src.rpm\nlibzck1\t0:1.5.1-160000.2.2\tzchunk-1.5.1-160000.2.2.src.rpm\nlibopenssl-3-fips-provider\t0:3.5.0-160000.3.2\topenssl-3-3.5.0-160000.3.2.src.rpm\nlibcurl-mini4\t0:8.14.1-160000.2.2\tcurl-mini-8.14.1-160000.2.2.src.rpm\npam\t0:1.7.1-160000.2.2\tpam-1.7.1-160000.2.2.src.rpm\nlibzypp\t0:17.37.17-160000.1.2\tlibzypp-17.37.17-160000.1.2.src.rpm\nshadow\t0:4.17.2-160000.2.2\tshadow-4.17.2-160000.2.2.src.rpm\nzypper\t0:1.14.93-160000.1.2\tzypper-1.14.93-160000.1.2.src.rpm\nSLES-release\t0:16.0-160000.37.2\tSLES-release-16.0-160000.37.2.src.rpm\npatterns-base-minimal_base\t0:20241218-160000.2.2\tpatterns-base-20241218-160000.2.2.src.rpm\naaa_base\t0:84.87+git20250429.1cad3bc-160000.2.2\taaa_base-84.87+git20250429.1cad3bc-160000.2.2.src.rpm\nskelcd-EULA-BCI\t0:20250701-160000.2.2\tskelcd-EULA-BCI-20250701-160000.2.2.src.rpm\ncontainer-suseconnect\t0:2.5.5-160000.2.2\tcontainer-suseconnect-2.5.5-160000.2.2.src.rpm\ncurl\t0:8.14.1-160000.2.2\tcurl-8.14.1-160000.2.2.src.rpm\ngzip\t0:1.13-160000.2.2\tgzip-1.13-160000.2.2.src.rpm\nlibffi8\t0:3.4.6-160000.2.2\tlibffi-3.4.6-160000.2.2.src.rpm\nlibnss_usrfiles2\t0:2.27.1-160000.3.2\tlibnss_usrfiles-2.27.1-160000.3.2.src.rpm\nlibtasn1-6\t0:4.20.0-160000.3.2\tlibtasn1-4.20.0-160000.3.2.src.rpm\nopenssl\t0:3.5.0-160000.2.2\topenssl-3.5.0-160000.2.2.src.rpm\nopenssl-3\t0:3.5.0-160000.3.2\topenssl-3-3.5.0-160000.3.2.src.rpm\nsysuser-shadow\t0:3.3-160000.2.2\tsysuser-tools-3.3-160000.2.2.src.rpm\ntar\t0:1.35-160000.2.2\ttar-1.35-160000.2.2.src.rpm\ntimezone\t0:2025b-160000.2.2\ttimezone-2025b-160000.2.2.src.rpm\nlibp11-kit0\t0:0.25.5-160000.2.2\tp11-kit-0.25.5-160000.2.2.src.rpm\nnetcfg\t0:11.6-160000.2.2\tnetcfg-11.6-160000.2.2.src.rpm\nsystem-user-nobody\t0:20170617-160000.2.2\tsystem-users-20170617-160000.2.2.src.rpm\np11-kit\t0:0.25.5-160000.2.2\tp11-kit-0.25.5-160000.2.2.src.rpm\np11-kit-tools\t0:0.25.5-160000.2.2\tp11-kit-0.25.5-160000.2.2.src.rpm\nca-certificates\t0:2+git20240805.fd24d50-160000.2.2\tca-certificates-2+git20240805.fd24d50-160000.2.2.src.rpm\nca-certificates-mozilla\t0:2.74-160000.2.2\tca-certificates-mozilla-2.74-160000.2.2.src.rpm\ngpg-pubkey\t0:09d9ea69-68595a8c\t(none)\ngpg-pubkey\t0:d588dc46-63c939db\t(none)\ngpg-pubkey\t0:39db7c82-66c5d91a\t(none)\ngpg-pubkey\t0:50a3dd1c-50f35137\t(none)\n"
    }
   }
  }

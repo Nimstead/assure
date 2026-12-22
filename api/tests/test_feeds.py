@@ -7,7 +7,7 @@ import httpx
 import pytest
 from sqlalchemy import func, select
 
-from nimstead.db import Advisory, Epss, Kev, make_sessionmaker
+from nimstead.db import Advisory, Asset, Epss, Kev, make_sessionmaker
 from nimstead.feeds import sync_epss, sync_kev, sync_osv
 
 
@@ -127,13 +127,38 @@ def test_osv_only_keeps_releases_in_use():
     assert {a.ecosystem for a in s.scalars(select(Advisory))} == {"Ubuntu:24.04"}
 
 
+def test_a_suse_enterprise_host_is_judged_by_its_modules_notices(env):
+    """SLES 15 SP7 and 16.0 as they report (sandbox/last_run_rpm_names.json), with notices named as SUSE names them."""
+    from test_api import user
+
+    from nimstead.db import Finding
+    from nimstead.scan import rescan
+    c, s = user(env), make_sessionmaker(env)()
+    want = {}
+    for host, eco, osv, old, fixed in (("sles157", "SUSE:Linux Enterprise Server 15 SP7", "SUSE:Linux Enterprise Module for Basesystem 15 SP7", "0:2.38-150600.14.8.2", "2.38-150600.14.32.1"),
+                                       ("sles160", "SUSE:Linux Enterprise Server 16 SP0", "SUSE:Linux Enterprise Server 16.0", "0:2.40-160000.2.2", "2.40-160000.3.1")):
+        ranges = [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": fixed}]}]
+        notice = {"id": f"SUSE-SU-{host}", "modified": "2026-01-01", "upstream": ["CVE-2026-0861"],
+                  "affected": [{"package": {"ecosystem": e, "name": "glibc"}, "ranges": ranges} for e in (osv, "SUSE:Linux Enterprise Module for Basesystem 15 SP4")]}
+        assert sync_osv(s, ["SUSE"], client(zip_of(notice)), only={eco}) == {"inserted": 1, "updated": 0, "skipped": 0}
+        key = c.post("/api/agent/enroll", json={"token": c.post("/api/enroll-tokens").json()["token"], "hostname": host}).json()["agent_key"]
+        r = c.post("/api/agent/inventory", headers={"Authorization": f"Bearer {key}"}, json={
+            "hostname": host, "ecosystem": eco, "packages": [{"ecosystem": eco, "name": "glibc-locale-base", "version": old, "source": "glibc"}]})
+        assert r.status_code == 200, r.text
+        want[host] = ("CVE-2026-0861", "glibc", fixed)
+    for a in s.scalars(select(Asset)):
+        rescan(s, a)
+    s.commit()
+    assert {h: (v, p, f) for h, v, p, f in s.execute(select(Asset.hostname, Finding.vuln_id, Finding.package, Finding.fixed_version)
+                                                     .join(Asset, Asset.id == Finding.asset_id).where(Finding.status == "open"))} == want
+
+
 def test_the_hourly_rematch_reads_each_host_as_it_is_now(env, monkeypatch):
     """A host that reports while the run is going is re-matched with the facts it just sent, not the ones the run began with."""
     from test_api import user
     from test_neighbours import Manuf, agent
 
     from nimstead import feeds
-    from nimstead.db import Asset
     c = user(env)
     agent(c, "web-1")
     agent(c, "web-2")

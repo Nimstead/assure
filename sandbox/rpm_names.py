@@ -40,7 +40,7 @@ from nimstead.match import normalize_ecosystem  # noqa: E402
 from nimstead.scan import rescan  # noqa: E402
 
 IMAGES = {"almalinux-9": ("registry-1.docker.io", "library/almalinux", "9.2"), "rocky-9": ("registry-1.docker.io", "library/rockylinux", "9.2"),
-          "sles-15.7": ("registry.suse.com", "bci/bci-base", "15.7-5.11.1"), "sles-16.0": ("registry.suse.com", "bci/bci-base", "16.0")}
+          "sles-15.7": ("registry.suse.com", "bci/bci-base", "15.7-5.11.1"), "sles-16.0": ("registry.suse.com", "bci/bci-base", "16.0-6.20")}
 MANIFESTS = ", ".join(f"application/vnd.{t}+json" for t in ("oci.image.index.v1", "oci.image.manifest.v1", "docker.distribution.manifest.list.v2",
                                                             "docker.distribution.manifest.v2"))
 

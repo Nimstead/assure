@@ -24,7 +24,7 @@ M three to five.
   - Stop and ask if: a SLES image reports a name the plan doesn't fold.
   - Depends on: none.
 
-- [ ] **T2 SUSE Enterprise hosts match their advisories** (S; F1). `match.normalize_ecosystem`.
+- [x] **T2 SUSE Enterprise hosts match their advisories** (S; F1). `match.normalize_ecosystem`.
   - Acceptance: a SLES 15 SP7 and a SLES 16.0 host with old glibc, curl and openssl get findings; both get none today.
   - Acceptance: end of support still resolves for both, and the Ubuntu, openSUSE and unknown-name cases are unchanged.
   - Verify: `test_match.py`, `test_lifecycle.py`, `test_feeds.py`; T1's script again, counts written here.
@@ -225,4 +225,7 @@ that day's OSV data. The images are older builds, so there is something to find;
 | SLES 16.0 | sles, 16.0 | 99 | 0 | all, for the same reason |
 
 - Both SLES hosts report the names the plan folds, so nothing to ask.
+- **After T2:** SLES 15 SP7 0 -> 115 findings. SLES 16.0: the newest image is fully patched (0 of 1,243 notices), so the
+  script now reads its oldest build, 16.0-6.20: see `last_run_rpm_names.json`.
+- T2 also folds "High Availability Extension 16.x": its 36 notices name packages (pacemaker) no other SLES 16 name covers.
 - No notice gives two binaries of one source different fixes (plan check 2), on AlmaLinux or Rocky.

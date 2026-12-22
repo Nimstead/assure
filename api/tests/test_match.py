@@ -121,3 +121,25 @@ def test_clip_budget_excludes_the_appended_ellipsis():
     from nimstead.match import clip
     assert clip("abcdefgh", 5) == "abcde…"
     assert len(clip("abcdefgh", 5)) == 6
+
+
+SLES157, SLES160 = "SUSE:Linux Enterprise Server 15 SP7", "SUSE:Linux Enterprise Server 16 SP0"  # what a host reports
+
+
+@pytest.mark.parametrize("osv,want", [
+    ("SUSE:Linux Enterprise Module for Basesystem 15 SP7", SLES157), ("SUSE:Linux Enterprise Live Patching 15 SP7", SLES157),
+    ("SUSE:Linux Enterprise Server for SAP Applications 15 SP7", SLES157), ("SUSE:Package Hub 15 SP7", SLES157), ("SUSE:Real Time Module 15 SP7", SLES157),
+    ("SUSE:Linux Enterprise Server 15 SP6-LTSS", "SUSE:Linux Enterprise Server 15 SP6"),
+    ("SUSE:Linux Enterprise High Performance Computing 15 SP5-ESPOS", "SUSE:Linux Enterprise Server 15 SP5"),
+    ("SUSE:Linux Enterprise Server 16.0", SLES160), ("SUSE:Linux Enterprise Server for SAP applications 16.0", SLES160),
+    ("SUSE:Linux Enterprise High Availability Extension 16.0", SLES160), ("SUSE:Linux Enterprise Server 16.1", "SUSE:Linux Enterprise Server 16 SP1"),
+    (SLES157, SLES157), (SLES160, SLES160),  # what a host reports is already the key
+    # one vendor's own build, another product or another release: not this host's
+    *[(e, e) for e in ("SUSE:Linux Enterprise Server 15 SP4-TERADATA", "SUSE:Linux Enterprise Server for NVIDIA 16.1", "SUSE:Linux Enterprise Module for Basesystem 15",
+                       "SUSE:Linux Enterprise Server 12 SP5-LTSS", "SUSE:Linux Enterprise Micro 5.5", "SUSE:Manager Client Tools 15", "openSUSE:Leap 15.6", "Debian:12", "PyPI")],
+    ("Ubuntu:22.04:LTS", "Ubuntu:22.04")])
+def test_every_name_suse_gives_one_release_is_the_name_its_hosts_report(osv, want):
+    """SUSE files a notice under each module or extension that ships the package, never under the plain server name (0 of its notices name
+    "Server 15 SP7"), so a SUSE Enterprise host had no findings at all."""
+    from nimstead.match import normalize_ecosystem
+    assert normalize_ecosystem(osv) == want

@@ -1,7 +1,7 @@
 [
   {
     "step": "creating sandbox distro",
-    "name": "nimstead-sbx-3decc22c",
+    "name": "nimstead-sbx-453c65cf",
     "distro": "AlmaLinux-9"
   },
   {
@@ -15,34 +15,41 @@
   },
   {
     "step": "feeds synced",
-    "kev": 1808,
-    "epss": 413901,
+    "kev": 1861,
+    "epss": 431519,
     "osv": {
-      "inserted": 28910,
+      "inserted": 30458,
       "updated": 0,
       "skipped": 0
     },
-    "seconds": 5
+    "seconds": 7
   },
   {
     "step": "first inventory",
-    "open": 3,
+    "open": 18,
     "resolved": 0
   },
   {
     "step": "findings",
     "open_by_priority": {
-      "low": 3
+      "low": 18
     },
     "top_actions": [
-      "curl",
+      "krb5",
+      "sqlite",
+      "rpm",
       "expat",
-      "openssh"
+      "curl",
+      "openssl",
+      "zstd",
+      "python3.9",
+      "dbus",
+      "glib2"
     ]
   },
   {
     "step": "remediation attempt",
-    "package": "curl",
+    "package": "krb5",
     "outcome": "applied",
     "status": "succeeded",
     "error": null,
@@ -64,10 +71,10 @@
   },
   {
     "step": "rollback attempt",
-    "package": "expat",
+    "package": "sqlite",
     "outcome": "rolled_back",
     "status": "rolled_back",
-    "error": "Change failed and was rolled back: nimstead-canary.service active after change failed: service is activating, restarted 11 times since the change",
+    "error": "Change failed and was rolled back: nimstead-canary.service active after change failed: service is active, restarted 12 times since the change",
     "steps": [
       "ok  job validated",
       "ok  dnf available",
@@ -83,7 +90,6 @@
       "ok  repository has a newer version",
       "ok  rollback snapshot saved",
       "ok  upgrade",
-      "ok  still running the replaced copy",
       "FAIL nimstead-canary.service active after change",
       "ok  rollback artefact intact files.tar",
       "ok  database backup intact /var/lib/rpm",
@@ -113,7 +119,7 @@
   {
     "step": "forged downgrade job",
     "outcome": "aborted",
-    "error": "No changes made: simulate upgrade failed: Last metadata expiration check: 0:00:01 ago on Sat Nov 28 11:35:54 2026.\nNo match for argument: libcurl-0.0.1-1\nError: No packages marked for upgrade.",
+    "error": "No changes made: simulate upgrade failed: Last metadata expiration check: 0:00:01 ago on Tue Dec 22 11:40:03 2026.\nNo match for argument: krb5-libs-0.0.1-1\nError: No packages marked for upgrade.",
     "unchanged": true
   },
   {
@@ -121,7 +127,7 @@
     "problems": [],
     "resolved": 1,
     "controls": {
-      "UK Cyber Essentials Security update management": "no_activity",
+      "UK Cyber Essentials Security update management": "met",
       "ISO/IEC 27001:2022 A.8.8": "met",
       "NIST SP 800-53 Rev. 5 RA-5": "met",
       "NIST SP 800-53 Rev. 5 SI-2": "met",
@@ -139,6 +145,6 @@
   },
   {
     "step": "sandbox destroyed",
-    "name": "nimstead-sbx-3decc22c"
+    "name": "nimstead-sbx-453c65cf"
   }
 ]

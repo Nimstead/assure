@@ -1,7 +1,7 @@
 [
   {
     "step": "creating sandbox distro",
-    "name": "nimstead-sbx-81c5cf10",
+    "name": "nimstead-sbx-53a82638",
     "distro": "Debian"
   },
   {
@@ -15,45 +15,45 @@
   },
   {
     "step": "feeds synced",
-    "kev": 1781,
-    "epss": 406741,
+    "kev": 1861,
+    "epss": 431519,
     "osv": {
-      "inserted": 62306,
+      "inserted": 68561,
       "updated": 0,
       "skipped": 0
     },
-    "seconds": 13
+    "seconds": 19
   },
   {
     "step": "first inventory",
-    "open": 335,
+    "open": 413,
     "resolved": 0
   },
   {
     "step": "findings",
     "open_by_priority": {
-      "low": 316,
-      "planned": 19
+      "low": 390,
+      "planned": 23
     },
     "top_actions": [
       "openssl",
-      "perl",
       "glibc",
+      "perl",
       "expat",
       "vim",
-      "zlib",
-      "pcre2",
+      "shadow",
+      "dbus",
       "sqlite3",
-      "apt",
-      "util-linux"
+      "zlib",
+      "krb5"
     ]
   },
   {
     "step": "remediation attempt",
     "package": "openssl",
     "outcome": "applied",
-    "status": "succeeded",
-    "error": null,
+    "status": "verifying",
+    "error": "Waiting for a restart: the fix is installed, but (sd-pam), systemd, systemd-journald.service, systemd-logind.service, systemd-udevd.service still run the copy it replaced",
     "steps": [
       "ok  job validated",
       "ok  apt-get available",
@@ -77,12 +77,77 @@
       "ok  rollback package openssl-provider-legacy=3.5.6-1~deb13u1",
       "ok  rollback package saved openssl-provider-legacy_3.5.6-1~deb13u1_amd64.deb",
       "ok  upgrade",
+      "ok  package database check",
+      "ok  still running the replaced copy"
+    ]
+  },
+  {
+    "step": "remediation attempt",
+    "package": "glibc",
+    "outcome": "applied",
+    "status": "verifying",
+    "error": "Waiting for a restart: the fix is installed, but (sd-pam), bash, dbus.service, getty@tty1.service, login, systemd-logind.service, systemd-udevd.service still run the copy it replaced",
+    "steps": [
+      "ok  job validated",
+      "ok  apt-get available",
+      "ok  installed for one architecture only",
+      "ok  installed versions match plan",
+      "ok  fix is newer than installed",
+      "ok  no rollback copy kept from an earlier job with this id",
+      "ok  free space for the rollback copy",
+      "ok  refresh package index",
+      "ok  simulate upgrade",
+      "ok  no package downgraded",
+      "ok  change limited to planned packages",
+      "ok  repository has a newer version",
+      "ok  archive copy of libc-bin=2.41-12+deb13u3 not available (superseded); rebuilding",
+      "ok  rollback package libc-bin=2.41-12+deb13u3",
+      "ok  rollback package saved libc-bin_2.41-12+deb13u3_amd64.deb",
+      "ok  archive copy of libc-l10n=2.41-12+deb13u3 not available (superseded); rebuilding",
+      "ok  rollback package libc-l10n=2.41-12+deb13u3",
+      "ok  rollback package saved libc-l10n_2.41-12+deb13u3_all.deb",
+      "ok  archive copy of libc6=2.41-12+deb13u3 not available (superseded); rebuilding",
+      "ok  rollback package libc6=2.41-12+deb13u3",
+      "ok  rollback package saved libc6_2.41-12+deb13u3_amd64.deb",
+      "ok  archive copy of locales=2.41-12+deb13u3 not available (superseded); rebuilding",
+      "ok  rollback package locales=2.41-12+deb13u3",
+      "ok  rollback package saved locales_2.41-12+deb13u3_all.deb",
+      "ok  upgrade",
+      "ok  package database check",
+      "ok  restart cron.service: it ran the copy this fix replaced",
+      "ok  still running the replaced copy",
+      "ok  cron.service active after change"
+    ]
+  },
+  {
+    "step": "remediation attempt",
+    "package": "perl",
+    "outcome": "applied",
+    "status": "succeeded",
+    "error": null,
+    "steps": [
+      "ok  job validated",
+      "ok  apt-get available",
+      "ok  installed for one architecture only",
+      "ok  installed versions match plan",
+      "ok  fix is newer than installed",
+      "ok  no rollback copy kept from an earlier job with this id",
+      "ok  free space for the rollback copy",
+      "ok  refresh package index",
+      "ok  simulate upgrade",
+      "ok  no package downgraded",
+      "ok  change limited to planned packages",
+      "ok  repository has a newer version",
+      "ok  archive copy of perl-base=5.40.1-6 not available (superseded); rebuilding",
+      "ok  rollback package perl-base=5.40.1-6",
+      "ok  rollback package saved perl-base_5.40.1-6_amd64.deb",
+      "ok  upgrade",
       "ok  package database check"
     ]
   },
   {
     "step": "rollback attempt",
-    "package": "perl",
+    "package": "expat",
     "outcome": "rolled_back",
     "status": "rolled_back",
     "error": "Change failed and was rolled back: nimstead-canary.service active after change failed: service is activating, restarted 12 times since the change",
@@ -100,13 +165,14 @@
       "ok  no package downgraded",
       "ok  change limited to planned packages",
       "ok  repository has a newer version",
-      "ok  archive copy of perl-base=5.40.1-6 not available (superseded); rebuilding",
-      "ok  rollback package perl-base=5.40.1-6",
-      "ok  rollback package saved perl-base_5.40.1-6_amd64.deb",
+      "ok  archive copy of libexpat1=2.7.1-2 not available (superseded); rebuilding",
+      "ok  rollback package libexpat1=2.7.1-2",
+      "ok  rollback package saved libexpat1_2.7.1-2_amd64.deb",
       "ok  upgrade",
       "ok  package database check",
+      "ok  still running the replaced copy",
       "FAIL nimstead-canary.service active after change",
-      "ok  rollback artefact intact perl-base_5.40.1-6_amd64.deb",
+      "ok  rollback artefact intact libexpat1_2.7.1-2_amd64.deb",
       "ok  rollback install",
       "ok  versions restored",
       "ok  restart nimstead-canary.service on the restored version",
@@ -119,21 +185,33 @@
     "count": "0"
   },
   {
+    "step": "rollback keeps the SELinux label and capabilities, and follows no planted link",
+    "label": true,
+    "content": "old sshd",
+    "capability": true,
+    "link_followed": false,
+    "new_inode": true,
+    "left": [
+      "sshd"
+    ],
+    "python": "3.13"
+  },
+  {
     "step": "forged downgrade job",
     "outcome": "aborted",
-    "error": "No changes made: fix is newer than installed failed: not newer: libssl3t64 0.0.1-1",
+    "error": "No changes made: fix is newer than installed failed: not newer: perl-base 0.0.1-1",
     "unchanged": true
   },
   {
     "step": "evidence pack",
     "problems": [],
-    "resolved": 38,
+    "resolved": 14,
     "controls": {
-      "UK Cyber Essentials Security update management": "met",
+      "UK Cyber Essentials Security update management": "not_met",
       "ISO/IEC 27001:2022 A.8.8": "met",
       "NIST SP 800-53 Rev. 5 RA-5": "met",
       "NIST SP 800-53 Rev. 5 SI-2": "met",
-      "PCI DSS v4.0.1 6.3.3": "met",
+      "PCI DSS v4.0.1 6.3.3": "not_met",
       "SOC 2 (TSC 2017) CC7.1": "met",
       "SOC 2 (TSC 2017) CC8.1": "met",
       "NIS2 Directive Art. 21(2)(e)": "met",
@@ -144,5 +222,9 @@
     "step": "RESULT: PASS",
     "rollback_tested": true,
     "rollback_trigger": "service health check"
+  },
+  {
+    "step": "sandbox destroyed",
+    "name": "nimstead-sbx-53a82638"
   }
 ]

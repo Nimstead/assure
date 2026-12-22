@@ -114,9 +114,13 @@ M three to five.
   - Verify: `test_agent.py`, `test_agent_update.py`, `test_agent_doctor.py`. Depends on: none.
 
 ### Checkpoint B
-- [ ] Full API suite; the agent parses and its tests pass on Python 3.9
-- [ ] `sandbox/sbx.py --distro AlmaLinux-9` and `--distro Debian` pass; the Windows VM run passes
-- [ ] An independent security review of the agent diff
+- [x] Full API suite; the agent parses and its tests pass on Python 3.9
+  - 2026-12-22, AlmaLinux 9's own Python 3.9.25, as root: 499 passed. No failure is the agent's: the tests' own helpers and the
+    server modules they borrow need a newer Python (`test_agent_update`, `_round4`, `_netchecks`, `_slhdsa` and `_macos_runtime`
+    don't load there), and two tests fail as root on the old code too.
+- [x] `sandbox/sbx.py --distro AlmaLinux-9` and `--distro Debian` pass
+- [ ] The Windows VM run passes: **not possible on this PC** (no Windows image, no access to its VMs)
+- [x] An independent security review of the agent diff: nothing critical or high; what it found in the change is fixed
 
 ## Phase 3: server upkeep
 

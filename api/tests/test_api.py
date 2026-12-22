@@ -331,6 +331,42 @@ def test_the_http_twin_of_the_public_https_address_is_another_site(env, monkeypa
     assert "NIMSTEAD_PUBLIC_URL" in caplog.text
 
 
+FIRST = {"email": "owner@example.com", "password": "correct horse battery", "org_name": "Acme"}
+
+
+@pytest.mark.parametrize("public", ["http://localhost:8000", "https://assure.example.com", "https://[", None])
+def test_a_rebound_name_cannot_create_the_first_account(env, monkeypatch, public):
+    """DNS rebinding: evil.example turns into the server's address, so the owner's browser sends that page's sign-up here with
+    a Host and an Origin that agree with each other. The owner's own sign-up, from the same address, still works after."""
+    monkeypatch.delenv("NIMSTEAD_OPEN_SIGNUP")
+    monkeypatch.setenv("NIMSTEAD_PUBLIC_URL", public) if public else monkeypatch.delenv("NIMSTEAD_PUBLIC_URL", raising=False)
+    app = create_app(env)
+    for host in ("evil.example:8000", "localhost.evil.example", "assure.example.com.evil.example", "127.0.0.1.evil.example"):
+        evil = TestClient(app, base_url=f"http://{host}", headers={"Origin": f"http://{host}"})
+        for _ in range(3):  # 12 in all: past the hourly limit, which the owner's address shares
+            r = evil.post("/api/auth/signup", json=FIRST)
+            assert r.status_code == 403 and "NIMSTEAD_PUBLIC_URL" in r.json()["detail"], (host, r.text)
+    assert TestClient(app, base_url="http://localhost:8000").post("/api/auth/signup", json=FIRST).status_code == 201
+
+
+@pytest.mark.parametrize(("public", "base", "origin"), [
+    ("http://localhost:8000", "http://localhost:8000", "http://localhost:8000"),  # Compose as it comes, or through an SSH tunnel
+    (None, "http://127.0.0.1:8000", "http://127.0.0.1:8000"),  # without Docker, by address: a name is what rebinding needs
+    (None, "http://192.168.1.5:8000", "http://192.168.1.5:8000"),
+    (None, "http://[::1]:8000", "http://[::1]:8000"),
+    ("https://Assure.example.com/", "http://assure.example.com", "https://assure.example.com"),  # a proxy that keeps Host (Caddy)
+    ("https://assure.example.com", "http://app:8000", "https://assure.example.com"),  # one that doesn't (nginx's default)
+    ("http://assure.lan:8000", "http://assure.lan:8000", "http://assure.lan:8000"),
+    ("http://assure.lan:8000", "http://assure.lan:8000", None),  # a script, not a browser
+])
+def test_the_first_account_is_created_from_the_servers_own_address(env, monkeypatch, public, base, origin):
+    monkeypatch.delenv("NIMSTEAD_OPEN_SIGNUP")
+    monkeypatch.setenv("NIMSTEAD_PUBLIC_URL", public) if public else monkeypatch.delenv("NIMSTEAD_PUBLIC_URL", raising=False)
+    c = TestClient(create_app(env), base_url=base)
+    r = c.post("/api/auth/signup", json=FIRST, headers={"Origin": origin} if origin else {})
+    assert r.status_code == 201 and r.json()["next"] == "signin", r.text
+
+
 def test_account_links_never_come_from_the_host_header(env, monkeypatch):
     """Anyone sets Host: a reset link built from it would carry the victim's token to evil.example."""
     from test_notify import FakeSMTP
@@ -342,7 +378,7 @@ def test_account_links_never_come_from_the_host_header(env, monkeypatch):
     monkeypatch.setenv("NIMSTEAD_SMTP_FROM", "nimstead@example.com")
     monkeypatch.setattr(notify.smtplib, "SMTP", FakeSMTP)
     FakeSMTP.sent, FakeSMTP.fail, FakeSMTP.tls = [], False, True
-    c = TestClient(create_app(env))
+    c = TestClient(create_app(env), base_url="http://localhost")
     c.post("/api/auth/signup", json={"email": "victim@example.com", "password": "correct horse battery", "org_name": "Acme"})
     attacker = TestClient(c.app, base_url="http://evil.example")
     assert attacker.post("/api/auth/password/reset", json={"email": "victim@example.com"}).status_code == 403  # no public URL: no links
@@ -360,7 +396,7 @@ def test_signup_never_says_whether_an_email_has_an_account(env, monkeypatch):
 
     from nimstead import notify
     monkeypatch.delenv("NIMSTEAD_OPEN_SIGNUP")
-    c = TestClient(create_app(env))
+    c = TestClient(create_app(env), base_url="http://localhost")
     body = lambda e: {"email": e, "password": "correct horse battery", "org_name": "Acme"}  # noqa: E731
     assert c.post("/api/auth/signup", json=body("first@example.com")).status_code == 201  # empty server: instant
     c.post("/api/auth/logout")

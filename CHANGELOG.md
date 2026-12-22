@@ -52,6 +52,7 @@ Agent 0.17.0. No database migration.
 
 ### Security
 - A crafted Java archive could make the agent, which runs as root, use gigabytes of memory. What an archive holds is now limited as it is read, not by what it claims.
+- **A new server can no longer be claimed by a web page open in your browser.** Until the first account existed, a page could point its own name at your server (DNS rebinding) and create that account before you. The first account is now taken only at `localhost`, the server's IP address or `NIMSTEAD_PUBLIC_URL`. Servers that already have an account aren't affected.
 
 ## [0.21.0] - 2026-12-22 (preview)
 

@@ -5,11 +5,11 @@
       "step": "versions",
       "docker": "Docker version 26.1.5+dfsg1, build a72d7cd",
       "compose": "2.26.1-4",
-      "files": 818
+      "files": 823
     },
     {
       "step": "compose up: built and serving",
-      "seconds": 42,
+      "seconds": 86,
       "ps": [
         "app running",
         "db running",
@@ -29,12 +29,12 @@
         "Nimstead agent installed."
       ],
       "hostname": "DESKTOP-H2C7SKP",
-      "agent_version": "0.16.0",
+      "agent_version": "0.17.0",
       "outdated": false
     },
     {
       "step": "real feed pulled inside the container (CISA KEV)",
-      "result": "1861"
+      "result": "1863"
     },
     {
       "step": "hourly feeds service running",
@@ -51,7 +51,7 @@
         "nimstead-signing-slh.key",
         "nimstead-signing.pem"
       ],
-      "fingerprint": "33c18b7f1ab652671ec0c7042b8c088b527fe299ba60e43b4ffc102db966d07a"
+      "fingerprint": "680bddaefa1778fbfcc325e66ab855dc18a6dfa76e62e7a05551f1c93410df0c"
     },
     {
       "step": "non-root",
@@ -72,11 +72,16 @@
       "signed_in": "admin@example.com",
       "wrong_password": "401",
       "other_origin": "403",
-      "app_sees": "172.28.0.1"
+      "app_sees": "172.19.0.1"
     },
     {
       "step": "and FORWARDED_ALLOW_IPS set to the address the log showed: the app sees the visitor's own",
       "app_sees": "172.25.98.1"
+    },
+    {
+      "step": "new server behind the proxy: first account refused to a rebound name, created at NIMSTEAD_PUBLIC_URL",
+      "rebound": "403",
+      "owner": "201"
     }
   ]
 }

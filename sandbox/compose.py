@@ -1,6 +1,7 @@
 """Docker Compose proof in a disposable WSL Debian distro: build the image from this working tree, `docker-compose up`,
 sign up, enrol a real agent, pull a real feed, restart, and check everything survived. Then docs/how-to/configure-https.md with
-a real Caddy in front: sign in with only NIMSTEAD_PUBLIC_URL set, then with the proxy's address too. The distro is destroyed after.
+a real Caddy in front: sign in with only NIMSTEAD_PUBLIC_URL set, then with the proxy's address too, then a new
+server's first account through it, which a rebound name can't create. The distro is destroyed after.
 
     cd api && uv run python ../sandbox/compose.py
 """
@@ -167,6 +168,17 @@ def main() -> int:
         code, client = try_sign_in(site)
         assert code == "401" and client == ip, (code, client, ip)
         step("and FORWARDED_ALLOW_IPS set to the address the log showed: the app sees the visitor's own", app_sees=client)
+
+        # a new server behind the same proxy: a page whose name was rebound to it can't create the first account, its owner can
+        wsl(f"cd /src && docker-compose down -v >/dev/null 2>&1 && {up}")
+
+        def first_account(base, resolve=""):
+            return wsl(f"curl -sk {resolve} -o /dev/null -w '%{{http_code}}' -H 'Origin: {base}' -H 'content-type: application/json' "
+                       f"-d '{json.dumps({'email': email, 'password': password, 'org_name': 'Compose proof'})}' {base}/api/auth/signup").strip()
+        rebound = first_account("http://evil.example:8000", "--resolve evil.example:8000:127.0.0.1")
+        owner = first_account(site)
+        assert (rebound, owner) == ("403", "201"), (rebound, owner)
+        step("new server behind the proxy: first account refused to a rebound name, created at NIMSTEAD_PUBLIC_URL", rebound=rebound, owner=owner)
         result = {"result": "PASS", "steps": steps}
         rc = 0
     except Exception as e:

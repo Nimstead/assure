@@ -1,7 +1,8 @@
 """The agent's own schedule on real systemd, in a disposable WSL Debian distro with systemd on. Destroyed after.
 
 A stub server inside the distro logs every request. Proves: `schedule` writes units systemd accepts; the 15-minute job
-poll fires on its own timer and sends no inventory when there's nothing to do, while the 6-hour run reports; a host
+poll fires on its own timer and sends no inventory when there's nothing to do, while the 6-hour run (started by hand here,
+not waited for) reports, and lists a container started after install; a host
 that stops allowing remediation loses the poll; `uninstall` leaves nothing behind.
 
     cd api && uv run python ../sandbox/agent_schedule.py
@@ -33,7 +34,8 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.reply({"paused": False} if self.path == "/api/agent/manifest" else [])
     def do_POST(self):
-        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        with open("/var/log/stub-" + self.path.rsplit("/", 1)[-1] + ".json", "wb") as f:
+            f.write(self.rfile.read(int(self.headers.get("Content-Length", 0))))
         self.reply({})
 http.server.HTTPServer(("127.0.0.1", 8080), H).serve_forever()
 """
@@ -96,11 +98,16 @@ def main() -> int:
         assert "GET /api/agent/jobs" in reqs and not any(r.startswith("POST /api/agent/inventory") for r in reqs), reqs
         step("job poll fired from its own timer; nothing to do, so no inventory sent", service=res, requests=reqs)
 
+        # a container started after install: the 6-hour run of a host that allows fixes must list it (DECISIONS 205)
+        wsl("DEBIAN_FRONTEND=noninteractive apt-get install -y -qq podman >/dev/null && podman run -d --name late docker.io/library/alpine:3.18 sleep infinity")
         wsl("rm -f /var/log/stub.log; systemctl start nimstead-agent.service")
         res = wsl("systemctl show nimstead-agent.service -p Result -p ExecMainStatus").strip().splitlines()
         reqs = [r for r in requests() if r]
         assert "Result=success" in res and "POST /api/agent/inventory" in reqs, (res, reqs)
-        step("6-hour run (remediate) reports inventory", service=res, requests=reqs)
+        ctr = json.loads(wsl("cat /var/log/stub-containers.json"))
+        names = [c["name"] for i in ctr["images"] for c in i["containers"]]
+        assert "POST /api/agent/containers" in reqs and names == ["late"], (reqs, ctr)
+        step("6-hour run (remediate) reports the inventory and the container started after install", service=res, requests=reqs, containers=names)
 
         wsl("python3 -c \"import json; p='/etc/nimstead/agent.json'; c=json.load(open(p)); c['allow_remediation']=False; json.dump(c, open(p,'w'))\"")
         wsl(f"python3 {AGENT} --insecure-http schedule")

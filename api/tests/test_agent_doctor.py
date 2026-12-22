@@ -1,5 +1,6 @@
 """`doctor` (reads the host, changes nothing) and the agent's local log (bounded, no secrets, never stops a run)."""
 
+import http.client
 import json
 import os
 import sys
@@ -92,6 +93,7 @@ def test_healthy_linux_host_uses_timers_and_skips_windows_only_checks(capsys):
 
 @pytest.mark.parametrize("kw,name,says", [
     ({"fetch": lambda url: (_ for _ in ()).throw(urllib.error.URLError("no route"))}, "server", "cannot reach"),
+    ({"fetch": lambda url: (_ for _ in ()).throw(http.client.BadStatusLine("junk"))}, "server", "cannot reach"),
     ({"fetch": lambda url: (503, DATE)}, "server", "HTTP 503"),
     ({"fetch": lambda url: (302, DATE)}, "server", "don't follow redirects"),
     ({"fetch": lambda url: (200, None)}, "clock", "no usable Date"),

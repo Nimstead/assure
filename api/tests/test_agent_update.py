@@ -156,6 +156,17 @@ def test_newer_signed_release_replaces_the_agent_and_keeps_the_old_one(host, mon
     assert not Path(str(path) + ".new").exists()
 
 
+def test_the_new_agent_is_on_disk_before_it_replaces_the_old_one(host, monkeypatch):
+    """Audit: a power cut just after an update could leave an empty agent file, and a host that never reports again."""
+    path, k = host
+    new, manifest, sig = signed(k, path.read_bytes(), "9.0.0")
+    done, fsync, replace = [], agent.os.fsync, agent.os.replace
+    monkeypatch.setattr(agent.os, "fsync", lambda fd: done.append(("synced", agent.os.fstat(fd).st_size)) or fsync(fd))
+    monkeypatch.setattr(agent.os, "replace", lambda a, b: done.append(("replaced", b)) or replace(a, b))
+    assert run_update(monkeypatch, path, k, FakeServer(k, new, manifest, sig)) == ("9.0.0", None)
+    assert done == [("synced", len(new)), ("replaced", str(path))]
+
+
 @pytest.mark.parametrize("version", [agent.AGENT_VERSION, "0.1.3", "0.0.9"])
 def test_same_or_older_signed_release_is_ignored(host, monkeypatch, version):
     path, k = host

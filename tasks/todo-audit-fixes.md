@@ -103,7 +103,7 @@ M three to five.
     tried at once; a network error isn't remembered.
   - Verify: `test_agent_runtime.py`, `test_agent_macos_runtime.py`. Depends on: none.
 
-- [ ] **T11 Two small agent faults** (S; S6, S7). `post` and `doctor` catch `http.client.HTTPException`; the new agent file
+- [x] **T11 Two small agent faults** (S; S6, S7). `post` and `doctor` catch `http.client.HTTPException`; the new agent file
   is flushed to disk before it replaces the old one.
   - Acceptance: a garbled server reply gives the usual one-line error, not a traceback.
   - Verify: `test_agent.py`, `test_agent_update.py`, `test_agent_doctor.py`. Depends on: none.

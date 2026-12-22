@@ -6664,7 +6664,7 @@ def post(server, path, body, insecure_http, key=None, raw=False, limit=MAX_AGENT
     raw returns bytes. limit defaults to 5MiB and should be a nonnegative integer. Read one
     extra byte to detect excess. Arguments and JSON responses receive no schema validation.
     Pass timeout=60 to the opener. Default redirects are disabled. Empty JSON bodies become {}.
-    HTTP/URL/OSError and response decode/value errors become AgentError. Request preparation
+    HTTP/URL/OSError, garbled replies and response decode/value errors become AgentError. Request preparation
     and serialization errors can propagate separately. No retry or request-body cap exists.
     """
     if not server.startswith("https://") and not (insecure_http and server.startswith("http://")):
@@ -6677,14 +6677,15 @@ def post(server, path, body, insecure_http, key=None, raw=False, limit=MAX_AGENT
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(server.rstrip("/") + path, data, headers, method="GET" if body is None else "POST")
     try:
-        with _opener.open(req, timeout=60) as r:
-            data = r.read(limit + 1)  # JSON too: a server can't exhaust a root process's memory
-            if len(data) > limit:
-                raise AgentError(f"response from {path} is larger than {limit} bytes")
-            return data if raw else json.loads(data or b"{}")
-    except urllib.error.HTTPError as e:
-        raise AgentError("server returned {}: {}".format(e.code, e.read(300).decode(errors="replace")))
-    except (urllib.error.URLError, OSError, ValueError) as e:
+        try:
+            with _opener.open(req, timeout=60) as r:
+                data = r.read(limit + 1)  # JSON too: a server can't exhaust a root process's memory
+                if len(data) > limit:
+                    raise AgentError(f"response from {path} is larger than {limit} bytes")
+                return data if raw else json.loads(data or b"{}")
+        except urllib.error.HTTPError as e:  # inside the other: reading its body can fail too
+            raise AgentError("server returned {}: {}".format(e.code, e.read(300).decode(errors="replace")))
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
         raise AgentError(f"request to {server} failed: {e}")
 
 
@@ -6986,6 +6987,8 @@ def self_update(cfg, insecure_http, path=None, keys=None, smoke=None, memo=None,
             raise AgentError("downloaded agent doesn't match the signed release")
         with open(tmp, "wb") as f:
             f.write(body)
+            f.flush()
+            os.fsync(f.fileno())  # as write_json: a power cut never leaves an empty agent
         os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode))  # same mode as the agent it replaces
         smoke = smoke or _smoke_test
         problem = smoke(tmp)
@@ -8272,7 +8275,7 @@ def doctor(insecure_http=False, run=sh, read=_read_config, fetch=_server_reply, 
             raise _DoctorFail("a plain-http server is refused through a proxy", "Put the server behind HTTPS (docs/install.md).")
         try:
             status, date = fetch(s.rstrip("/") + "/api/health")
-        except (urllib.error.URLError, OSError, ValueError) as e:
+        except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
             raise _DoctorFail(f"cannot reach {s}: {e}", "Check DNS, the firewall, the proxy and the server's certificate from this machine.") from None
         if status != 200:
             raise _DoctorFail(f"{s} answered HTTP {status}", "Check the server address and that the server is healthy; agents don't follow redirects.")

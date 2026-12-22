@@ -80,17 +80,19 @@ If the automatic rollback failed, the message says why, for example a full disk.
 Restore by hand only if that keeps failing, in a root shell (`sudo -s`) in the checkout:
 
 1. Check that `git describe --tags` names the old version. If it doesn't, run `git checkout --force vX.Y.Z` for that version.
-2. Save the current database, then put the backup the message names in its place. The current database can hold data that is in no backup. These commands stop at the first one that fails, so nothing is dropped that wasn't saved:
+2. Save the current database, then put the backup the message names in its place. The current database can hold data that is in no backup. These commands restore beside it and swap the two at the end, so a restore that is cut short never leaves the server on an empty or half-filled database. They stop at the first one that fails, and can be run again:
 
 ```bash
 docker compose stop app feeds &&
   docker compose exec -T db pg_dump -U nimstead -Fc nimstead > "backups/before-restore-by-hand-$(date +%s).dump" &&
-  docker compose exec -T db sh -c 'dropdb -U nimstead --force nimstead && createdb -U nimstead nimstead' &&
-  docker compose exec -T db pg_restore -U nimstead -d nimstead --no-owner < "backups/<the backup>.dump" &&
+  docker compose exec -T db sh -c 'dropdb -U nimstead --if-exists nimstead_by_hand && createdb -U nimstead nimstead_by_hand' &&
+  docker compose exec -T db pg_restore -U nimstead -d nimstead_by_hand --no-owner < "backups/<the backup>.dump" &&
+  docker compose exec -T db dropdb -U nimstead --if-exists nimstead_before &&
+  docker compose exec -T db psql -U nimstead -d postgres -v ON_ERROR_STOP=1 -c 'alter database nimstead rename to nimstead_before; alter database nimstead_by_hand rename to nimstead' &&
   docker compose up -d
 ```
 
-3. Confirm that the restored server and database are healthy.
+3. Confirm that the restored server and database are healthy. The replaced database stays in the server as `nimstead_before`; to free its space, run `docker compose exec -T db dropdb -U nimstead nimstead_before`.
 4. Run `deploy/update.sh` again. It sees that the database was replaced, leaves it as it is and clears the failed rollback.
 
 If an older updater recorded the failed rollback, there is no `deploy/.update-state` and the updater refuses to run. Restore by hand as above, then delete `deploy/last-update.json`.

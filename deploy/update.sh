@@ -125,8 +125,12 @@ checkout() {
   GITERR=$(tail -c 300 "$WORK/git.log")
   return 1
 }
-# The old version's files, without those a cut-short checkout added
-back() { git diff --no-renames --diff-filter=A --name-only -z "$PREV" "$COMMIT" | xargs -0 rm -f && checkout "$PREV"; }
+# The old version's files, without those a cut-short checkout added. What rm can't remove is for the checkout to judge: a file
+# of the new version can be a folder in the old one
+back() {
+  git diff --no-renames --diff-filter=A --name-only -z "$PREV" "$COMMIT" | xargs -0 rm -f 2>/dev/null || true
+  checkout "$PREV"
+}
 clean() {
   CHANGES=$(git status --porcelain) || { WHY="git can't read this checkout (as root, it must be owned by root: see git's safe.directory)"; return 1; }
   [ -z "$CHANGES" ] || { WHY="this checkout has local changes or untracked files (they'd be built into the image); update.sh only updates unmodified release checkouts"; return 1; }
@@ -170,7 +174,7 @@ sys.exit(0 if r['status'] == 'ok' and r['version'] == '$1' else 1)" >/dev/null 2
 # judge: the new version was started; it stays, or is rolled back. An update that's being recovered may have served for weeks,
 # so there the database must answer before "unhealthy" is a verdict on the new version
 judge() {
-  if healthy "$NEW" || { [ -n "$RECOVER" ] && { ready || die "the database isn't answering"; } && healthy "$NEW" 1; }; then
+  if healthy "$NEW" || { [ -n "$RECOVER" ] && { ready || die "the database isn't answering"; } && healthy "$NEW"; }; then
     mark healthy || die "$NEW is healthy, but couldn't write $STATE"
     finish
   fi
@@ -216,8 +220,8 @@ tidy() {
 
 undone() {  # undone WHY: the rollback can't go on now. The marker stays, so the next run does
   ERR="$ERR; $1; rollback to $CUR failed (backup: $ROOT/$DUMP). Fix that and run deploy/update.sh again: it finishes the rollback"
+  echo "ROLLBACK FAILED: $ERR (docs/how-to/upgrade-server.md)." >&2  # first: recording it can fail too, on a full disk
   status rollback_failed "$NEW" "$ERR"
-  echo "ROLLBACK FAILED: $ERR (docs/how-to/upgrade-server.md)." >&2
   exit 1
 }
 
@@ -276,19 +280,38 @@ if [ -e "$STATE" ]; then
   echo "The update $CUR -> $NEW was cut short ($PHASE); recovering."
   # The files first, as the version whose turn it is has them, since they say what to build and start. Then Docker and the
   # database: while they don't answer, nothing here says anything about either version
-  if [ "$PHASE" = rollback ] && healthy "$NEW" 1; then PHASE=healthy; fi  # it works after all, maybe since weeks
+  new_files() {
+    checkout "$COMMIT" || die "couldn't check out $NEW: $GITERR"
+    clean || die "$WHY"
+  }
   case "$PHASE $HEAD" in
     "started $PREV") back || die "couldn't check out $CUR: $GITERR"; PHASE=stopping ;;  # cut short in the checkout: the new version never ran
-    started*|healthy*)
-      checkout "$COMMIT" || die "couldn't check out $NEW: $GITERR"
-      clean || die "$WHY" ;;
+    started*|healthy*) new_files ;;
     rollback*|restored*) back || die "couldn't check out $CUR: $GITERR" ;;
   esac
   ready || die "Docker or the database isn't answering, so nothing was changed"
   RECOVER=1
+  ERR="the rollback from $NEW hadn't finished"
+  # A version that runs and answers keeps its database, as it may have added to it for weeks. After a reboot that takes a while
+  if [ "$PHASE" = rollback ] && $DC exec -T app true >/dev/null 2>&1; then
+    n=0  # not i: healthy counts with that one
+    while [ "$PHASE" = rollback ] && [ "$n" -lt "$HEALTH_TRIES" ]; do
+      n=$((n + 1))
+      if healthy "$NEW" 1; then
+        new_files
+        PHASE=healthy
+      elif healthy "$CUR" 1; then
+        PHASE=restored
+        FROM="the database it already had"
+        ERR="$ERR; $CUR was already running, and its database was left as it is"
+      fi
+    done
+  fi
   case "$PHASE" in
     stopping)
       old_again || die "couldn't start $CUR again"
+      # its containers are the new version's if that one did run and someone has checked this one out by hand since
+      healthy "$CUR" || die "$CUR was started, but doesn't answer as $CUR. If $NEW runs, check that out (git checkout --force $COMMIT)"
       [ "$(last outcome)" = rolled_back ] || status refused "$NEW" "the update was cut short before $NEW started; $CUR is running again, unchanged"
       unmark
       echo "$CUR is running again, unchanged." ;;
@@ -299,15 +322,7 @@ if [ -e "$STATE" ]; then
       mark healthy || die "couldn't write $STATE"
       $DC up -d >"$WORK/up.log" 2>&1 || die "couldn't start $NEW: $(tail -c 300 "$WORK/up.log")"
       finish ;;
-    *)
-      ERR="the rollback from $NEW hadn't finished"
-      # An old version that already answers has its database, and may have added to it since
-      if [ "$PHASE" = rollback ] && $DC exec -T app true >/dev/null 2>&1 && healthy "$CUR"; then
-        PHASE=restored
-        FROM="the database it already had"
-        ERR="$ERR; $CUR was already running, and its database was left as it is"
-      fi
-      rollback ;;
+    *) rollback ;;
   esac
 fi
 RECOVER=""

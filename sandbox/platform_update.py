@@ -322,6 +322,8 @@ def main() -> int:
                 dump = wsl("cd /app && ls -t backups/nimstead-*.dump | grep -v after-failed | head -n1").strip()
                 wsl("cd /app\n" + steps_doc.split("```")[0].replace("backups/<the backup>.dump", dump).replace("docker compose", "docker-compose"), timeout=3600)
                 serving(a)
+                assert databases() == ["nimstead", "nimstead_before"]
+                wsl("cd /app && docker-compose exec -T db dropdb -U nimstead nimstead_before")
                 database("create table by_hand()")
                 wsl("cd /app && docker-compose stop app feeds 2>&1")
             rc, out = wsl(recover, check=False, timeout=3600)

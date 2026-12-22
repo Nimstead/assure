@@ -368,6 +368,7 @@ def test_update_sh_remembers_a_rolled_back_release_through_a_later_refusal(tmp_p
 # Docker, faked: $SIM/app and $SIM/feeds name the version each container runs, $SIM/db is the database. 0.9.2 migrates it, which
 # 0.9.1 can't start on, and $SIM/oid its id. KILL="before|after TEXT": kill update.sh with $SIG at the first command with TEXT in it.
 # DOWN=1: no Docker daemon ("compose version" works without one). FAIL=TEXT: commands with TEXT in them fail and do nothing.
+# $SIM/slow: how many more health checks go unanswered while the app starts.
 FAKE_DOCKER = r"""#!/bin/sh
 [ "$*" != "compose version" ] || exit 0
 [ -z "$DOWN" ] || { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
@@ -388,6 +389,8 @@ act() {
     *dropdb*) rm -f "$SIM/restored" ;;
     *"from pg_database"*) cat "$SIM/oid" ;;
     *api/health*)
+      N=$(cat "$SIM/slow" 2>/dev/null || echo 0)
+      [ "$N" = 0 ] || { echo $((N - 1)) > "$SIM/slow"; exit 1; }
       [ -f "$SIM/app" ] && [ "$(cat "$SIM/app")" != "$BROKEN" ] || exit 1
       case "$(cat "$SIM/app")" in 0.9.1) ! grep -q migrated "$SIM/db" || exit 1 ;; esac
       case "$*" in *"'$(cat "$SIM/app")'"*) ;; *) exit 1 ;; esac ;;
@@ -424,12 +427,16 @@ def host(tmp_path):
     git = lambda *a: subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *a], cwd=repo, check=True,  # noqa: E731
                                     capture_output=True, text=True).stdout.strip()
     git("init", "-q")
+    (repo / "asset").mkdir()
+    (repo / "asset" / "old").touch()
     for v in ("0.9.1", "0.9.2"):
         (repo / "api" / "pyproject.toml").write_text(f'[project]\nversion = "{v}"\n', newline="\n")
         git("add", ".")
         git("commit", "-qm", v)
         git("tag", "v" + v)
     (repo / "new-in-0.9.2").touch()
+    shutil.rmtree(repo / "asset")
+    (repo / "asset").touch()  # a folder that became a file: rm can't clear its way back
     git("add", ".")
     git("commit", "-q", "--amend", "-m", "0.9.2")
     git("tag", "-f", "v0.9.2")
@@ -593,6 +600,31 @@ def test_update_sh_keeps_a_new_version_someone_started_after_a_failed_rollback(h
     host.gathers("weeks-of-inventories")
     r = host.run()
     assert r.returncode == 0 and host.state() == UPDATED | {"db": ["data", "migrated", "weeks-of-inventories"]}, r.stdout + r.stderr
+
+
+@needs_sh
+@pytest.mark.parametrize("phase, slow", [("rollback", 1), ("started", 4)])
+def test_update_sh_gives_a_new_version_time_to_start_before_it_rolls_back(host, phase, slow):
+    """After a reboot the database answers before the app does: one unanswered check then is no verdict on weeks of data."""
+    r = host.run(broken="0.9.2", fail="pg_restore") if phase == "rollback" else host.run(kill="after up -d app")
+    assert r.returncode != 0 and host.marker.read_text().startswith(phase + " ")
+    (host.sim / "app").write_text("0.9.2\n", newline="\n")
+    host.gathers("weeks-of-inventories")
+    (host.sim / "slow").write_text(f"{slow}\n", newline="\n")
+    r = host.run()
+    assert r.returncode == 0 and host.state() == UPDATED | {"db": ["data", "migrated", "weeks-of-inventories"]}, r.stdout + r.stderr
+
+
+@needs_sh
+def test_update_sh_never_says_the_old_version_runs_when_the_new_one_does(host):
+    """The new version ran, and someone checked the old tag out before the next run: its containers are still the new one's."""
+    assert host.run(kill="after up -d app").returncode != 0
+    host.git("checkout", "-qf", "v0.9.1")
+    r = host.run()
+    assert r.returncode == 1 and "is running again" not in r.stdout and host.marker.exists(), r.stdout + r.stderr
+    assert host.state()["db"] == ["data", "migrated"]
+    host.git("checkout", "-qf", "v0.9.2")  # as the message says
+    assert host.run().returncode == 0 and host.state() == UPDATED
 
 
 @needs_sh

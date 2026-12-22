@@ -74,7 +74,7 @@ M three to five.
   - Verify: `test_agent_jars.py`, `test_agent_workloads.py`, run on Python 3.9 as well as 3.15.
   - Files: `agent/nimstead_agent.py`, `api/tests/test_agent_jars.py`. Depends on: none.
 
-- [ ] **T7 One jar walker** (S; F17). `scan_jars` calls `_jar_tree` with a `_Budget`; its inner loop goes.
+- [x] **T7 One jar walker** (S; F17). `scan_jars` calls `_jar_tree` with a `_Budget`; its inner loop goes.
   - Acceptance: a broken nested jar no longer hides a vulnerable one after it; the time limit stops work inside one
     archive, and the scan then says it is partial.
   - Verify: `test_agent_jars.py`. Depends on: T6.

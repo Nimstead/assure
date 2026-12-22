@@ -7756,7 +7756,7 @@ def net_mounts():
         return []
 
 
-# ---- Java libraries on disk (plan T35): jar/war/ear files and one level of nested jars -> Maven packages ----------
+# ---- Java libraries on disk (plan T35): jar/war/ear files and the archives nested in them -> Maven packages -------
 JAR_SKIP = re.compile(r"(?i)^(?:[a-z]:\\(?:windows|\$recycle\.bin|system volume information)|/(?:proc|sys|dev|run|snap))(?:[\\/]|$)")
 NET_FS = {"nfs", "nfs4", "cifs", "smb3", "smbfs", "fuse.sshfs", "9p", "afs"}
 POM = re.compile(r"(?:^|/)META-INF/maven/([^/]+)/([^/]+)/pom\.properties$")
@@ -7775,16 +7775,16 @@ def local_roots():
     return [f"{d}:\\" for d in "CDEFGHIJKLMNOPQRSTUVWXYZ" if ctypes.windll.kernel32.GetDriveTypeW(f"{d}:\\") == 3]  # DRIVE_FIXED
 
 
-def _poms(z, where, out, late=None):
+def _poms(z, where, out, late):
     """Add validated Maven coordinate/version/location tuples from ZipFile z to out.
 
     where is the location label. Read matching pom.properties entries with declared size at
     most 64KiB. Later duplicate properties win. Skip listed read/ZIP/key errors. Other failures
-    can propagate. No extraction or package execution occurs. late(), when given, is asked before
-    each entry is read and stops the reading when true (a container walk's budget).
+    can propagate. No extraction or package execution occurs. late() is asked before
+    each entry is read and stops the reading when true (the walk's budget).
     """
     for n in z.namelist():
-        if late is not None and POM.search(n) and late():
+        if POM.search(n) and late():
             return
         if m := POM.search(n):
             try:
@@ -7818,12 +7818,12 @@ def scan_jars(roots, max_seconds=300, max_files=500_000, mounts=None, owned=lamb
     """Return (Maven package dictionaries, scan summary) from root path strings.
 
     max_seconds defaults to 300 and max_files to 500000. max_packages (20000, as scan_apps) caps
-    the rows so a big build server's inventory stays under the server's body limit. Budgets are checked between file
-    entries, not during traversal, ZIP I/O or nested parsing. mounts=None reads net_mounts.
+    the rows so a big build server's inventory stays under the server's body limit. Budgets are checked between files,
+    nested archives (each counts as an entry) and pom.properties entries, not during one read. mounts=None reads net_mounts.
     owned(path) excludes known OS-owned archives. Keep locations in source, truncated to 255
     characters. Deduplicate by full coordinate/version/location before output truncation.
-    Read jar/war/ear metadata and one nested jar level. Declared nested size is limited to
-    50MiB and pom.properties size to 64KiB. Prune observed child links and selected path/mount
+    Read jar/war/ear files as a container's are (_jar_tree): JAR_NESTING levels, a nested archive up to
+    50MiB and pom.properties up to 64KiB. Prune observed child links and selected path/mount
     patterns, without guaranteeing isolation for caller roots or changing filesystem paths.
     Summary complete means no budget stop. Unreadable/corrupt archives and walk failures can
     be skipped without making it false. Unexpected callback/ZIP/type errors can propagate.
@@ -7831,7 +7831,7 @@ def scan_jars(roots, max_seconds=300, max_files=500_000, mounts=None, owned=lamb
     """
     if mounts is None:
         mounts = net_mounts()
-    start, files, found, partial, skipped, devs = time.time(), 0, {}, None, 0, set()
+    b, files, found, skipped, devs = _Budget(max_seconds, max_files), 0, {}, 0, set()
     for root in roots:
         for d, dirs, names in os.walk(root, followlinks=False):
             if JAR_SKIP.match(d) or d in mounts or _seen_filesystem(d, devs, d == root):
@@ -7839,10 +7839,9 @@ def scan_jars(roots, max_seconds=300, max_files=500_000, mounts=None, owned=lamb
                 continue
             dirs[:] = [x for x in dirs if not is_link(os.path.join(d, x))]
             for n in names:
-                files += 1
-                if files > max_files or time.time() - start > max_seconds:
-                    partial = f"stopped after {files - 1} files / {int(time.time() - start)} s (budget)"
+                if b.spent():
                     break
+                files += 1
                 if not n.lower().endswith((".jar", ".war", ".ear")):
                     continue
                 p = os.path.join(d, n)
@@ -7856,23 +7855,18 @@ def scan_jars(roots, max_seconds=300, max_files=500_000, mounts=None, owned=lamb
                         if _zip_too_big(f, os.fstat(f.fileno()).st_size):  # zipfile reads the central directory whole
                             continue
                         with zipfile.ZipFile(f) as z:
-                            _poms(z, p, found)
-                            for inner in z.infolist():
-                                if inner.filename.lower().endswith(".jar") and (got := _zip_read(z, inner, MAX_NESTED)) is not None:
-                                    nested = io.BytesIO(got)
-                                    if not _zip_too_big(nested, len(nested.getbuffer())):
-                                        with zipfile.ZipFile(nested) as zz:
-                                            _poms(zz, f"{p}!/{inner.filename}", found)
+                            _jar_tree(z, p, found, b)
                 except Exception:  # noqa: BLE001, S112 — a corrupt or crafted archive can raise anything from zipfile or zlib; it's one file unread
                     continue
-            if partial:
+            if b.stopped:
                 break
-        if partial:
+        if b.stopped:
             break
+    partial = b.stopped
     if len(found) > max_packages:
         partial = partial or f"stopped at {max_packages} jar packages (budget)"
     pkgs = [{"ecosystem": "Maven", "name": k[0], "version": k[1], "source": _where(k[2])} for k in sorted(found)[:max_packages]]
-    return pkgs, {"files": min(files, max_files), "complete": partial is None, **({"partial": partial} if partial else {}), "owned": skipped,
+    return pkgs, {"files": files, "complete": partial is None, **({"partial": partial} if partial else {}), "owned": skipped,
                   "locations": [[k[0], k[1], k[2][-300:]] for k in sorted(found)[:100]]}
 
 

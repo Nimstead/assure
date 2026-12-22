@@ -158,6 +158,27 @@ def test_only_stored_and_deflated_entries_are_read(tmp_path, method):
     assert [p["version"] for p in agent.scan_jars([str(tmp_path)], mounts=[])[0]] == ["3.0"]
 
 
+def test_a_broken_nested_jar_doesnt_hide_the_next_one(tmp_path):
+    good = jar({POM: "groupId=org.apache.logging.log4j\nartifactId=log4j-core\nversion=2.14.1\n"})
+    (tmp_path / "app.jar").write_bytes(jar({"lib/a.jar": b"not a zip", "lib/b.jar": good}))
+    pkgs, summary = agent.scan_jars([str(tmp_path)], mounts=[])
+    assert [p["source"].rsplit("!/", 1)[-1] for p in pkgs] == ["lib/b.jar"] and summary["complete"]
+
+
+def test_the_time_limit_stops_work_inside_one_jar_and_the_scan_says_partial(tmp_path, monkeypatch):
+    (tmp_path / "app.jar").write_bytes(jar({f"lib/{i}.jar": jar({POM: f"groupId=g\nartifactId=a\nversion={i}\n"}) for i in range(50)}))
+    clock, real = [0.0], agent._poms
+
+    def slow(*a, **k):  # each archive takes a second
+        clock[0] += 1
+        return real(*a, **k)
+    monkeypatch.setattr(agent, "_poms", slow)
+    monkeypatch.setattr(agent.time, "time", lambda: clock[0])
+    pkgs, summary = agent.scan_jars([str(tmp_path)], max_seconds=10, mounts=[])
+    assert 0 < len(pkgs) <= 10 and not summary["complete"] and "budget" in summary["partial"]
+    assert summary["files"] == 1  # what's inside a jar isn't a file on disk
+
+
 def test_a_non_utf8_name_in_the_apk_database_doesnt_stop_the_report(tmp_path):
     db = tmp_path / "installed"
     db.write_bytes(b"P:musl\nV:1.2.5-r0\nF:usr/share\nR:caf\xe9.txt\n\n")

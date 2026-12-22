@@ -74,7 +74,7 @@ Use the current [repository status](https://github.com/Nimstead/assure/blob/main
 
 ## Collection budgets and historical measurements
 
-Java collection scans local `.jar`, `.war`, and `.ear` files, including one nested archive level. It does not follow links or enter network shares. It stops after five minutes or 500,000 files and reports partial coverage.
+Java collection scans local `.jar`, `.war`, and `.ear` files, including archives nested up to two levels deep. It does not follow links or enter network shares. It stops after five minutes or 500,000 files and nested archives and reports partial coverage.
 
 A recorded Windows 11 26H2 footprint run took 30 seconds and used 25 CPU seconds with 280 MB peak memory. It read 168 MB, stored 25 MB, and sent 76 KB. It covered a fresh installation with few applications. These are historical measurements, not capacity guarantees. More applications and drivers can cost more.
 

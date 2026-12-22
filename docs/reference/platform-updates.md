@@ -95,7 +95,7 @@ The relay includes a manifest only when a pinned signature matches and `agent_sh
 
 An agent replacement requires a strictly newer signed agent version, the local channel policy, a matching downloaded hash, and a successful collection self-test. The previous agent remains as `.prev`. A failed self-test suppresses that hash for 24 hours.
 
-An eligible manifest for the same agent version can still update its Windows runtime. The runtime step precedes the agent replacement decision. Older runtime versions are refused when the current interpreter already belongs to the bundled runtime tree. A system-Python migration does not use that same downgrade test.
+An eligible manifest for the same agent version can still update its Windows runtime. The runtime step precedes the agent replacement decision. Older runtime versions are refused when the current interpreter already belongs to the bundled runtime tree. A system-Python migration does not use that same downgrade test. A bundled Python that fails its self-test, on Windows or a Mac, isn't downloaded again for 24 hours either.
 
 After a new Windows runtime passes its self-test, the agent updates `cfg.python` before rescheduling tasks. If rescheduling fails, cleanup preserves that runtime because tasks may already reference it. Task and configuration changes are not atomic.
 

@@ -52,7 +52,9 @@ HTTP, decompression, ZIP, JSON, field and database errors propagate unless a hel
 
 ### OSV
 
-Rows use `(id, normalized ecosystem, package)` identity. Each stored record retains selected metadata, its grouped affected entries, and at most 500 details characters. Equal `modified` text skips content updates. Rows absent from a new ZIP remain stored.
+Rows use `(id, normalized ecosystem, package)` identity. Each stored record retains selected metadata, its grouped affected entries, and at most 500 details characters. Equal `modified` text skips content updates. A record absent from a new ZIP keeps its rows.
+
+When a changed record no longer names a package, that package's row is marked withdrawn (counted under `updated`) and the finding it caused closes at the next reassessment. Only rows of the ecosystems this run keeps are judged. If one ZIP would withdraw more than 50 rows and more than a quarter of those stored, none is withdrawn and an error is logged: that is a change of naming upstream, not corrections.
 
 Without `only`, a ZIP contributes only its top-level ecosystem. With `only`, it can contribute any exact selected ecosystem present in that ZIP. An empty set retains no rows. `batch` is a flush threshold, not a validated positive limit. One record can exceed it.
 

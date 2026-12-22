@@ -19,7 +19,7 @@ Global options precede the command. `--insecure-http` permits plain HTTP for loc
 | `report` | Send inventory using the saved configuration; may install a newer signed agent unless disabled |
 | `doctor` | Report setup checks without repair or an agent-key upload. A pass does not authenticate the key |
 | `schedule` | Install or update systemd timers or Windows scheduled tasks; `--if-changed` compares the saved version, without checking actual timer/task state |
-| `remediate` | Run approved jobs and report inventory; `--if-jobs` reports only when a job ran |
+| `remediate` | Run approved jobs, then report everything `report` does; `--if-jobs` reports the inventory only, and only when a job ran |
 | `scan-remote HOST…` | Windows PowerShell remoting scan under the caller's identity; use `--server URL` to report, or `--print` for inventory output |
 | `uninstall --yes` | Remove the agent, schedule, key, state, and log; refused while a Windows update awaits restart |
 | `verify-release MANIFEST SIGNATURE` | Verify against pinned release keys and print the accepted manifest |
@@ -85,7 +85,7 @@ Enrolment sends host identity before local application-root validation and confi
 
 Report and remediate can install a signed update before their main operation. The updated process reruns the original command with self-update disabled. A schedule refresh during this handoff does not determine the final command's status.
 
-Remediate --if-jobs skips inventory when no job ran. A requested Windows restart can return before a new inventory. Directory-upload AgentError after successful inventory produces a warning without failing report. Directory-collection failures can still fail the command after inventory delivery.
+Remediate --if-jobs skips inventory when no job ran. A requested Windows restart can return before a new inventory. A container, network-check or directory upload that fails with AgentError after a successful inventory produces a warning without failing report or remediate. A failed job makes remediate exit 2, even when the report after it fails too. Directory-collection failures can still fail the command after inventory delivery.
 
 On Windows, report, remediate, resume-job, schedule and uninstall secure the state directory before dispatch. This can occur before later validation or confirmation refusal. Collect and doctor do not enter that repair path.
 

@@ -14,7 +14,7 @@ The engine uses five outcomes: `vulnerable`, `not-vulnerable`, `not-applicable`,
 
 Confidence describes the strength of evidence for a conclusion. Severity describes impact. Priority describes what to address first. These values serve different decisions and should not be treated as interchangeable.
 
-Distribution packages use the distribution's version rules and source package identities. This matters when a vendor backports a fix without adopting the upstream version number. Windows and application checks use the matching rules and coverage available for those products.
+Distribution packages use the distribution's version rules and source package identities, and on AlmaLinux and Rocky Linux the installed package names too. This matters when a vendor backports a fix without adopting the upstream version number. Windows and application checks use the matching rules and coverage available for those products.
 
 Stored findings follow the engine's verdicts. A `vulnerable` verdict opens a finding. A finding closes only on evidence: `not-vulnerable` at the installed version, or `not-applicable` because the product is gone with its list read in full, or because no live advisory carries its identity any more. Otherwise it stays open, and its reasons say why. Agents without a collection document, and checks outside the engine's slice such as settings and drivers, keep the earlier rule of closing when a match disappears. The [finding reference](../reference/findings.md#reassessment-and-resolution) defines the rules and their limits.
 

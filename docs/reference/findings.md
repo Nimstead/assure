@@ -146,7 +146,7 @@ Since 0.7.6 the detection engine's verdicts decide which identities are seen, in
 | Resolved identity matches again | Open, with `resolved_at` cleared |
 | Accepted identity matches after its nonnull expiry timestamp | Open, with acceptance cleared |
 | Accepted identity still matches before expiry | Accepted |
-| Open/accepted identity in the engine's slice is absent, and the engine proves it absent (`not-vulnerable`, or `not-applicable`: product gone with its list read in full, `removed`; no live advisory carries the identity, `withdrawn`) | Resolved |
+| Open/accepted identity in the engine's slice is absent, and the engine proves it absent (`not-vulnerable` on one copy with no other installed copy left in doubt, or `not-applicable`: product gone with its list read in full, `removed`; no live advisory carries the identity, `withdrawn`) | Resolved |
 | Open/accepted identity in the engine's slice is absent, with no such proof | Unchanged; a `Still open: …` reason says why |
 | Open/accepted distribution-package identity is absent, its installed version changed (or the package went), and the latest runtime read names a program running the replaced copy | Unchanged, `runtime` = `restart`, with a `Still open: …` reason naming the programs (DECISIONS 162) |
 | Open/accepted identity outside the slice (settings, drivers, Windows and app end of support) is absent and its collection guard does not block | Resolved |

@@ -77,7 +77,7 @@ it("Fix first lists fixes waiting for a restart, each linked to its findings", (
   const card = screen.getByRole("region", { name: "Restart to finish" });
   expect(card).toHaveTextContent("42 findings are fixed on disk, but a running program still uses the copy the fix replaced");
   expect(within(card).getByRole("listitem")).toHaveTextContent("openssl on web-1, web-2 and 1 more machine: restart nginx.service, php8.2-fpm.service");
-  expect(within(card).getByRole("link")).toHaveAttribute("href", "/findings?q=openssl&running=restart");
+  expect(within(card).getByRole("link")).toHaveAttribute("href", "/findings?package=openssl&running=restart");
 });
 
 const ACTION: Action = {
@@ -89,7 +89,7 @@ const ACTION: Action = {
 it("an upgrade on Fix first says how many machines load it, and listen", () => {
   wrap(<ol><ActionCard a={ACTION} /></ol>);
   const link = screen.getByRole("link", { name: "Loaded by a program listening on the network on 2 machines" });
-  expect(link).toHaveAttribute("href", "/findings?q=openssl&eco=Debian%3A13&running=listening");
+  expect(link).toHaveAttribute("href", "/findings?eco=Debian%3A13&package=openssl&running=listening");
   expect(link.parentElement).toHaveTextContent(", by one not listening on 1 more");
 });
 

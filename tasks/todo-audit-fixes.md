@@ -155,7 +155,7 @@ M three to five.
 
 ## Phase 4: the pages and the API behind them
 
-- [ ] **T16 Overdue works in the grouped list, and is fast** (M; F8). `overdue_sql` beside `ce_late_sql`; `with_due`'s loop
+- [x] **T16 Overdue works in the grouped list, and is fast** (M; F8). `overdue_sql` beside `ce_late_sql`; `with_due`'s loop
   goes.
   - Acceptance: list, count, groups and CSV agree on the overdue findings, including across changed deadlines and at the
     exact moment one falls due; a test compares the SQL with `due_of` on generated findings.
@@ -163,7 +163,7 @@ M three to five.
   - Verify: `test_finding_contracts.py` (the test that pins the old behaviour changes), SQLite and PostgreSQL.
   - Files: `evidence.py`, `app.py`, `test_finding_contracts.py`, `home.tsx` (its `shortcut:` note goes). Depends on: none.
 
-- [ ] **T17 Opening a group shows only that group** (M; F10). Exact `package` and `vuln_id` filters, in the API and the URL.
+- [x] **T17 Opening a group shows only that group** (M; F10). Exact `package` and `vuln_id` filters, in the API and the URL.
   - Acceptance: opening `openssl` doesn't list `openssl-tool`, and `CVE-2026-1234` doesn't list `CVE-2026-12345`; the list's
     total equals the group's count.
   - Acceptance: the package links on Home and Remediation use it too; the filter shows as a chip that can be cleared; typing
@@ -171,24 +171,24 @@ M three to five.
   - Verify: `test_finding_contracts.py`, `ux.test.tsx`; the exported API docs are regenerated.
   - Files: `app.py`, `lib.ts`, `findings.tsx`, `home.tsx`, `remediation.tsx`, tests. Depends on: T16.
 
-- [ ] **T18 The Remediation page never hides a job that matters** (M; F9). `GET /api/remediation/jobs`.
+- [x] **T18 The Remediation page never hides a job that matters** (M; F9). `GET /api/remediation/jobs`.
   - Acceptance: with 700 planned jobs and an older failed canary for the same fix, all 700 and the failure come back, and the
     warning shows. Rule: every active job, the newest job per machine for those fixes, then the 500 newest others.
   - Acceptance: the page says when older finished jobs aren't shown; `?status=` works as before.
   - Verify: `test_remediation_contracts.py`, `ux.test.tsx`, SQLite and PostgreSQL. Files: `app.py`, `remediation.tsx`, tests.
   - Depends on: T17 (same files).
 
-- [ ] **T19 Bulk edits say what really happened** (S; F11). `assets.tsx` waits for every answer.
+- [x] **T19 Bulk edits say what really happened** (S; F11). `assets.tsx` waits for every answer.
   - Acceptance: with one of two changes refused, the page says 1 of 2 and names the machine that failed; Undo covers only the
     ones that changed, and reports the same way.
   - Verify: `ux.test.tsx`. Files: `assets.tsx`, `ux.test.tsx`. Depends on: none.
 
-- [ ] **T20 Accepting more than 1,000 findings works** (S; F19). `BulkBar` sends them 1,000 at a time.
+- [x] **T20 Accepting more than 1,000 findings works** (S; F19). `BulkBar` sends them 1,000 at a time.
   - Acceptance: 1,500 selected gives two requests and "1,500 findings accepted"; if the second fails, the page says 1,000 were
     accepted and keeps the rest selected.
   - Verify: `ux.test.tsx`. Files: `findings.tsx`, `ux.test.tsx`. Depends on: T17 (same file).
 
-- [ ] **T21 Four small page fixes** (S; S1 to S4).
+- [x] **T21 Four small page fixes** (S; S1 to S4).
   - Acceptance: "Add a machine" names the machine that just connected; a refused plan's error goes when another finding opens;
     Settings no longer names a control that isn't there; a failed sign-out says so and stays on the page.
   - Verify: one test each in `ux.test.tsx`. Files: `onboarding.tsx`, `findings.tsx`, `settings.tsx`, `shell.tsx`, tests.

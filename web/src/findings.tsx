@@ -57,7 +57,7 @@ export function FindingsPage({ search }: { search: RawSearch }) {
   const [showFilters, setShowFilters] = useState(false);
   const moreOn = f.priority.length + Number(f.kev) + Number(f.overdue) + Number(f.ceLate || f.ceSoon) + Number(f.fixable) + Number(!!f.owner || f.noOwner) + Number(!!f.running);
   const [moreOpen, setMoreOpen] = useState(moreOn > 0);
-  const active = moreOn + Number(!!f.asset) + Number(!!f.ecosystem);
+  const active = moreOn + Number(!!f.asset) + Number(!!f.ecosystem) + Number(!!f.pkg) + Number(!!f.vuln);
   useEffect(() => {
     if (text === f.q || question) return; // a question is sent on Ask, not searched literally
     const t = setTimeout(() => set({ q: text.trim() }), 250);
@@ -103,7 +103,7 @@ export function FindingsPage({ search }: { search: RawSearch }) {
   const allQs = filtersToApi({ ...f, fixable: false }, false);
   const all = useQuery({ queryKey: ["findings", "count", allQs], queryFn: () => api<{ total: number }>(`/api/findings/count?${allQs}`), enabled: !f.group && f.fixable, placeholderData: (p) => p });
   // a narrowed list says of how many (DESIGN.md: a filter that hides something says how much)
-  const narrowed = f.priority.length > 0 || f.kev || f.overdue || f.ceLate || f.ceSoon || !!f.asset || !!f.ecosystem || !!f.q || !!f.owner || f.noOwner || !!f.running;
+  const narrowed = f.priority.length > 0 || f.kev || f.overdue || f.ceLate || f.ceSoon || !!f.asset || !!f.ecosystem || !!f.pkg || !!f.vuln || !!f.q || !!f.owner || f.noOwner || !!f.running;
   const baseQs = filtersToApi({ ...parseFilters({}), status: f.status, fixable: false }, false);
   const base = useQuery({ queryKey: ["findings", "count", baseQs], queryFn: () => api<{ total: number }>(`/api/findings/count?${baseQs}`), enabled: !f.group && narrowed && !f.fixable, placeholderData: (p) => p });
   const groups = useQuery({ queryKey: ["findings", "groups", f.group, filterQs], queryFn: () => api<FindingGroupRow[]>(`/api/findings/groups?by=${f.group}&${filterQs}`),
@@ -114,7 +114,7 @@ export function FindingsPage({ search }: { search: RawSearch }) {
   const owners = useMemo(() => ownersOf(assets.data ?? []), [assets.data]);
   const updating = f.group ? groups.isPlaceholderData : list.isPlaceholderData;
   // back to the default view: every open finding, by risk
-  const clearAll = () => { setAsked(false); setText(""); set({ fixable: false, kev: false, overdue: false, ceLate: false, ceSoon: false, q: "", priority: [], asset: "", ecosystem: "", owner: "", noOwner: false, running: "" }); };
+  const clearAll = () => { setAsked(false); setText(""); set({ fixable: false, kev: false, overdue: false, ceLate: false, ceSoon: false, q: "", priority: [], asset: "", ecosystem: "", pkg: "", vuln: "", owner: "", noOwner: false, running: "" }); };
 
   return (
     <div className="flex flex-col gap-4">
@@ -225,6 +225,16 @@ export function FindingsPage({ search }: { search: RawSearch }) {
               <span className="min-w-0 truncate">Distribution: {f.ecosystem}</span> <X className="size-3.5 shrink-0" aria-hidden /><span className="sr-only">(clear distribution filter)</span>
             </button>
           )}
+          {f.pkg && (
+            <button className={clsx(chip(true), "max-w-full")} onClick={() => set({ pkg: "" })}>
+              <span className="min-w-0 truncate">Package: {f.pkg}</span> <X className="size-3.5 shrink-0" aria-hidden /><span className="sr-only">(clear package filter)</span>
+            </button>
+          )}
+          {f.vuln && (
+            <button className={clsx(chip(true), "max-w-full")} onClick={() => set({ vuln: "" })}>
+              <span className="min-w-0 truncate">Vulnerability: {f.vuln}</span> <X className="size-3.5 shrink-0" aria-hidden /><span className="sr-only">(clear vulnerability filter)</span>
+            </button>
+          )}
           {f.asset && (
             <button className={clsx(chip(true), "max-w-full")} onClick={() => set({ asset: "" })}>
               <span className="min-w-0 truncate">Host: {host ?? "…"}</span> <X className="size-3.5 shrink-0" aria-hidden /><span className="sr-only">(clear host filter)</span>
@@ -244,7 +254,7 @@ export function FindingsPage({ search }: { search: RawSearch }) {
       {f.group ? (
         groups.isPending ? <TableSkeleton /> : groups.error ? <ErrorState error={groups.error} retry={() => groups.refetch()} /> : (
           <div aria-busy={updating} className={clsx("transition-opacity", updating && "opacity-60")}>
-            {groups.data.length ? <Groups rows={groups.data} by={f.group} onPick={(key, ecosystem) => { setText(key); set({ q: key, group: "", ecosystem }, true); }} />
+            {groups.data.length ? <Groups rows={groups.data} by={f.group} onPick={(g) => set(f.group === "vuln" ? { vuln: g.key, group: "" } : { pkg: g.key, ecosystem: g.ecosystem ?? "", group: "" }, true)} />
               : <Results rows={[]} f={f} noAssets={assets.data?.length === 0} onClear={clearAll} onClearText={() => { setText(""); set({ q: "" }); }} onShowUnfixable={() => set({ fixable: false })} onPick={() => {}} />}
           </div>
         )
@@ -257,7 +267,7 @@ export function FindingsPage({ search }: { search: RawSearch }) {
       )}
 
       {admin && picked.size > 0 && <div aria-hidden className="h-24" />}
-      {admin && picked.size > 0 && rows && <BulkBar rows={rows.filter((r) => picked.has(r.id))} onClear={() => setPicked(new Set())} onDone={(note) => { setPicked(new Set()); setBulkNote(note); }} />}
+      {admin && picked.size > 0 && rows && <BulkBar rows={rows.filter((r) => picked.has(r.id))} onClear={() => setPicked(new Set())} onKeep={(ids) => setPicked(new Set(ids))} onDone={(note) => { setPicked(new Set()); setBulkNote(note); }} />}
       <FindingDrawer id={f.open} ids={rows?.map((r) => r.id)} total={count.data?.total} more={list.hasNextPage ? () => list.fetchNextPage() : undefined}
         onMove={(open) => set({ open })} onClose={() => set({ open: "" }, true)} />
     </div>
@@ -288,14 +298,14 @@ function ViewControls({ f, set }: { f: FindingsFilters; set: (p: Partial<Finding
 const SORT_OPTIONS: [FindingSort, string][] = [["score", "Highest score"], ["vuln", "Vulnerability"], ["package", "Package"], ["host", "Asset"], ["newest", "Newest"]];
 
 /** One row per vulnerability or package: how far it reaches, and the worst of it. Opening one lists its findings. */
-function Groups({ rows, by, onPick }: { rows: FindingGroupRow[]; by: "vuln" | "package"; onPick: (key: string, ecosystem: string) => void }) {
+function Groups({ rows, by, onPick }: { rows: FindingGroupRow[]; by: "vuln" | "package"; onPick: (g: FindingGroupRow) => void }) {
   return (
     <ul className="flex flex-col divide-y divide-line border border-line bg-surface" aria-label={by === "vuln" ? "Vulnerabilities" : "Packages"}>
       {rows.map((g) => (
         <li key={g.key + (g.ecosystem ?? "")} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-sm md:flex-nowrap">
           <span className="w-[6.75rem] shrink-0"><PriorityPill priority={g.priority} /></span>
           <div className="min-w-0 flex-1 basis-60">
-            <button className={clsx("min-h-[44px] cursor-pointer break-all text-left font-medium underline decoration-line-strong underline-offset-4 hover:decoration-ink md:min-h-0", by === "vuln" && "text-mono font-mono", "min-w-[44px]")} onClick={() => onPick(g.key, by === "package" ? g.ecosystem ?? "" : "")}>
+            <button className={clsx("min-h-[44px] cursor-pointer break-all text-left font-medium underline decoration-line-strong underline-offset-4 hover:decoration-ink md:min-h-0", by === "vuln" && "text-mono font-mono", "min-w-[44px]")} onClick={() => onPick(g)}>
               {by === "vuln" ? g.key : <PackageName name={g.key} />}<span className="sr-only">: list its findings</span>
             </button>
             {by === "package" && g.ecosystem && <span className="ml-2 text-muted">{g.ecosystem}</span>}
@@ -317,7 +327,7 @@ function Results({ rows, total, more, f, noAssets, onClear, onClearText, onShowU
   if (noAssets) {
     return <EmptyState title="No machines yet" action={<Link to="/add" className={clsx(btnQuiet, "no-underline")}>Add a machine <ArrowRight className="size-4" aria-hidden /></Link>}>Findings appear once a machine reports its installed software.</EmptyState>;
   }
-  const narrowed = !!(f.kev || f.overdue || f.ceLate || f.ceSoon || f.priority.length || f.asset);
+  const narrowed = !!(f.kev || f.overdue || f.ceLate || f.ceSoon || f.priority.length || f.asset || f.pkg || f.vuln);
   const filtered = f.q || narrowed || f.fixable || f.status !== "open";
   const why = [f.q && `the search “${f.q}”`, narrowed && "the filters", f.fixable && "Has a fix (it hides findings with no fix yet)"].filter(Boolean);
   return (
@@ -567,7 +577,7 @@ export function FindingDetail({ f }: { f: Finding }) {
             : f.fixed_version && f.plannable === false && <p className="mb-3 text-sm text-muted">{f.refusal ?? "Nimstead can't plan this one: update it with its own updater or by policy."}</p>}
           {refused && f.plannable !== false && <p className="mb-3 text-sm text-muted">This is a production machine, and production remediation is off on this server, so a fix can't be planned here yet. <Link to="/settings" hash="remediation" className="font-medium text-ink underline">How to turn it on</Link></p>}
           <div className="flex flex-wrap items-start gap-2">
-            {(f.fixed_version || f.setting_fix) && !job && f.plannable !== false && !refused && <span data-act="plan"><PlanFixButton ecosystem={f.ecosystem} pkg={f.package} assetIds={[f.asset_id]} /></span>}
+            {(f.fixed_version || f.setting_fix) && !job && f.plannable !== false && !refused && <span data-act="plan"><PlanFixButton key={f.id} ecosystem={f.ecosystem} pkg={f.package} assetIds={[f.asset_id]} /></span>}
             <span data-act="accept" className="contents"><AcceptRisk key={f.id} f={f} /></span>
           </div>
         </>
@@ -807,7 +817,7 @@ function Explain({ id }: { id: string }) {
 }
 
 /** What to do with a selection: plan the fix (one plan per package, on every selected machine) or accept the risk with one reason. */
-function BulkBar({ rows, onClear, onDone }: { rows: Finding[]; onClear: () => void; onDone: (note: { text: string; planned: boolean }) => void }) {
+function BulkBar({ rows, onClear, onKeep, onDone }: { rows: Finding[]; onClear: () => void; onKeep: (ids: string[]) => void; onDone: (note: { text: string; planned: boolean }) => void }) {
   const qc = useQueryClient();
   const [accepting, setAccepting] = useState(false);
   const [reason, setReason] = useState("");
@@ -839,8 +849,21 @@ function BulkBar({ rows, onClear, onDone }: { rows: Finding[]; onClear: () => vo
     },
   });
   const accept = useMutation({
-    mutationFn: () => api<{ accepted: number; skipped: number }>("/api/findings/accept-many", { method: "POST", body: { ids: rows.map((r) => r.id), reason: reason.trim(), days } }),
-    onSuccess: (r) => { setAccepting(false); setReason(""); onDone({ text: `${plural(r.accepted, "finding")} accepted for ${days} days.`, planned: false }); void refresh(qc, "findings"); },
+    mutationFn: async () => {
+      const ids = rows.map((r) => r.id);
+      let accepted = 0;
+      for (let i = 0; i < ids.length; i += 1000) {  // the most the API takes at once
+        try { accepted += (await api<{ accepted: number }>("/api/findings/accept-many", { method: "POST", body: { ids: ids.slice(i, i + 1000), reason: reason.trim(), days } })).accepted; }
+        catch (e) {
+          if (!i) throw e;
+          onKeep(ids.slice(i));  // so trying again sends only what's left
+          throw new Error(`${plural(accepted, "finding")} accepted. The other ${(ids.length - i).toLocaleString("en")} are still selected: ${(e as Error).message}`);
+        }
+      }
+      return accepted;
+    },
+    onSettled: () => void refresh(qc, "findings"),
+    onSuccess: (accepted) => { setAccepting(false); setReason(""); onDone({ text: `${plural(accepted, "finding")} accepted for ${days} days.`, planned: false }); },
   });
   return (
     <div role="region" aria-label="Act on selected findings" className="fixed inset-x-2 bottom-[calc(var(--tabbar-h,3.5rem)+0.5rem)] z-10 flex max-h-[40dvh] flex-wrap items-center gap-x-4 gap-y-2 overflow-y-auto border border-ink bg-surface px-3 py-2 text-sm shadow-[0_6px_16px_var(--shadow)] md:bottom-4 md:left-[calc(var(--sidebar-w)+2rem)] md:right-8">

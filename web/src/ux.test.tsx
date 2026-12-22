@@ -12,7 +12,7 @@ import { foldRuns } from "./evidence";
 import { ApproveDialog, byPackage, PackageList, RemediationPage, RolloutCard, ringFailures, sections } from "./remediation";
 import { AgentUpdateSummary, AssetRow, AssetsPage, Baselines, before, baselineSummary, filterAssets, NotAssessed, UnmanagedDevices } from "./assets";
 import { AttackPathsPage, AttackPathsSummary, CRITICALITY, layoutFlow, linkName, pointText, splitAction, viaLabel, type ChokePoint } from "./paths";
-import { cmdGroup, HelpPanel, Palette } from "./shell";
+import { cmdGroup, HelpPanel, Palette, Shell } from "./shell";
 import { Done, errorLead } from "./ui";
 import { Onboarding, TROUBLESHOOT_AFTER_MS } from "./onboarding";
 import { ApiTokensSection, MfaEnrol, QrCode, UsersSection } from "./people";
@@ -22,13 +22,16 @@ import { EvidencePage } from "./evidence";
 import { LinkCounts, SettingsPage } from "./settings";
 import { linkState } from "./lib";
 
+const navigate = vi.fn();
 // Link keeps its search and hash in the href, so tests can check where a link really goes.
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to, search, hash, className }: { children: ReactNode; to: string; search?: Record<string, string | undefined>; hash?: string; className?: string }) => {
     const qs = new URLSearchParams(Object.entries(search ?? {}).filter((e): e is [string, string] => e[1] !== undefined)).toString();
     return <a href={`${to}${qs ? `?${qs}` : ""}${hash ? `#${hash}` : ""}`} className={className}>{children}</a>;
   },
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigate,
+  Navigate: () => null,
+  Outlet: () => null,
   useRouter: () => ({ latestLocation: { pathname: "/" } }),
   useSearch: () => ({}),
   useRouterState: ({ select }: { select: (r: { location: { pathname: string } }) => unknown }) => select({ location: { pathname: "/" } }),
@@ -148,7 +151,7 @@ it("a job card links its summary to that machine's findings, its host to the mac
   const summary = new URL(screen.getByRole("link", { name: "Upgrade openssl" }).getAttribute("href")!, "http://x");
   expect(summary.pathname).toBe("/findings");
   expect(summary.searchParams.get("asset")).toBe("a1");
-  expect(summary.searchParams.get("q")).toBe("openssl");
+  expect(summary.searchParams.get("package")).toBe("openssl");  // that package only, not every name with it inside
   const host = new URL(screen.getByRole("link", { name: "web-1" }).getAttribute("href")!, "http://x");
   expect(host.pathname).toBe("/assets");  // a name opens that thing's detail (DESIGN.md)
   expect(host.searchParams.get("machine")).toBe("a1");
@@ -182,6 +185,62 @@ it("onboarding shows troubleshooting when no report arrives", async () => {
   expect(screen.getAllByText("doctor").length).toBeGreaterThan(0);
   expect(screen.getByText("/var/lib/nimstead/agent.log")).toBeInTheDocument();
   expect(screen.getByText("C:\\ProgramData\\Nimstead\\agent.log")).toBeInTheDocument();
+});
+
+it("onboarding names the machine that just connected, not the last in the list, and not a device", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const zeta = { id: "h9", kind: "host", hostname: "zeta" }, lamp = { id: "d1", kind: "device", hostname: "192.0.2.7" }, alpha = { id: "h1", kind: "host", hostname: "alpha" };
+  const routes: Record<string, unknown> = { "GET /api/assets": [zeta], "POST /api/enroll-tokens": { token: "nme_t" } };
+  serve(routes);
+  wrap(<Onboarding />);
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  await user.click(await screen.findByRole("radio", { name: /Test machines/ }));
+  await user.click(screen.getByRole("button", { name: "Create install command" }));
+  await screen.findByText(/Waiting for the first report/);
+  routes["GET /api/assets"] = [lamp, zeta];  // a network check found a device meanwhile: not the machine being added
+  await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+  expect(screen.queryByText(/is connected/)).toBeNull();
+  routes["GET /api/assets"] = [alpha, lamp, zeta];  // sorted by name, as the server answers
+  await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+  expect(await screen.findByRole("heading", { name: "alpha is connected" })).toBeInTheDocument();
+});
+
+it("a failed sign-out says so and stays on the page; one that works goes to sign in", async () => {
+  const routes: Record<string, unknown> = { "GET /api/assets": [] };
+  serve(routes);
+  navigate.mockClear();
+  wrap(<Shell />);
+  await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(await screen.findByText(/Couldn't sign you out/)).toHaveAttribute("role", "alert");
+  expect(navigate).not.toHaveBeenCalled();
+  expect(screen.getByText(ME.email)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(screen.queryByText(/Couldn't sign you out/)).toBeNull();
+  routes["POST /api/auth/logout"] = {};
+  await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/signin" }));
+});
+
+it("Settings says where a machine's own maintenance window really is", async () => {
+  serve(SETTINGS_API);
+  wrap(<SettingsPage />);
+  const section = (await screen.findByRole("heading", { name: "Maintenance window" })).closest("section")!;
+  expect(section).toHaveTextContent("A machine can have its own window, which overrides this one. It is set through the API: no page here changes it.");
+  expect(section).not.toHaveTextContent("Assets page");
+});
+
+it("Findings: a refused plan's error goes when another finding opens", async () => {
+  serve({ "POST /api/remediation/jobs/batch": { jobs: [], errors: [{ asset_id: "a1", error: "Not on this machine" }] } });
+  const f = { id: "f1", asset_id: "a1", asset_kind: "host", hostname: "web-1", ecosystem: "Debian:12", package: "openssl", installed_version: "1", fixed_version: "2",
+    vuln_id: "CVE-1", advisory_ids: [], summary: "", cvss: null, epss: null, kev: false, score: 50, priority: "next", reasons: [], status: "open",
+    first_seen: "2026-11-01T00:00:00", last_seen: "2026-11-08T00:00:00", resolved_at: null, due: null, setting_fix: false, rule_evidence: null } as unknown as Finding;
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(meQ.queryKey, ME);
+  const r = render(<QueryClientProvider client={qc}><FindingDetail f={f} /></QueryClientProvider>);
+  await userEvent.click(screen.getByRole("button", { name: /Plan fix/ }));
+  expect(await screen.findByText("Not on this machine")).toBeInTheDocument();
+  r.rerender(<QueryClientProvider client={qc}><FindingDetail f={{ ...f, id: "f2", hostname: "db-1", asset_id: "a2" }} /></QueryClientProvider>);
+  expect(screen.queryByText("Not on this machine")).toBeNull();
 });
 
 it("TOTP setup draws a QR code of the otpauth URI, dark on white in any theme", () => {
@@ -562,6 +621,47 @@ it("Findings: Accept risk opens its form, asks for a reason and records the acce
   await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ reason: "isolated lab box, no network", days: 90 }));
 });
 
+it("Findings: accepting more than 1,000 sends them in parts, and a part that fails keeps the rest selected", async () => {
+  const rows = Array.from({ length: 1500 }, (_, i) => ({ id: `f${i}`, asset_id: "a1", hostname: "web-1", asset_kind: "host", ecosystem: "Debian:12", package: "openssl", installed_version: "1", fixed_version: null,
+    vuln_id: `CVE-${i}`, kev: false, score: 50, priority: "next", reasons: [], status: "open", runtime: null }));
+  let failAt = 2;
+  const parts: string[][] = [];
+  const page = () => {
+    parts.length = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/findings/accept-many") {
+        const { ids } = JSON.parse(String(init!.body)) as { ids: string[] };
+        parts.push(ids);
+        return parts.length === failAt ? new Response(JSON.stringify({ detail: "The server is busy" }), { status: 503 }) : new Response(JSON.stringify({ accepted: ids.length, skipped: 0 }));
+      }
+      if (url.startsWith("/api/findings?")) return new Response(JSON.stringify(url.endsWith("&offset=0") ? rows : []));  // every page at once: jsdom never scrolls to load the next
+      return new Response(JSON.stringify(url.startsWith("/api/findings/count") ? { total: 1500 } : url.startsWith("/api/assets") ? [] : {}));
+    }));
+    return wrap(<FindingsPage search={{ group: "each" }} />);
+  };
+  const selectAll = async () => {
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select all 1,500 loaded findings" }));
+    await userEvent.click(screen.getByRole("button", { name: "Accept risk…" }));
+    await userEvent.type(screen.getByRole("textbox", { name: /Reason/ }), "Not reachable here");
+    await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Accept risk" }));
+  };
+  const r = page();
+  await selectAll();
+  expect(await screen.findByText("1,000 findings accepted. The other 500 are still selected: The server is busy")).toBeInTheDocument();
+  expect(parts.map((p) => p.length)).toEqual([1000, 500]);
+  expect(screen.getByText("500 findings selected")).toBeInTheDocument();
+  failAt = 0;  // the same dialog, still open with its reason, sends only what's left
+  await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Accept risk" }));
+  expect(await screen.findByText("500 findings accepted for 90 days.")).toBeInTheDocument();
+  expect(parts[2]).toEqual(rows.slice(1000).map((x) => x.id));
+  r.unmount();
+
+  page();
+  await selectAll();
+  expect(await screen.findByText("1,500 findings accepted for 90 days.")).toBeInTheDocument();
+  expect(parts.map((p) => p.length)).toEqual([1000, 500]);
+});
+
 it("Findings: a half-typed acceptance doesn't follow you to the next finding, and the help says Fix now starts at 75", async () => {
   serve({});
   const f = { id: "f1", asset_id: "a1", hostname: "web-1", ecosystem: "Debian:12", package: "openssl", installed_version: "1", fixed_version: "2",
@@ -628,6 +728,45 @@ it("Findings: a deadline a few hours gone is overdue, and one later today is due
   expect(container).toHaveTextContent(/\(in 1 day\)$/);
 });
 
+it("Assets: a bulk edit waits for every answer, says which machine it failed on, and Undo covers the ones that changed", async () => {
+  const hosts = [{ ...HOST, id: "h1", hostname: "web-1", criticality: "medium" }, { ...HOST, id: "h2", hostname: "db-1", criticality: "medium" }];
+  const sent: [string, unknown][] = [], refused = new Set(["h2"]);
+  let answer = () => {};
+  const held = new Promise<void>((r) => { answer = r; });
+  serve({ "GET /api/assets": hosts, "GET /api/settings": {} });
+  const read = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    if (init?.method !== "PATCH") return read(url, init);
+    const id = String(url).split("/").at(-1)!;
+    sent.push([id, JSON.parse(String(init.body))]);
+    await held;
+    return refused.has(id) ? new Response(JSON.stringify({ detail: "The server is busy" }), { status: 503 }) : new Response("{}", { status: 200 });
+  });
+  wrap(<AssetsPage />);
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Select web-1" }));
+  await userEvent.click(screen.getByRole("checkbox", { name: "Select db-1" }));
+  const bar = screen.getByRole("region", { name: "Change selected machines" });
+  await userEvent.selectOptions(within(bar).getByRole("combobox", { name: "Criticality" }), "high");
+  await userEvent.click(within(bar).getByRole("button", { name: "Apply to 2 machines" }));
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(screen.queryByText(/^Set criticality high/)).toBeNull();  // nothing is claimed before the answers
+  expect(within(bar).getByRole("button", { name: "Applying…" })).toBeDisabled();
+  answer();
+  expect(await screen.findByText("Set criticality high on 1 of 2 machines.")).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("Not changed: db-1. The server is busy");
+
+  sent.length = 0;
+  refused.add("h1");
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Not changed: web-1. The server is busy"));
+  expect(screen.queryByText(/^Undone/)).toBeNull();
+  refused.clear();
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));  // the one it didn't reach can be tried again
+  expect(await screen.findByText("Undone on 1 machine.")).toBeInTheDocument();
+  expect(sent).toEqual([["h1", { criticality: "medium" }], ["h1", { criticality: "medium" }]]);  // never the machine that hadn't changed
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+});
+
 it("Assets: Undo puts back exactly what the change set, Directory source included", () => {
   const a = { ...HOST, directory_source: false, owner: null } as unknown as Asset;
   expect(before(a, { directory_source: true })).toEqual({ directory_source: false });
@@ -670,6 +809,33 @@ it("Findings opened plainly lists each vulnerability once; a link that narrows i
     await waitFor(() => expect(urls().some((u) => u.startsWith("/api/findings?"))).toBe(true));
     expect(urls().some((u) => u.startsWith("/api/findings/groups"))).toBe(false);
   }
+});
+
+it("Findings: opening a group lists that group only, keeps the other filters, and shows a chip that clears it", async () => {
+  const row = { key: "openssl", findings: 4, hosts: 2, score: 80, kev: false, priority: "fix-now", fixed_version: "2", packages: 1, package: "openssl", vuln_id: "CVE-2026-1234", vulns: 2, ecosystem: "Debian:13" };
+  serve({ "GET /api/findings/groups": [row], "GET /api/findings": [], "GET /api/findings/count": { total: 4 }, "GET /api/assets": [] });
+  const r = wrap(<FindingsPage search={{ group: "package", q: "web-", overdue: "1" }} />);
+  await userEvent.click(await screen.findByRole("button", { name: /openssl: list its findings/ }));
+  const opened = navigate.mock.lastCall![0].search;
+  expect(opened).toMatchObject({ package: "openssl", eco: "Debian:13", q: "web-", overdue: "1", group: undefined });  // the filters the group's count was made with
+  r.unmount();
+
+  // a vulnerability's group spans distributions: the one being looked at stays
+  serve({ "GET /api/findings/groups": [{ ...row, key: "CVE-2026-1234" }], "GET /api/findings": [], "GET /api/assets": [] });
+  const v = wrap(<FindingsPage search={{ group: "vuln", eco: "Debian:13" }} />);
+  await userEvent.click(await screen.findByRole("button", { name: /CVE-2026-1234: list its findings/ }));
+  expect(navigate.mock.lastCall![0].search).toMatchObject({ vuln: "CVE-2026-1234", q: undefined, eco: "Debian:13", group: undefined });
+  v.unmount();
+
+  wrap(<FindingsPage search={{ package: "openssl", vuln: "CVE-2026-1234" }} />);
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => /^\/api\/findings\?.*package=openssl&vuln_id=CVE-2026-1234/.test(String(u)))).toBe(true));
+  expect(screen.getByRole("searchbox", { name: /Search findings/ })).toHaveValue("");  // the box stays a search for part of a name
+  await userEvent.click(screen.getByRole("button", { name: /Package: openssl.*clear package filter/ }));
+  expect(navigate.mock.lastCall![0].search).toMatchObject({ package: undefined, vuln: "CVE-2026-1234" });
+  await userEvent.click(screen.getByRole("button", { name: /Vulnerability: CVE-2026-1234.*clear vulnerability filter/ }));
+  expect(navigate.mock.lastCall![0].search).toMatchObject({ package: "openssl", vuln: undefined });
+  await userEvent.click(screen.getAllByRole("button", { name: "Clear filters" })[0]!);
+  expect(navigate.mock.lastCall![0].search).toMatchObject({ package: undefined, vuln: undefined });
 });
 
 it("Findings: the drawer finds a fix in progress among active jobs only, however many finished jobs there are", async () => {
@@ -911,6 +1077,18 @@ it("devices with no agent: a list that couldn't be read says so, never reads as 
   vi.unstubAllGlobals();
 });
 
+it("Remediation says when older finished fixes aren't shown, and only then", async () => {
+  const done = (n: number) => Array.from({ length: n }, (_, i) => ({ ...job("succeeded"), id: `d${i}`, action_key: `Debian:12|p${i}` }));
+  const page = (jobs: Job[]) => { serve({ "GET /api/remediation/jobs": jobs, "GET /api/assets": [], "GET /api/settings": {}, "GET /api/windows-updates": [] }); return wrap(<RemediationPage />); };
+  const waiting = Array.from({ length: 3 }, (_, i) => ({ ...job("planned"), id: `w${i}`, asset_id: `w${i}` }));
+  const r = page([...waiting, ...done(499)]);
+  await screen.findByRole("heading", { name: /Done/ });
+  expect(screen.queryByText(/Older finished fixes/)).toBeNull();
+  r.unmount();
+  page([...waiting, ...done(500)]);
+  expect(await screen.findByText(/Older finished fixes aren't shown/)).toBeInTheDocument();
+});
+
 it("rollouts: one package across machines shows canary and broad progress, and holds the rest when a canary fails", () => {
   const job = (id: string, asset_id: string, status: Job["status"]) => ({ id, asset_id, status, action_key: "Debian:12|openssl", hostname: asset_id } as Job);
   const assets = [{ id: "c1", ring: 0 }, { id: "b1", ring: 1 }, { id: "b2", ring: 1 }] as Asset[];
@@ -1005,7 +1183,7 @@ it("Fix first names the top fixes it can't plan, with their priority", async () 
     top_actions: [{ ...ACTION, ecosystem: "Maven", package: "org.apache.logging.log4j:log4j-core", plannable: false, kev: true, max_score: 100 }] },
     "GET /api/settings": { production_remediation_allowed: true }, "GET /api/assets": [], "GET /api/coverage": { assessed: 0, inventory_only: 0, not_assessed: [] } });
   wrap(<Home />);
-  expect(await screen.findByRole("link", { name: "log4j-core" })).toHaveAttribute("href", expect.stringMatching(/q=org\.apache\.logging\.log4j/));
+  expect(await screen.findByRole("link", { name: "log4j-core" })).toHaveAttribute("href", expect.stringMatching(/package=org\.apache\.logging\.log4j/));
   expect(screen.getAllByText("Fix now").length).toBeGreaterThan(0);  // its priority as a pill, with KEV beside it
 });
 

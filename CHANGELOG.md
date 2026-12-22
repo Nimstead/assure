@@ -11,6 +11,7 @@ Agent 0.17.0. No database migration.
 - **Some will be late the moment they appear.** Cyber Essentials counts from the vendor's release date, or from the day this server first held the fix, so an old fix is already past its 14 days. The next evidence pack's numbers will move.
 - **If you let Nimstead fix things by itself (auto mode), it may plan and approve fixes for these** on each machine's next report. Canary rings still apply. Alerts are one message per machine, so a large fleet can get one each.
 - Machines that allow fixes report their containers again, so findings on old images may close and new ones open.
+- `deploy/update.sh` now needs `flock` and `tar` on the host, and a rollback needs disk space for a second copy of the database. The update to this release is still run by the script you have, so the protection against an interrupted update starts with the next one.
 - Machines scanned with `--scan-jars` may gain Java findings: archives are now read two levels deep, as in containers.
 
 ### Highlights
@@ -21,6 +22,7 @@ Agent 0.17.0. No database migration.
 - **Windows fixes no longer ask for restart after restart** when other software holds Windows' restart flag, and a checked update is no longer rolled back because reporting it failed.
 - **Single sign-on, invitations and password resets work in the browser again.** Chrome was refused with "Cross-origin request refused".
 - **HTTPS behind a proxy works with one setting**, `NIMSTEAD_PUBLIC_URL`.
+- **An interrupted server update repairs itself.** After a kill, a power cut or Docker going down, the next run of `deploy/update.sh` finishes the update or puts the old version and its data back.
 - **Lists that show what they say.** Opening a package or CVE lists exactly that one, Overdue works in every view, and Remediation never hides a fix in progress.
 
 ### Added
@@ -37,6 +39,7 @@ Agent 0.17.0. No database migration.
 - The CVE List feed reads each day's complete file and looks back about four days. It read about ten hours, so a server that was off longer missed changes. Python's own version numbers are read too.
 
 ### Fixed
+- `deploy/update.sh`: an update cut short could leave the server down, or the new version running without a verdict. The next run now finishes or undoes it. A failed rollback is tried again, a new version that answers is never rolled back, and a database replaced by hand is never restored over (DECISIONS 206).
 - The sign-in page's single sign-on form, and the pages opened from invitation, sign-up, password reset and alert confirmation emails, were refused as coming from another site. A privacy header made browsers leave their address out. It is now `Referrer-Policy: same-origin`; other sites still get nothing.
 - Behind an HTTPS proxy that Assure doesn't trust, every change made in the browser was refused. The `https` address in `NIMSTEAD_PUBLIC_URL` is now accepted, and its `http` form never is. The HTTPS guide says how to find the proxy's address for `FORWARDED_ALLOW_IPS`, which sign-in limits still need.
 - One fixed copy of a package closed its finding even when another copy couldn't be read. It now stays open and says why.

@@ -6,6 +6,7 @@ import zipfile
 import httpx
 import pytest
 from sqlalchemy import func, select
+from test_api import user
 
 from nimstead.db import Advisory, Asset, Epss, Kev, make_sessionmaker
 from nimstead.feeds import sync_epss, sync_kev, sync_osv
@@ -127,10 +128,63 @@ def test_osv_only_keeps_releases_in_use():
     assert {a.ecosystem for a in s.scalars(select(Advisory))} == {"Ubuntu:24.04"}
 
 
+def named(id, modified, *pkgs):
+    """A record naming (ecosystem, package, fixed version)."""
+    return {"id": id, "modified": modified, "aliases": ["CVE-2026-7"], "affected": [
+        {"package": {"ecosystem": e, "name": n}, "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": f}]}]} for e, n, f in pkgs]}
+
+
+def test_a_package_a_record_no_longer_names_is_withdrawn_and_only_that(caplog):
+    s = make_sessionmaker("sqlite://")()
+    deb = [("Debian:12", "flask", "3.1"), ("Debian:11", "flask", "2.9"), ("Debian:11", "flask-evil", "2.9")]
+
+    def sync(*recs):
+        n = sync_osv(s, ["Debian"], client(zip_of(*recs)), only={"Debian:12"})
+        s.expire_all()
+        return n, {(a.ecosystem, a.package): bool(a.record.get("withdrawn")) for a in s.scalars(select(Advisory).where(Advisory.id == "D-1"))}
+    sync_osv(s, ["Debian"], client(zip_of(named("D-1", "2026-01-01", *deb), named("D-2", "2026-01-01", *deb))))  # when both releases were in use
+    seen = s.get(Advisory, ("D-1", "Debian:12", "flask")).fix_seen
+    corrected = named("D-1", "2026-02-01", ("Debian:12", "flask-evil", "3.1"), ("Debian:11", "flask-evil", "2.9"))  # every name for Debian 12 changed
+    other = named("D-2", "2026-01-01", *deb)
+    n, rows = sync(corrected, other)
+    assert n["inserted"] == 1 and n["updated"] == 1
+    assert rows == {("Debian:12", "flask"): True, ("Debian:12", "flask-evil"): False,
+                    ("Debian:11", "flask"): False, ("Debian:11", "flask-evil"): False}  # Debian 11 isn't in use: not this run's to judge
+    assert s.get(Advisory, ("D-1", "Debian:12", "flask")).fix_seen == seen
+    assert not s.get(Advisory, ("D-2", "Debian:12", "flask")).record.get("withdrawn")  # another record's own row
+    assert sync(corrected, other)[0] == {"inserted": 0, "updated": 0, "skipped": 2}  # nothing is written twice
+    _, rows = sync(named("D-1", "2026-03-01", *deb), other)
+    assert rows["Debian:12", "flask"] is False  # named again: live again
+    assert sync(other)[1]["Debian:12", "flask"] is False  # a record missing from the file says nothing (a file cut short)
+
+
+def test_a_feed_that_renames_a_whole_release_withdraws_nothing(caplog):
+    """Most rows dropped at once is a change of naming upstream, not thousands of corrections: closing their findings would be wrong."""
+    s = make_sessionmaker("sqlite://")()
+    sync_osv(s, ["Debian"], client(zip_of(*(named(f"D-{i}", "2026-01-01", ("Debian:12", "openssl", "3.1")) for i in range(60)))), only={"Debian:12"})
+    n = sync_osv(s, ["Debian"], client(zip_of(*(named(f"D-{i}", "2026-02-01", ("Debian:bookworm", "openssl", "3.1")) for i in range(60)))), only={"Debian:12"})
+    assert n["updated"] == 0 and not any(a.record.get("withdrawn") for a in s.scalars(select(Advisory))) and "60 of 60" in caplog.text
+
+
+def test_a_finding_closes_once_its_advisory_no_longer_names_the_package(env):
+    from test_engine_apps import SCANNED, app_doc, pypi
+    from test_engine_linux import _deb_host
+
+    from nimstead.db import Finding
+    from nimstead.scan import rescan
+    c, s = user(env), make_sessionmaker(env)()
+    sync_osv(s, ["PyPI"], client(zip_of(named("GHSA-1", "2026-01-01", ("PyPI", "flask", "9.0"), ("PyPI", "flask-evil", "9.0")))), only={"PyPI"})
+    aid, _ = _deb_host(c, app_doc(pypi("flask", "3.0.0", source="/srv/a"), lines={**SCANNED, "python_packages": {"state": "ok", "count": 1}}))
+    f = select(Finding.status).where(Finding.asset_id == aid, Finding.package == "flask")
+    assert s.scalar(f) == "open"
+    s.rollback()
+    sync_osv(s, ["PyPI"], client(zip_of(named("GHSA-1", "2026-02-01", ("PyPI", "flask-evil", "9.0")))), only={"PyPI"})
+    rescan(s, s.get(Asset, aid), inventory_received=False)
+    assert s.scalar(f) == "resolved"
+
+
 def test_a_suse_enterprise_host_is_judged_by_its_modules_notices(env):
     """SLES 15 SP7 and 16.0 as they report (sandbox/last_run_rpm_names.json), with notices named as SUSE names them."""
-    from test_api import user
-
     from nimstead.db import Finding
     from nimstead.scan import rescan
     c, s = user(env), make_sessionmaker(env)()
@@ -155,7 +209,6 @@ def test_a_suse_enterprise_host_is_judged_by_its_modules_notices(env):
 
 def test_the_hourly_rematch_reads_each_host_as_it_is_now(env, monkeypatch):
     """A host that reports while the run is going is re-matched with the facts it just sent, not the ones the run began with."""
-    from test_api import user
     from test_neighbours import Manuf, agent
 
     from nimstead import feeds

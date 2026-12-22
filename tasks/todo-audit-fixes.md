@@ -51,7 +51,7 @@ M three to five.
   - Verify: `test_engine_linux.py`, `test_engine_apps.py`, `test_winapps.py`; the plan's check 3, counts written here.
   - Files: `api/src/nimstead/scan.py`, `api/tests/test_engine_linux.py`. Depends on: T3 (same file).
 
-- [ ] **T5 A package dropped from an advisory is withdrawn** (S; F15). `feeds.sync_osv`.
+- [x] **T5 A package dropped from an advisory is withdrawn** (S; F15). `feeds.sync_osv`.
   - Acceptance: a record corrected from `flask` and `flask-evil` to `flask-evil` alone marks the `flask` row withdrawn, and
     its finding closes at the next re-match.
   - Acceptance: also when every name changes (Rocky, source to binary); an unchanged feed writes nothing on the next run;

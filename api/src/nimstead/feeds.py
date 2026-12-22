@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import zipfile
+from collections import defaultdict
 from datetime import timedelta
 from urllib.parse import quote
 
@@ -137,7 +138,9 @@ def sync_osv(session: Session, ecosystems: list[str], client=None, batch: int = 
     ecosystems contains top-level directory names. only optionally selects exact
     normalized ecosystems across each ZIP. An empty set keeps no rows.
     batch triggers a commit after that many pending rows. Every ZIP also ends with
-    a commit. Unchanged modified text skips content changes. Absent rows remain.
+    a commit. Unchanged modified text skips content changes. A record absent from the ZIP
+    keeps its rows. One that changed and no longer names a package has that package's row
+    marked withdrawn, counted as updated.
     client optionally supplies HTTP transport. ZIP bytes stream to a temporary file.
     Download, ZIP, JSON, field and database errors propagate without an automatic
     rollback here. Earlier commits survive, including unrelated pending changes."""
@@ -147,10 +150,16 @@ def sync_osv(session: Session, ecosystems: list[str], client=None, batch: int = 
         like = Advisory.ecosystem.like(top.replace("%", "") + ":%")
         # A record is in the zip of every ecosystem it affects (a GHSA naming a PyPI and an npm package is in both), so what's
         # stored is known for every ecosystem this pass writes, or the second zip inserts the first's rows again (seen: npm after PyPI)
-        # ponytail: whole ecosystem's (id, eco, pkg)->modified map in RAM (~100 B/row, fine to ~1M rows)
-        have = {(i, e, p): m for i, e, p, m in session.execute(
-            select(Advisory.id, Advisory.ecosystem, Advisory.package, Advisory.modified)
-            .where((Advisory.ecosystem == top) | like | Advisory.ecosystem.in_(sorted(only or ()))))}
+        # shortcut: whole ecosystem's id -> {(eco, pkg): modified} map in RAM (~300 B/row, fine to ~1M rows); stream it in id order past that
+        have: dict[str, dict] = defaultdict(dict)
+        for i, e, p, m in session.execute(select(Advisory.id, Advisory.ecosystem, Advisory.package, Advisory.modified)
+                                          .where((Advisory.ecosystem == top) | like | Advisory.ecosystem.in_(sorted(only or ())))):
+            have[i][e, p] = m
+
+        def keep(eco, top=top):  # unfiltered: this zip's own ecosystem only
+            return eco in only if only is not None else eco.split(":", 1)[0] == top
+        stored = sum(keep(e) for rows in have.values() for e, _ in rows)
+        dropped: dict[tuple, str] = {}  # (id, eco, pkg) -> the modified of the record that no longer names it
         ins: list[dict] = []
         upd: list[dict] = []
 
@@ -164,23 +173,32 @@ def sync_osv(session: Session, ecosystems: list[str], client=None, batch: int = 
                     if not name.endswith(".json"):
                         continue
                     rec = json.loads(z.read(name))
+                    was, modified = have.pop(rec["id"], {}), rec.get("modified", "")
                     for eco, pkg, out in _rows(rec):
-                        keep = eco in only if only is not None else eco.split(":", 1)[0] == top  # unfiltered: this zip's own ecosystem only
-                        if not keep:
+                        old = was.pop((eco, pkg), None)
+                        if not keep(eco):
                             continue
-                        key = (rec["id"], eco, pkg)
-                        row = {"id": rec["id"], "ecosystem": eco, "package": pkg,
-                               "modified": rec.get("modified", ""), "record": out}
-                        if key not in have:
+                        row = {"id": rec["id"], "ecosystem": eco, "package": pkg, "modified": modified, "record": out}
+                        if old is None:
                             ins.append(row)
                             n["inserted"] += 1
-                        elif have[key] != row["modified"]:
+                        elif old != modified:
                             upd.append(row)
                             n["updated"] += 1
                         else:
                             n["skipped"] += 1
+                    dropped.update({(rec["id"], *k): modified for k, old in was.items() if old != modified and keep(k[0])})
                     if len(ins) + len(upd) >= batch:
                         _flush(session, ins, upd)
+        if len(dropped) > max(50, stored // 4):  # corrections are few: this is a change of naming, and closing its findings would be wrong
+            log.error("%s: this run would withdraw %d of %d advisory rows: refused, they stay", top, len(dropped), stored)
+            dropped = {}
+        keys = sorted(dropped)
+        for i in range(0, len(keys), 300):  # stay under SQL parameter limits
+            upd += [{"id": a, "ecosystem": e, "package": p, "modified": dropped[a, e, p], "record": {**rec, "withdrawn": dropped[a, e, p] or True}}
+                    for a, e, p, rec in session.execute(select(Advisory.id, Advisory.ecosystem, Advisory.package, Advisory.record)
+                                                        .where(tuple_(Advisory.id, Advisory.ecosystem, Advisory.package).in_(keys[i:i + 300])))]
+        n["updated"] += len(keys)
         _flush(session, ins, upd)
     return n
 

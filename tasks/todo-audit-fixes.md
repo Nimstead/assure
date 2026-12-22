@@ -115,7 +115,7 @@ M three to five.
 
 ## Phase 3: server upkeep
 
-- [ ] **T12 An interrupted update recovers by itself** (M; F6). `deploy/update.sh`: marker before the checkout, rollback as a
+- [x] **T12 An interrupted update recovers by itself** (M; F6). `deploy/update.sh`: marker before the checkout, rollback as a
   function.
   - Acceptance: killed while building, or after the app was stopped: the next run goes back to the old version, starts it,
     records why, and then offers the update again.

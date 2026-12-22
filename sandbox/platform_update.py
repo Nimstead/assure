@@ -1,9 +1,11 @@
 """Signed updates end to end, in a disposable WSL Debian distro (DECISIONS 31-32). Destroyed after.
 
 Builds a git history from this working tree with test release keys (Ed25519 and SLH-DSA) pinned in the agent, and four releases above it:
-  A (running)  ->  C: forged signature  ->  D: migrates the database, then fails to start  ->  B: good, newer agent
+  A (running)  ->  C: forged signature  ->  D: migrates the database, then fails to start  ->  B: good, newer agent  ->  E: good
 then proves, with the real Docker Compose install and the real agent:
   - deploy/update.sh refuses C and changes nothing;
+  - killed (kill -9) during the build, after the app was stopped, after D started and twice during its rollback, the next run
+    puts A back with its data; killed after E started and again before feeds did, the next runs finish the update;
   - D is rolled back: the old version is healthy again and the database is the backup (D's table is gone);
   - B installs, and is healthy on the new version;
   - the agent enrolled on A replaces itself with B's agent at its next run, through the server.
@@ -113,7 +115,7 @@ release() {  # release TAG [CHANNEL]: commit, tag, sign with the pinned key for 
   python3 scripts/sign_release.py sign --tag "$1" --commit "$(git rev-parse "$1^{commit}")" --channel "${2:-preview}" --out "/rel/releases/download/$1" >/dev/null
 }
 inc() { echo "$1" | awk -F. -v n="$2" '{print $1"."$2"."$3+n}'; }
-A=$BASE; C=$(inc "$BASE" 1); D=$(inc "$BASE" 2); B=$(inc "$BASE" 3)
+A=$BASE; C=$(inc "$BASE" 1); D=$(inc "$BASE" 2); B=$(inc "$BASE" 3); E=$(inc "$BASE" 4)
 release "v$A"
 bump "$C"; release "v$C"
 head -c 64 /dev/urandom | base64 -w0 > "/rel/releases/download/v$C/release.json.sig"   # forged: not the pinned key
@@ -149,11 +151,50 @@ OLDAGENT=$(sed -n 's/^AGENT_VERSION = "\(.*\)".*/\1/p' agent/nimstead_agent.py)
 NEWAGENT=$(echo "$OLDAGENT" | awk -F. '{print $1"."$2"."$3+1}')
 sed -i "s/^AGENT_VERSION = \"$OLDAGENT\"/AGENT_VERSION = \"$NEWAGENT\"/" agent/nimstead_agent.py
 release "v$B" beta
+bump "$E"; release "v$E"
 git tag v99.0.0-rc1 HEAD   # not a release: must never be picked, or block updates
 git clone -q --bare /src /origin.git
 git clone -q /origin.git /app && cd /app && git -c advice.detachedHead=false checkout -q "v$A"
-echo "VERSIONS $A $C $D $B $OLDAGENT $NEWAGENT"
+echo "VERSIONS $A $C $D $B $E $OLDAGENT $NEWAGENT"
 """
+
+# In front of docker and docker-compose on PATH: KILL="before|during|after TEXT" kills update.sh (kill -9) at the first command
+# with TEXT in it. The command itself still ends, as Docker's do.
+KILLER = r"""
+mkdir -p /root/kill
+cat > /root/kill/docker <<'SH'
+#!/bin/sh
+real=/usr/bin/$(basename "$0")
+case "$*" in *"${KILL#* }"*) ;; *) exec "$real" "$@" ;; esac
+case "$KILL" in
+  before*) pkill -9 -f 'sh deploy/update.sh' ;;
+  during*) "$real" "$@" & sleep 2; pkill -9 -f 'sh deploy/update.sh'; wait ;;
+  after*) "$real" "$@"; pkill -9 -f 'sh deploy/update.sh' ;;
+esac
+SH
+chmod +x /root/kill/docker
+ln -sf docker /root/kill/docker-compose
+"""
+
+
+def serving(version):
+    """Wait until /api/health answers for version."""
+    for _ in range(60):
+        rc, out = wsl("curl -sf http://localhost:8000/api/health", check=False)
+        if rc == 0 and json.loads(out)["version"] == version:
+            return
+        time.sleep(2)
+    raise AssertionError(f"{version} isn't serving: {out}")
+
+
+def host_state():
+    """What an interrupted update may have left: running containers, checkout, marker, last outcome, database tables."""
+    return wsl("cd /app; docker ps --format '{{.Names}} {{.Image}}' | sort; git rev-parse HEAD; git status --porcelain; cat deploy/.update-state deploy/last-update.json 2>/dev/null; "
+               "docker-compose exec -T db psql -U nimstead -d nimstead -tAc \"select count(*) from pg_tables where schemaname = 'public'\"")
+
+
+def last_update():
+    return json.loads(wsl("cat /app/deploy/last-update.json"))
 
 
 def main() -> int:
@@ -175,8 +216,8 @@ def main() -> int:
         tar = "/mnt/" + str(TMP / "src.tar").replace(":", "").replace("\\", "/")
         tar = tar[:6].lower() + tar[6:]
         wsl(f"mkdir /src && tar -xf '{tar}' -C /src")
-        a, c, d, b, old_agent, new_agent = next(ln for ln in wsl(BUILD_HISTORY).splitlines() if ln.startswith("VERSIONS ")).split()[1:]
-        step("release history built: test key pinned, releases signed", running=a, forged=c, broken=d, good=b, agents=[old_agent, new_agent])
+        a, c, d, b, e, old_agent, new_agent = next(ln for ln in wsl(BUILD_HISTORY).splitlines() if ln.startswith("VERSIONS ")).split()[1:]
+        step("release history built: test key pinned, releases signed", running=a, forged=c, broken=d, good=b, next=e, agents=[old_agent, new_agent])
         wsl("cd /rel && (nohup python3 -m http.server 9000 >/var/log/rel.log 2>&1 &); sleep 1")
 
         t0 = time.time()
@@ -220,8 +261,53 @@ def main() -> int:
         wsl("rm /app/compose.override.yaml")
         step("untracked compose.override.yaml refused", output=out.strip().splitlines()[-1])
 
+        def broken_table():
+            return wsl("cd /app && docker-compose exec -T db psql -U nimstead -d nimstead -tAc \"select to_regclass('broken_probe')\"").strip()
+
+        def killed(at, to):
+            """Run the update to a version, killed at a docker command; then a dry run, which must change nothing."""
+            rc, out = wsl(f"cd /app && export KILL='{at}' PATH=/root/kill:$PATH NIMSTEAD_REPO_URL=http://localhost:9000 NIMSTEAD_HEALTH_TRIES=6; sh deploy/update.sh --to v{to}",
+                          check=False, timeout=3600)
+            assert rc in (-9, 9, 137), (rc, out)
+            wsl("flock /app/deploy/.update.lock true", timeout=3600)  # the docker command it left running holds the lock until it ends
+            time.sleep(20)  # a started release finishes its migrations
+            before = host_state()
+            rc, out = wsl(f"{upd} --dry-run", check=False)
+            assert rc == 0 and host_state() == before, (out, before, host_state())
+            return before
+
+        # the next run follows stable, where nothing is offered: what it does is the recovery alone
+        recover = f"{base} NIMSTEAD_UPDATE_CHANNEL=stable NIMSTEAD_HEALTH_TRIES=12 sh deploy/update.sh"
+        wsl(KILLER)
+        killed("during build", d)
+        assert health()["version"] == a and wsl("cd /app && git describe --tags").strip() == f"v{a}"
+        rc, out = wsl(recover, check=False, timeout=3600)
+        assert rc == 0 and "up to date" in out and health()["version"] == a and assets("/root/jar") == before, out
+        step("killed during the build: the old version still serves from its own checkout, nothing to undo", output=out.strip().splitlines()[-1])
+
+        left = killed("after stop app feeds", d)
+        assert "stopping " in left and wsl("curl -s http://localhost:8000/api/health", check=False)[0] != 0, left
+        rc, out = wsl(recover, check=False, timeout=3600)
+        serving(a)
+        status = last_update()
+        assert rc == 0 and status["outcome"] == "refused" and "cut short" in status["error"] and assets("/root/jar") == before, (out, status)
+        step("killed after the app was stopped: the next run started the old version again and recorded why", error=status["error"],
+             output=out.strip().splitlines())
+
+        for at, phase in (("after up -d app", "started"), ("before alter database", "rollback"), ("after alter database", "rollback")):
+            left = killed(at, d)
+            assert f"{phase} " in left and wsl("curl -s http://localhost:8000/api/health", check=False)[0] != 0, left
+            table = broken_table()
+            rc, out = wsl(recover, check=False, timeout=3600)
+            status = last_update()
+            assert rc == 1 and status["outcome"] == "rolled_back" and health()["version"] == a and broken_table() == "" and assets("/root/jar") == before, (out, status)
+            assert wsl("cd /app && git describe --tags && git status --porcelain && (ls deploy/.update-state 2>/dev/null || true)").split() == [f"v{a}"]
+            step(f"killed {at}: the next run put the old version and its database back", broken_table_when_killed=table or "absent",
+                 databases=wsl("cd /app && docker-compose exec -T db psql -U nimstead -d postgres -tAc 'select datname from pg_database'").split(),
+                 error=status["error"][:200])
+
         rc, out = wsl(f"{upd} --to v{d}", check=False, timeout=3600)
-        probe = wsl("cd /app && docker-compose exec -T db psql -U nimstead -d nimstead -tAc \"select to_regclass('broken_probe')\"").strip()
+        probe = broken_table()
         status = json.loads(wsl("cat /app/deploy/last-update.json"))
         sign_in(email, password, "/root/jar2")
         after = assets("/root/jar2")
@@ -254,9 +340,20 @@ def main() -> int:
         out = wsl("sleep 31; python3 -I /usr/local/lib/nimstead/nimstead_agent.py --insecure-http report 2>&1")  # inventory rate limit
         assert "updated" not in out, out
         step("next run: already current, no update", output=out.strip().splitlines())
+
+        left = killed("after up -d app", e)
+        assert "started " in left, left
+        rc, out = wsl("cd /app && export KILL='before up -d feeds' PATH=/root/kill:$PATH; sh deploy/update.sh", check=False, timeout=3600)
+        left = host_state()
+        assert "healthy " in left and "feeds" not in left, (out, left)
+        rc, out = wsl(recover, check=False, timeout=3600)
+        status, left = last_update(), host_state()
+        assert rc == 0 and status["outcome"] == "updated" and status["from"] == b and health()["version"] == e and "feeds" in left, (out, status, left)
+        assert assets("/root/jar2") and wsl("ls /app/deploy/.update-state", check=False)[0] != 0
+        step("good release killed after it started, and again before feeds did: the next runs finished the update", health=health(), last_update=status)
         result, rc = {"result": "PASS", "steps": steps}, 0
-    except Exception as e:
-        result, rc = {"result": "FAIL", "error": str(e)[-4000:], "steps": steps}, 1
+    except Exception as ex:
+        result, rc = {"result": "FAIL", "error": str(ex)[-4000:], "steps": steps}, 1
     finally:
         if keepalive:
             keepalive.kill()

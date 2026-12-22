@@ -363,3 +363,177 @@ def test_update_sh_remembers_a_rolled_back_release_through_a_later_refusal(tmp_p
     r, after = run_update_sh(tmp_path, last, origin=str(tmp_path / "gone"))
     assert r.returncode == 1 and "git fetch failed" in r.stderr, r.stdout + r.stderr
     assert after == last
+
+
+# Docker, faked: $SIM/app and $SIM/feeds name the version each container runs, $SIM/db is the database. 0.9.2 migrates it, which
+# 0.9.1 can't start on. KILL="before|after TEXT": kill -9 update.sh at the first command with TEXT in it.
+FAKE_DOCKER = r"""#!/bin/sh
+V=$(sed -n 's/^version = "\(.*\)"$/\1/p' api/pyproject.toml)
+act() {
+  case "$*" in
+    *" stop app feeds") rm -f "$SIM/app" "$SIM/feeds" ;;
+    *" up -d"*)
+      case "$*" in *" feeds") ;; *) echo "$V" > "$SIM/app"; [ "$V" = 0.9.1 ] || grep -q migrated "$SIM/db" || echo migrated >> "$SIM/db" ;; esac
+      case "$*" in *" app") ;; *) echo "$V" > "$SIM/feeds"; echo "$V" >> "$SIM/feeds.log" ;; esac ;;
+    *" pg_dump "*) cat "$SIM/db" ;;
+    *" pg_restore "*) cat > "$SIM/restored" ;;
+    *"alter database"*) mv "$SIM/restored" "$SIM/db" ;;
+    *dropdb*) rm -f "$SIM/restored" ;;
+    *api/health*)
+      [ -f "$SIM/app" ] && [ "$(cat "$SIM/app")" != "$BROKEN" ] || exit 1
+      case "$(cat "$SIM/app")" in 0.9.1) ! grep -q migrated "$SIM/db" || exit 1 ;; esac
+      case "$*" in *"'$(cat "$SIM/app")'"*) ;; *) exit 1 ;; esac ;;
+    *" exec -T app "*) [ -f "$SIM/app" ] ;;
+  esac
+}
+case "$*" in
+  *"${KILL#* }"*)
+    [ "${KILL%% *}" = before ] || act "$@"
+    kill -9 "$(cat "$SIM/pid")"
+    exit 1 ;;
+esac
+act "$@"
+"""
+
+
+@pytest.fixture
+def host(tmp_path):
+    """An install running 0.9.1 with 0.9.2 signed and released. host.run(*args, kill=..., broken=...) runs update.sh."""
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+    from pathlib import Path
+    from types import SimpleNamespace
+    repo, fake, sim = tmp_path / "repo", tmp_path / "bin", tmp_path / "sim"
+    for d in (repo / "deploy", repo / "api", repo / "agent", fake, sim):
+        d.mkdir(parents=True)
+    root = Path(__file__).parents[2]
+    shutil.copy(root / "deploy" / "update.sh", repo / "deploy" / "update.sh")
+    shutil.copy(root / ".gitignore", repo / ".gitignore")
+    agent = "import sys\nprint(open(sys.argv[2]).read())\n"  # stands in for verify-release: test_agent_slhdsa has the real one
+    (repo / "agent" / "nimstead_agent.py").write_text(agent, newline="\n")
+    git = lambda *a: subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *a], cwd=repo, check=True,  # noqa: E731
+                                    capture_output=True, text=True).stdout.strip()
+    git("init", "-q")
+    for v in ("0.9.1", "0.9.2"):
+        (repo / "api" / "pyproject.toml").write_text(f'[project]\nversion = "{v}"\n', newline="\n")
+        git("add", ".")
+        git("commit", "-qm", v)
+        git("tag", "v" + v)
+    (repo / "new-in-0.9.2").touch()
+    git("add", ".")
+    git("commit", "-q", "--amend", "-m", "0.9.2")
+    git("tag", "-f", "v0.9.2")
+    git("remote", "add", "origin", str(repo))
+    git("checkout", "-q", "v0.9.1")
+    (sim / "release.json").write_text(json.dumps({"version": "0.9.2", "channel": "stable", "commit": git("rev-parse", "v0.9.2^{commit}"),
+                                                  "agent_sha256": hashlib.sha256(agent.encode()).hexdigest()}))
+    (sim / "curl").write_text("")
+    for name, text in {"docker": FAKE_DOCKER, "flock": "#!/bin/sh\nexit 0\n", "sleep": "#!/bin/sh\nexit 0\n",
+                       "curl": '#!/bin/sh\ncase "$2" in *.json) cp "$SIM/release.json" "$4" ;; *.json.sig) echo sig > "$4" ;; *) exit 22 ;; esac\n'}.items():
+        (fake / name).write_text(text, newline="\n")
+        (fake / name).chmod(0o755)
+    for f, text in {"app": "0.9.1", "feeds": "0.9.1", "db": "data", "feeds.log": ""}.items():
+        (sim / f).write_text(text + "\n", newline="\n")
+
+    def run(*args, kill="never never", broken=""):
+        env = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "SIM": sim.as_posix(), "KILL": kill, "BROKEN": broken,
+               "NIMSTEAD_HEALTH_TRIES": "2"}
+        return subprocess.run(["sh", "-c", 'echo $$ > "$SIM/pid"; exec sh deploy/update.sh "$@"', "sh", *args], cwd=repo, env=env,
+                              capture_output=True, text=True, timeout=120)
+
+    def state():
+        return {f: (sim / f).read_text().split() if (sim / f).exists() else None for f in ("app", "feeds", "db")}
+
+    return SimpleNamespace(run=run, state=state, sim=sim, repo=repo, git=git, marker=repo / "deploy" / ".update-state",
+                           last=lambda: json.loads((repo / "deploy" / "last-update.json").read_text()))
+
+
+@needs_sh
+@pytest.mark.parametrize("kill, app, recorded", [
+    ("before build", "0.9.1", None),  # the old version still serves, from its own checkout: nothing to put back
+    ("after stop app feeds", None, "refused"),
+    ("before pg_dump", None, "refused"),
+    ("after pg_dump", None, "refused"),
+    ("after up -d app", "0.9.2", "updated"),
+    ("before up -d feeds", "0.9.2", "updated"),
+    ("after up -d feeds", "0.9.2", "updated"),
+])
+def test_update_sh_recovers_from_being_killed(host, kill, app, recorded):
+    """Killed anywhere, the next run leaves a whole install: before the new version started, the old one runs again and the
+    update is offered again; after it, a healthy one is finished. No data is lost either way."""
+    assert host.run(kill=kill).returncode != 0
+    assert (host.state()["app"] or [None])[0] == app
+    before = host.state(), host.git("rev-parse", "HEAD"), host.git("status", "--porcelain", "--ignored")
+    assert host.run("--dry-run").returncode == 0
+    assert (host.state(), host.git("rev-parse", "HEAD"), host.git("status", "--porcelain", "--ignored")) == before  # a dry run changes nothing
+
+    r = host.run("--to", "v0.9.9")  # no such release: only the recovery happens
+    if recorded == "refused":
+        assert host.state() == {"app": ["0.9.1"], "feeds": ["0.9.1"], "db": ["data"]}, r.stdout + r.stderr
+        assert "cut short" in r.stdout and "0.9.1 is running again" in r.stdout
+    r = host.run()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert host.state() == {"app": ["0.9.2"], "feeds": ["0.9.2"], "db": ["data", "migrated"]}, r.stdout + r.stderr
+    assert host.last()["outcome"] == "updated" and host.last()["from"] == "0.9.1" and not host.marker.exists()
+    assert host.git("rev-parse", "HEAD") == host.git("rev-parse", "v0.9.2^{commit}") and not host.git("status", "--porcelain")
+
+
+@needs_sh
+@pytest.mark.parametrize("kill", ["after up -d app", "before pg_restore", "after pg_restore", "before alter database", "after alter database",
+                                  "after up -d --build"])
+def test_update_sh_finishes_a_rollback_that_was_killed(host, kill):
+    """The new version never gets healthy. Wherever the run is killed, the next one ends on the old version with its backup,
+    and doesn't restore it again over what agents have sent the old version since."""
+    assert host.run(kill=kill, broken="0.9.2").returncode != 0
+    expected = ["data"]
+    if kill == "after up -d --build":  # the old version was already serving again
+        assert host.state()["app"] == ["0.9.1"]
+        with (host.sim / "db").open("a", newline="\n") as f:
+            f.write("inventory\n")
+        expected.append("inventory")
+    r = host.run(broken="0.9.2")
+    assert r.returncode == 1 and host.last()["outcome"] == "rolled_back" and host.last()["to"] == "0.9.2", r.stdout + r.stderr
+    assert host.state() == {"app": ["0.9.1"], "feeds": ["0.9.1"], "db": expected}, r.stdout + r.stderr
+    assert "0.9.2" not in (host.sim / "feeds.log").read_text().split()  # it signs ledger checkpoints: never before a rollback
+    assert host.git("rev-parse", "HEAD") == host.git("rev-parse", "v0.9.1^{commit}") and not host.git("status", "--porcelain")
+    assert not host.marker.exists()
+    assert "skipping v0.9.2: it was rolled back" in host.run().stdout
+
+
+@needs_sh
+def test_update_sh_never_restores_on_a_marker_it_cant_trust(host):
+    """A damaged marker, or one from a checkout someone has since moved on by hand, is refused: nothing is restored."""
+    assert host.run(kill="before pg_restore", broken="0.9.2").returncode != 0
+    whole, was = host.marker.read_text(), host.state()
+    other = host.git("commit-tree", "HEAD^{tree}", "-m", "elsewhere")
+    for marker, head in (("", None), (whole[:30], None), (whole[:-12], None), (whole.replace("rollback", "healthy"), None), ("started $(id) ; x\n", None), (whole, other)):
+        host.marker.write_text(marker, newline="\n")
+        if head:
+            host.git("checkout", "-q", head)
+        r = host.run()
+        assert r.returncode == 1 and "deploy/.update-state" in r.stderr and host.state() == was, (marker, r.stdout + r.stderr)
+
+
+@needs_sh
+def test_update_sh_leaves_a_database_restored_by_hand_alone(host):
+    """Someone finished the rollback by hand and the old version has run since: the old marker must not undo that."""
+    assert host.run(kill="before pg_restore", broken="0.9.2").returncode != 0
+    host.git("checkout", "-qf", "v0.9.1")
+    for f, text in {"app": "0.9.1", "feeds": "0.9.1", "db": "data\nweeks-of-inventories"}.items():
+        (host.sim / f).write_text(text + "\n", newline="\n")
+    r = host.run(broken="0.9.2")
+    assert host.state()["db"] == ["data", "weeks-of-inventories"] and host.last()["outcome"] == "rolled_back", r.stdout + r.stderr
+
+
+@needs_sh
+def test_update_sh_recovers_from_a_checkout_cut_short(host):
+    """Power lost while git was replacing files: some are the new release's, git's lock is still there, HEAD hasn't moved."""
+    assert host.run(kill="before up -d app").returncode != 0
+    host.git("reset", "-q", "--soft", "v0.9.1")  # HEAD back, files and index as the new release has them
+    host.git("read-tree", "HEAD")
+    (host.repo / ".git" / "index.lock").touch()
+    r = host.run()
+    assert r.returncode == 0 and "0.9.1 is running again" in r.stdout, r.stdout + r.stderr
+    assert host.state() == {"app": ["0.9.2"], "feeds": ["0.9.2"], "db": ["data", "migrated"]} and not host.git("status", "--porcelain")

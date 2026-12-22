@@ -97,7 +97,7 @@ M three to five.
   - Verify: `test_winjob.py`; one fix and one forced failure on a disposable Windows VM (`sandbox/wine2e.py`).
   - Files: `agent/nimstead_agent.py`, `api/tests/test_winjob.py`. Depends on: none.
 
-- [ ] **T10 A Python bundle that failed waits 24 hours** (S; F16). `runtime_update` and `runtime_update_mac` use
+- [x] **T10 A Python bundle that failed waits 24 hours** (S; F16). `runtime_update` and `runtime_update_mac` use
   `_remember_failed`.
   - Acceptance: a bundle failing its self-test is downloaded once in 24 hours, on Windows and Mac; a different bundle is
     tried at once; a network error isn't remembered.

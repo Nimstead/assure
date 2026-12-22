@@ -6972,7 +6972,7 @@ def self_update(cfg, insecure_http, path=None, keys=None, smoke=None, memo=None,
             return None, None
         rel = verify_release(str(m["release"]).encode(), m["sig"], keys, m.get("slh_sig"), slh_keys)
         # never from a release older than this agent: a replayed old manifest can't move a host to an older runtime
-        runtime_problem = (runtime_update_mac if MACOS else runtime_update)(cfg, rel, insecure_http) \
+        runtime_problem = (runtime_update_mac if MACOS else runtime_update)(cfg, rel, insecure_http, memo) \
             if channel_ok(rel, cfg) and version_tuple(rel["agent_version"]) >= version_tuple(AGENT_VERSION) else None
         if version_tuple(rel["agent_version"]) <= version_tuple(AGENT_VERSION):  # anti-rollback: only strictly newer
             return None, runtime_problem
@@ -7020,11 +7020,12 @@ def _runtime_dirs(root):
         return []
 
 
-def runtime_update(cfg, rel, insecure_http, run=None, root=None, executable=None, smoke=None, machine=None):
+def runtime_update(cfg, rel, insecure_http, memo, run=None, root=None, executable=None, smoke=None, machine=None):
     """Select/install a Windows runtime from previously verified manifest dictionary rel.
 
     cfg supplies server and scheduling choices. insecure_http controls development
-    transport. Optional run executes shell commands, root names runtime storage,
+    transport. memo names the failed-hash cache file: a bundle that failed its self-test waits 24 hours.
+    Optional run executes shell commands, root names runtime storage,
     executable identifies current Python, smoke(agent_path, python_path) tests it,
     and machine overrides the architecture string (also permits non-Windows tests).
     Defaults use sh, RUNTIME_ROOT, sys.executable, collect, and platform.machine().
@@ -7051,6 +7052,8 @@ def runtime_update(cfg, rel, insecure_http, run=None, root=None, executable=None
     bundled = os.path.normcase(os.path.dirname(os.path.dirname(exe))) == os.path.normcase(root)
     if bundled and version_tuple(want["version"]) < version_tuple(platform.python_version()):
         return f"skipping runtime {want['version']}: older than the Python {platform.python_version()} this agent runs on"
+    if time.time() - _failed_releases(memo).get(want["sha256"], 0) < FAILED_RETRY_SECONDS:  # don't download it again every poll
+        return f"skipping runtime {want['version']}: it failed its self-test on this host in the last 24 hours"
     tmp = target + ".new"
     try:
         body = post(cfg["server"], f"/agent/runtime/{arch}.zip", None, insecure_http, raw=True, limit=MAX_RUNTIME_BYTES)
@@ -7069,6 +7072,7 @@ def runtime_update(cfg, rel, insecure_http, run=None, root=None, executable=None
         new_exe = os.path.join(target, "python.exe")
         problem = (smoke or _smoke_test)(os.path.abspath(__file__), new_exe)
         if problem:
+            _remember_failed(memo, want["sha256"])
             raise AgentError(f"agent failed on runtime {want['version']}: {problem}")
         cfg.update(python=new_exe)  # first: a schedule() that fails after moving the tasks must not have this folder deleted
         schedule(cfg, run=run)  # the tasks now start the new runtime; the old folder goes on the next run
@@ -7123,7 +7127,7 @@ def _unsafe_tar(t):
     return None
 
 
-def runtime_update_mac(cfg, rel, insecure_http, run=None, root=None, executable=None, smoke=None, machine=None):
+def runtime_update_mac(cfg, rel, insecure_http, memo, run=None, root=None, executable=None, smoke=None, machine=None):
     """The Mac agent's bundled Python, as runtime_update does it on Windows: the signed mac_runtimes entry for this Mac's
     architecture, downloaded from the server, its SHA-256 checked against the signed release, every archive member checked
     (_unsafe_tar), extracted root-owned and not writable by others, self-tested, then the LaunchDaemon re-pointed. There is
@@ -7144,6 +7148,8 @@ def runtime_update_mac(cfg, rel, insecure_http, run=None, root=None, executable=
         return None
     if running and version_tuple(want["version"]) < version_tuple(platform.python_version()):
         return f"skipping runtime {want['version']}: older than the Python {platform.python_version()} this agent runs on"
+    if time.time() - _failed_releases(memo).get(want["sha256"], 0) < FAILED_RETRY_SECONDS:  # don't download it again every poll
+        return f"skipping runtime {want['version']}: it failed its self-test on this host in the last 24 hours"
     tmp = target + ".new"
     new_exe = os.path.join(target, "python", "bin", "python3")
     try:
@@ -7168,6 +7174,7 @@ def runtime_update_mac(cfg, rel, insecure_http, run=None, root=None, executable=
         os.replace(tmp, target)
         problem = (smoke or _smoke_test)(os.path.abspath(__file__), new_exe)
         if problem:
+            _remember_failed(memo, want["sha256"])
             raise AgentError(f"agent failed on runtime {want['version']}: {problem}")
         cfg.update(python=new_exe)  # first: a schedule() that fails after re-pointing the daemon must not have this folder deleted
         schedule(cfg, run=run or sh)

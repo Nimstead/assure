@@ -37,7 +37,7 @@ def host(tmp_path, monkeypatch):
     rel = {"runtimes": {"amd64": {"version": "3.15.2", "sha256": hashlib.sha256(body).hexdigest()}}}
 
     def go(exe=None, rel_=None):
-        return agent.runtime_update({"server": "https://s"}, rel_ or rel, False, run=lambda cmd: (0, state["signed"]),
+        return agent.runtime_update({"server": "https://s"}, rel_ or rel, False, str(tmp_path / "failed-updates.json"), run=lambda cmd: (0, state["signed"]),
                                     root=str(root), executable=exe or str(old / "python.exe"),
                                     smoke=lambda path, py: state["smoke"], machine="AMD64")
     return go, state, root, old, rel
@@ -65,6 +65,30 @@ def test_any_failure_keeps_the_runtime_and_tasks_as_they_were(host, breakage, wh
     problem = go()
     assert problem and why in problem
     assert not state["scheduled"] and [p.name for p in root.iterdir()] == [old.name]
+
+
+def test_a_runtime_that_fails_its_self_test_waits_a_day(host, monkeypatch):
+    """Audit: 40 MB were downloaded and tested again at every 15-minute poll."""
+    go, state, root, old, rel = host
+    state["smoke"] = "collect returned no packages"
+    assert "agent failed on runtime 3.15.2" in go()
+    assert "failed its self-test" in go() and state["fetched"] == 1
+    state["body"] = other = runtime_zip({"python.exe": b"MZ2"})
+    fixed = {"runtimes": {"amd64": {"version": "3.15.2", "sha256": hashlib.sha256(other).hexdigest()}}}
+    assert "agent failed on runtime" in go(rel_=fixed) and state["fetched"] == 2  # another bundle is tried at once
+    state.update(body=runtime_zip(), smoke=None)
+    later = agent.time.time() + agent.FAILED_RETRY_SECONDS + 1
+    monkeypatch.setattr(agent.time, "time", lambda: later)
+    assert go() is None and state["fetched"] == 3 and state["scheduled"]
+
+
+def test_a_network_error_is_not_held_against_the_runtime(host, monkeypatch):
+    go, state, *_ = host
+    real = agent.post
+    monkeypatch.setattr(agent, "post", lambda *a, **k: (_ for _ in ()).throw(agent.AgentError("cannot reach the server")))
+    assert "cannot reach the server" in go()
+    monkeypatch.setattr(agent, "post", real)
+    assert go() is None and state["scheduled"]
 
 
 def test_a_schedule_that_fails_after_moving_the_tasks_keeps_the_runtime_they_start(host, monkeypatch):

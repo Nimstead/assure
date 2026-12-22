@@ -114,7 +114,7 @@ def mac(tmp_path, monkeypatch):
     rel = {"mac_runtimes": {"arm64": {"version": "3.15.3", "sha256": hashlib.sha256(body).hexdigest()}}}
 
     def go(exe=None, rel_=None, machine="arm64"):
-        return agent.runtime_update_mac({"server": "https://s"}, rel_ or rel, False, root=str(root),
+        return agent.runtime_update_mac({"server": "https://s"}, rel_ or rel, False, str(tmp_path / "failed-updates.json"), root=str(root),
                                         executable=exe or str(old / "python" / "bin" / "python3"),
                                         smoke=lambda path, py: state["smoke"], machine=machine)
     return go, state, root, old, rel
@@ -175,6 +175,16 @@ def test_mac_any_failure_keeps_the_runtime_and_daemon_as_they_were(mac, breakage
     problem = go()
     assert problem and why in problem
     assert not state["scheduled"] and [p.name for p in root.iterdir()] == [old.name]
+
+
+def test_mac_runtime_that_fails_its_self_test_waits_a_day(mac, monkeypatch):
+    go, state, root, old, rel = mac
+    state["smoke"] = "collect returned no packages"
+    assert "agent failed on runtime 3.15.3" in go()
+    assert "failed its self-test" in go() and len(state["fetched"]) == 1
+    other = tarball([*GOOD, ("python/new", "file", b"x")])
+    state.update(body=other, smoke=None)
+    assert go(rel_={"mac_runtimes": {"arm64": {"version": "3.15.3", "sha256": hashlib.sha256(other).hexdigest()}}}) is None  # at once
 
 
 def test_mac_runtime_files_lose_setuid_and_group_write(mac, monkeypatch):

@@ -66,7 +66,8 @@ M three to five.
     are one finding). One of ours isn't in its list: CVE-2026-41411 in vim, from a notice OSV carries.
   - Rocky 9.2: of 200 notices, all 176 that OSV publishes are covered. 24 aren't in OSV at all (40 CVEs), such as
     RLSA-2023:6593: a gap in the source, not in the matching. Three of ours aren't in `dnf`'s list, all from RLSA notices in OSV.
-- [ ] Before and after counts per distribution shown to the owner
+- [x] Before and after counts per distribution shown to the owner
+  - Known holes: SLES 15 SP7 0 to 115, SLES 16.0 0 to 81, AlmaLinux 9.2 147 to 194, Rocky 9.2 159 to 164
 
 ## Phase 2: the host agent
 `AGENT_VERSION` goes to 0.17.0 in T6, once.
@@ -155,7 +156,7 @@ M three to five.
   - Files: `app.py`, `test_api.py`, `docs/how-to/configure-https.md`, `docs/configuration.md`. Depends on: none.
 
 ### Checkpoint C
-- [ ] Full API suite; `scripts/check_docs.py`; `sandbox/platform_update.py` passes whole
+- [x] Full API suite; `scripts/check_docs.py`; `sandbox/platform_update.py` passes whole
 
 ## Phase 4: the pages and the API behind them
 

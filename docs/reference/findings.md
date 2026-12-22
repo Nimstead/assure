@@ -22,10 +22,12 @@ List, count, group, and CSV operations accept these filters:
 | `priority` | No filter. Comma-separated exact priority strings. Values are not trimmed or enum-validated |
 | `asset_id` | No filter. Exact asset ID |
 | `q` | No filter. At most 200 characters, applied to lowercase package, vulnerability ID, or hostname through SQL LIKE |
+| `package` | No filter. Exact package name, at most 255 characters |
+| `vuln_id` | No filter. Exact vulnerability ID, at most 100 characters |
 | `fixable` | No filter. True selects a nonnull fixed version or a WinConfig, LinuxConfig, UpdateConfig, Lifecycle, External, or WinDriver result. False selects the inverse |
 | `kev` | No filter. True/false selects the corresponding flag |
-| `overdue` | No filter. True selects open findings past their computed deadline. False behaves like no filter. Groups ignore this parameter |
-| `ce_late` | No filter. True selects the open findings past Cyber Essentials' 14 days: in the scheme's scope, with a fix known, and more than 14 days past the date their count runs from. They are the findings an [evidence pack](evidence-format.md) ending now counts in `ce_in_scope_overdue`. False behaves like no filter. Unlike `overdue`, groups apply it |
+| `overdue` | No filter. True selects open findings past their computed deadline. False behaves like no filter |
+| `ce_late` | No filter. True selects the open findings past Cyber Essentials' 14 days: in the scheme's scope, with a fix known, and more than 14 days past the date their count runs from. They are the findings an [evidence pack](evidence-format.md) ending now counts in `ce_in_scope_overdue`. False behaves like no filter |
 | `ce_soon` | No filter. True selects the open findings that reach the end of Cyber Essentials' 14 days within seven days: in the scheme's scope, with a fix known, not yet past the 14 days, and past them a week from now. No finding is in both this filter and `ce_late`. False behaves as if omitted. |
 | `owner` | No filter. An owner name selects findings on assets with exactly that owner; an empty value (`owner=`) selects findings on assets with no owner. At most 100 characters |
 | `runtime` | No filter. One or more of `listening`, `loaded`, `not_loaded` and `restart`, comma-separated, selects findings in those runtime states (see [what runs](#what-runs)); anything else is `422` |

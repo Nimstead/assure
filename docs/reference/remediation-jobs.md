@@ -12,7 +12,7 @@ Read operations accept user sessions or eligible read-only organisation API toke
 | --- | --- |
 | `POST /api/remediation/jobs` | HTTP 201 with a planned job. Commit plan and evidence |
 | `POST /api/remediation/jobs/batch` | HTTP 201 with `jobs` and `errors`. Commit each successful asset separately |
-| `GET /api/remediation/jobs` | Up to 500 jobs, newest `updated` first. Sweep and commit timeouts first |
+| `GET /api/remediation/jobs` | Newest `updated` first: every active job (planned, approved, dispatched, verifying), each machine's newest job that wasn't cancelled for the fixes those jobs carry, and the 500 newest others. With `status`, the 500 newest jobs in those states. Sweep and commit timeouts first |
 | `POST /api/remediation/jobs/{job_id}/approve` | Updated job. Commit approval |
 | `POST /api/remediation/jobs/{job_id}/cancel` | Updated job. Commit cancellation |
 | `GET /api/agent/jobs` | Eligible execution plans. Sweep and commit, then mark dispatched |

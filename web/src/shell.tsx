@@ -306,13 +306,13 @@ export function Palette({ open, onOpenChange, signOut, nextTheme }: { open: bool
     }
     const packages: Cmd[] = [...byName].slice(0, 3).map(([name, e]) => ({
       id: `pkg-${name}`, label: `Package: ${name}`, hint: `${e.dists > 1 ? `${e.dists} distributions · ` : ""}${plural(e.hosts, "asset")}`,
-      run: done(() => navigate({ to: "/findings", search: filtersToSearch({ ...parseFilters({}), fixable: false, q: name, group: "package" }) })),
+      run: done(() => navigate({ to: "/findings", search: filtersToSearch({ ...parseFilters({}), fixable: false, pkg: name, group: "package" }) })),
     }));
     const hits: Cmd[] = (query === term ? found.data ?? [] : []).slice(0, 8).map((g) => ({
       // a search can match on host names too: then the count is on those hosts only, and says so
       id: `vuln-${g.key}`, code: g.key, label: g.packages > 1 ? `${g.packages} packages` : g.package,
       hint: `${g.hosts.toLocaleString("en")} ${g.hosts === 1 ? "asset" : "assets"}${`${g.key} ${g.package}`.toLowerCase().includes(term.toLowerCase()) ? "" : ` matching “${term}”`}`,
-      run: done(() => navigate({ to: "/findings", search: filtersToSearch({ ...parseFilters({}), fixable: false, q: g.key }) })),
+      run: done(() => navigate({ to: "/findings", search: filtersToSearch({ ...parseFilters({}), fixable: false, vuln: g.key }) })),
     }));
     // Hosts come from the already-cached asset list: no extra request, and a host is one jump from its findings.
     const hosts: Cmd[] = term.length > 1 ? (assets.data ?? []).filter((a) => a.kind !== "external" && a.kind !== "device" && a.kind !== "image" && a.hostname.toLowerCase().includes(term.toLowerCase())).slice(0, 5)

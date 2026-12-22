@@ -422,6 +422,16 @@ it("the palette keeps the highlighted command when late results arrive, and find
   expect(box.getAttribute("aria-activedescendant")).toBe(chosen);  // a new row arriving above didn't move the highlight
 });
 
+it("the palette opens exactly the package or vulnerability it names", async () => {
+  serve({ "GET /api/assets": [], "GET /api/findings/groups": [{ key: "CVE-2026-1234", vuln_id: "CVE-2026-1234", package: "go", ecosystem: "Go", packages: 1, vulns: 1, hosts: 1, findings: 1 }] });
+  wrap(<Palette open onOpenChange={() => {}} signOut={() => {}} nextTheme={() => {}} />);
+  await userEvent.type(screen.getByRole("combobox"), "go");
+  await userEvent.click(await screen.findByRole("option", { name: /^CVE-2026-1234/ }));
+  expect(navigate.mock.lastCall![0].search).toMatchObject({ vuln: "CVE-2026-1234", q: undefined });
+  await userEvent.click(screen.getByRole("option", { name: /^Package: go/ }));
+  expect(navigate.mock.lastCall![0].search).toMatchObject({ package: "go", q: undefined, group: "package" });
+});
+
 it("the palette offers a device as a device, never as a machine", async () => {
   serve({ "GET /api/assets": [{ ...HOST, hostname: "go-web-1" }, { ...HOST, id: "d1", kind: "device", hostname: "192.168.1.64", os_name: "Hikvision", facts: { mac: "bc:ba:c2:11:22:33", vendor: "Hikvision" } }], "GET /api/findings/groups": [] });
   wrap(<Palette open onOpenChange={() => {}} signOut={() => {}} nextTheme={() => {}} />);

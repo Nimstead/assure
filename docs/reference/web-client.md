@@ -73,9 +73,9 @@ The list starts with forty rows and adds up to two hundred per display action. T
 
 Context edits optimistically update the cached asset row. A failed request restores that row's captured prior object. This protects other rows but can overlap later edits to the same row. Final invalidation refreshes server state.
 
-Bulk edits invoke the parent callback independently per selected asset. Ring changes omit nonhosts. Prepared feedback appears without waiting for every save. There is no atomic transaction or complete per-row aggregate result in this control. Saved/error markers track recent mutation callbacks.
+Bulk edits send one request per selected asset. Ring changes omit nonhosts. There is no atomic transaction. Saved/error markers track recent mutation callbacks.
 
-Single-change Undo resubmits prior criticality, exposure, ring, and health units. It omits directory_source. Bulk Undo uses captured values for staged fields, including selections now hidden by filters. Undo creates new requests; it does not reverse a transaction or guarantee success.
+Single-change Undo resubmits prior criticality, exposure, ring, and health units. It omits directory_source. Bulk edits and their Undo wait for every answer, then say how many machines changed and name the ones that refused, with the reason. Bulk Undo covers only the machines that changed, with captured values for staged fields, including selections now hidden by filters. Undo creates new requests; it does not reverse a transaction or guarantee success.
 
 Host health text splits commas, trims values and removes empty entries. Duplicates remain. Blur or Enter invokes the callback when normalized text differs. The server validates names/counts. Prop changes re-seed the text, including after rollback.
 
@@ -119,7 +119,7 @@ Recognized questions wait for Ask or Enter when AI is enabled. An answer applies
 
 Individual rows use offset pages of `FINDINGS_CAP`. A full page permits another request. The independent count query excludes sorting. Missing count data falls back to loaded rows. Count failures have no separate error panel.
 
-Grouped mode requests vulnerability or package aggregates. Exactly 500 groups produces `worst 500`. A group click uses its key as substring search and returns to individual rows. It does not preserve exact group identity.
+Grouped mode requests vulnerability or package aggregates. Exactly 500 groups produces `worst 500`. A group click filters by exactly that vulnerability, or that package in that ecosystem, and returns to individual rows. The command palette's package and vulnerability rows filter the same way.
 
 List/group queries retain previous data during filter changes. Their failures expose retry. Optional assets, AI and settings failures can omit labels or controls. Typed response shapes remain unvalidated.
 
@@ -133,7 +133,7 @@ Bulk planning uses selected rows with fixed versions. It groups by ecosystem/pac
 
 Groups submit sequentially. Responses accumulate job counts and distinct refusal messages. Any jobs cause success to clear selection. Zero jobs retains selection. A transport failure stops later groups. Earlier groups can already have created jobs. Job queries refresh on settlement, including failure.
 
-Bulk acceptance submits selected IDs once. Success displays the accepted count and clears selection. The UI omits the returned skipped count. The server skips unavailable/nonopen rows. Future findings are outside this scope.
+Bulk acceptance submits selected IDs in requests of up to 1,000, one after another. Success displays the accepted count and clears selection. When a later request fails, the dialog says how many were accepted and only the rest stay selected. The UI omits the returned skipped count. The server skips unavailable/nonopen rows. Future findings are outside this scope.
 
 ### Drawer and evidence
 
@@ -428,6 +428,8 @@ This helper does not replace cached data itself. It does not invalidate unrelate
 | --- | --- |
 | `q`, `asset`, `f` | Empty text. `f` becomes the open drawer ID |
 | `eco` | Empty (every distribution). One distribution or ecosystem, such as `Debian:13`, sent to the API as `ecosystem` |
+| `package` | Empty. One package by its exact name, sent as `package` |
+| `vuln` | Empty. One vulnerability by its exact ID, sent as `vuln_id` |
 | `priority` | Empty list. Comma-separated recognized priority names |
 | `fixable` | True only for exact `1` ("Has a fix"); an older link's `0` means every finding |
 | `kev`, `overdue` | True only for exact `1` |
@@ -495,7 +497,7 @@ Saved views belong to the browser storage, without account scoping. Only names a
 
 After token creation, the asset query polls every three seconds while the tab is visible. A two-minute timer exposes troubleshooting. Query failures are not displayed by this component. Token request failures are displayed.
 
-The final view uses total asset-count growth from the first observed list. An unrelated asset can trigger it, even before token creation. It does not prove that this token enrolled a host or that inventory arrived. The displayed instruction requires verification on Assets. The troubleshooting timer is cancelled during effect cleanup.
+The final view appears when a host is listed that wasn't in the first observed list, and names it. Devices, images and applications don't trigger it. Another host enrolling at the same time can. It does not prove that this token enrolled a host or that inventory arrived. The displayed instruction requires verification on Assets. The troubleshooting timer is cancelled during effect cleanup.
 
 ## Shared UI components
 

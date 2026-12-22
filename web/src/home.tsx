@@ -45,7 +45,7 @@ export function Home() {
   const named = (xs: Action[]) => xs.map((a, i) => <Fragment key={a.ecosystem + a.package}>
     {/* nowrap, not flex: a flex item stops being an inline link in a sentence (WCAG 2.5.8's exemption for small targets) */}
     <span className="whitespace-nowrap"><span className="align-middle"><PriorityPill priority={priorityOf(a.max_score, a.kev)} /></span>{a.kev && <span className="ml-1.5 align-middle"><KevBadge /></span>}{" "}
-    <Link to="/findings" search={filtersToSearch({ ...parseFilters({}), q: a.package, ecosystem: a.ecosystem })} className="font-medium text-ink underline">{a.package.split(":").at(-1)}</Link></span>{i < xs.length - 1 ? ", " : "."}{" "}
+    <Link to="/findings" search={filtersToSearch({ ...parseFilters({}), pkg: a.package, ecosystem: a.ecosystem })} className="font-medium text-ink underline">{a.package.split(":").at(-1)}</Link></span>{i < xs.length - 1 ? ", " : "."}{" "}
   </Fragment>);
   const devices = s.devices_with_issues ?? 0;
   // fleet health is one line of links under the title, each to the list that names them (no second box below)
@@ -148,7 +148,7 @@ export function RestartsToFinish({ rows }: { rows: RestartToFinish[] }) {
             <PriorityPill priority={priorityOf(r.max_score, r.kev)} />{r.kev && <KevBadge />}
             <span className="min-w-0 break-words"><strong className="font-semibold">{r.package}</strong> on {r.hosts.length <= 2 ? r.hosts.join(" and ") : `${r.hosts.slice(0, 2).join(", ")} and ${plural(r.hosts.length - 2, "more machine")}`}
               {r.programs.length > 0 && <>: restart <span className="font-mono">{r.programs.slice(0, 3).join(", ")}</span>{r.programs.length > 3 && ` and ${r.programs.length - 3} more`}</>}</span>
-            <Link to="/findings" search={filtersToSearch({ ...parseFilters({}), q: r.package, running: "restart" })} className="inline-flex tap items-center text-ink underline decoration-line-strong hover:decoration-ink">
+            <Link to="/findings" search={filtersToSearch({ ...parseFilters({}), pkg: r.package, running: "restart" })} className="inline-flex tap items-center text-ink underline decoration-line-strong hover:decoration-ink">
               {plural(r.findings, "finding")}<span className="sr-only"> waiting for a restart for {r.package}</span></Link>
           </li>
         ))}
@@ -229,7 +229,7 @@ export function ActionCard({ a }: { a: Action }) {
         </p>
         {a.runtime && a.runtime.loaded > 0 && (
           <p className="mt-1 text-sm">
-            <Link to="/findings" search={filtersToSearch({ ...parseFilters({}), q: a.package, ecosystem: a.ecosystem, running: a.runtime.listening ? "listening" : "loaded" })}
+            <Link to="/findings" search={filtersToSearch({ ...parseFilters({}), pkg: a.package, ecosystem: a.ecosystem, running: a.runtime.listening ? "listening" : "loaded" })}
               className="text-ink underline decoration-line-strong hover:decoration-ink">
               {a.runtime.listening > 0 ? `Loaded by a program listening on the network on ${plural(a.runtime.listening, "machine")}` : `Loaded by a running program on ${plural(a.runtime.loaded, "machine")}`}</Link>
             {a.runtime.listening > 0 && a.runtime.loaded > a.runtime.listening && <span className="text-muted">, by one not listening on {plural(a.runtime.loaded - a.runtime.listening, "more")}</span>}
@@ -261,7 +261,7 @@ export function ActionCard({ a }: { a: Action }) {
               <span>{a.job ? "View fix" : `Last attempt ${JOB_STATUS_LABEL[failed!.status].toLowerCase()}: review`}<span className="sr-only"> for {a.package}</span></span> <ArrowRight className="size-4" aria-hidden />
             </Link>
           ),
-          <Link key="findings" to="/findings" search={filtersToSearch({ ...parseFilters({}), q: a.package, ecosystem: a.ecosystem })}
+          <Link key="findings" to="/findings" search={filtersToSearch({ ...parseFilters({}), pkg: a.package, ecosystem: a.ecosystem })}
             className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-medium text-accent underline md:min-h-9">
             <span>View findings<span className="sr-only"> for {a.package}</span></span> <ArrowRight className="size-4" aria-hidden />
           </Link>,

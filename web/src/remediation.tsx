@@ -245,7 +245,7 @@ export function JobCard({ job: j, onApprove, onCancel, blocked, inRollout }: { j
           <p className="font-medium">
             {/* inside a rollout the card above says the fix: each machine's card is titled by its machine */}
             {inRollout ? <Link to="/assets" search={{ machine: j.asset_id }} className="inline-flex tap items-center text-ink underline decoration-line-strong hover:decoration-ink">{j.hostname}</Link>
-              : <Link to="/findings" search={filtersToSearch({ ...parseFilters({}), asset: j.asset_id, q: pkg ?? "", fixable: false })} className="text-ink underline decoration-line-strong hover:decoration-ink">{j.summary}</Link>}
+              : <Link to="/findings" search={filtersToSearch({ ...parseFilters({}), asset: j.asset_id, pkg: pkg ?? "", fixable: false })} className="text-ink underline decoration-line-strong hover:decoration-ink">{j.summary}</Link>}
           </p>
           {/* no dot separators: on a phone they'd start wrapped lines; spacing alone separates the facts */}
           <ul className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-muted">

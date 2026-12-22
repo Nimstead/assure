@@ -22,13 +22,14 @@ import { EvidencePage } from "./evidence";
 import { LinkCounts, SettingsPage } from "./settings";
 import { linkState } from "./lib";
 
+const navigate = vi.fn();
 // Link keeps its search and hash in the href, so tests can check where a link really goes.
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to, search, hash, className }: { children: ReactNode; to: string; search?: Record<string, string | undefined>; hash?: string; className?: string }) => {
     const qs = new URLSearchParams(Object.entries(search ?? {}).filter((e): e is [string, string] => e[1] !== undefined)).toString();
     return <a href={`${to}${qs ? `?${qs}` : ""}${hash ? `#${hash}` : ""}`} className={className}>{children}</a>;
   },
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigate,
   useRouter: () => ({ latestLocation: { pathname: "/" } }),
   useSearch: () => ({}),
   useRouterState: ({ select }: { select: (r: { location: { pathname: string } }) => unknown }) => select({ location: { pathname: "/" } }),
@@ -148,7 +149,7 @@ it("a job card links its summary to that machine's findings, its host to the mac
   const summary = new URL(screen.getByRole("link", { name: "Upgrade openssl" }).getAttribute("href")!, "http://x");
   expect(summary.pathname).toBe("/findings");
   expect(summary.searchParams.get("asset")).toBe("a1");
-  expect(summary.searchParams.get("q")).toBe("openssl");
+  expect(summary.searchParams.get("package")).toBe("openssl");  // that package only, not every name with it inside
   const host = new URL(screen.getByRole("link", { name: "web-1" }).getAttribute("href")!, "http://x");
   expect(host.pathname).toBe("/assets");  // a name opens that thing's detail (DESIGN.md)
   expect(host.searchParams.get("machine")).toBe("a1");
@@ -672,6 +673,33 @@ it("Findings opened plainly lists each vulnerability once; a link that narrows i
   }
 });
 
+it("Findings: opening a group lists that group only, keeps the other filters, and shows a chip that clears it", async () => {
+  const row = { key: "openssl", findings: 4, hosts: 2, score: 80, kev: false, priority: "fix-now", fixed_version: "2", packages: 1, package: "openssl", vuln_id: "CVE-2026-1234", vulns: 2, ecosystem: "Debian:13" };
+  serve({ "GET /api/findings/groups": [row], "GET /api/findings": [], "GET /api/findings/count": { total: 4 }, "GET /api/assets": [] });
+  const r = wrap(<FindingsPage search={{ group: "package", q: "web-", overdue: "1" }} />);
+  await userEvent.click(await screen.findByRole("button", { name: /openssl: list its findings/ }));
+  const opened = navigate.mock.lastCall![0].search;
+  expect(opened).toMatchObject({ package: "openssl", eco: "Debian:13", q: "web-", overdue: "1", group: undefined });  // the filters the group's count was made with
+  r.unmount();
+
+  // a vulnerability's group spans distributions: the one being looked at stays
+  serve({ "GET /api/findings/groups": [{ ...row, key: "CVE-2026-1234" }], "GET /api/findings": [], "GET /api/assets": [] });
+  const v = wrap(<FindingsPage search={{ group: "vuln", eco: "Debian:13" }} />);
+  await userEvent.click(await screen.findByRole("button", { name: /CVE-2026-1234: list its findings/ }));
+  expect(navigate.mock.lastCall![0].search).toMatchObject({ vuln: "CVE-2026-1234", q: undefined, eco: "Debian:13", group: undefined });
+  v.unmount();
+
+  wrap(<FindingsPage search={{ package: "openssl", vuln: "CVE-2026-1234" }} />);
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => /^\/api\/findings\?.*package=openssl&vuln_id=CVE-2026-1234/.test(String(u)))).toBe(true));
+  expect(screen.getByRole("searchbox", { name: /Search findings/ })).toHaveValue("");  // the box stays a search for part of a name
+  await userEvent.click(screen.getByRole("button", { name: /Package: openssl.*clear package filter/ }));
+  expect(navigate.mock.lastCall![0].search).toMatchObject({ package: undefined, vuln: "CVE-2026-1234" });
+  await userEvent.click(screen.getByRole("button", { name: /Vulnerability: CVE-2026-1234.*clear vulnerability filter/ }));
+  expect(navigate.mock.lastCall![0].search).toMatchObject({ package: "openssl", vuln: undefined });
+  await userEvent.click(screen.getAllByRole("button", { name: "Clear filters" })[0]!);
+  expect(navigate.mock.lastCall![0].search).toMatchObject({ package: undefined, vuln: undefined });
+});
+
 it("Findings: the drawer finds a fix in progress among active jobs only, however many finished jobs there are", async () => {
   const f = { id: "f1", asset_id: "a1", hostname: "web-1", ecosystem: "Debian:12", package: "openssl", installed_version: "1", fixed_version: "2",
     vuln_id: "CVE-1", advisory_ids: [], summary: "", cvss: null, epss: null, kev: false, score: 50, priority: "next", reasons: [], status: "open",
@@ -1005,7 +1033,7 @@ it("Fix first names the top fixes it can't plan, with their priority", async () 
     top_actions: [{ ...ACTION, ecosystem: "Maven", package: "org.apache.logging.log4j:log4j-core", plannable: false, kev: true, max_score: 100 }] },
     "GET /api/settings": { production_remediation_allowed: true }, "GET /api/assets": [], "GET /api/coverage": { assessed: 0, inventory_only: 0, not_assessed: [] } });
   wrap(<Home />);
-  expect(await screen.findByRole("link", { name: "log4j-core" })).toHaveAttribute("href", expect.stringMatching(/q=org\.apache\.logging\.log4j/));
+  expect(await screen.findByRole("link", { name: "log4j-core" })).toHaveAttribute("href", expect.stringMatching(/package=org\.apache\.logging\.log4j/));
   expect(screen.getAllByText("Fix now").length).toBeGreaterThan(0);  // its priority as a pill, with KEV beside it
 });
 

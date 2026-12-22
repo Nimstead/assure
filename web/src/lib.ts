@@ -384,6 +384,8 @@ export interface FindingsFilters {
   q: string; priority: Priority[]; fixable: boolean; kev: boolean; status: Status; asset: string; open: string;
   /** One distribution or ecosystem ("Debian:13"), as a package's fix is: "" for all. */
   ecosystem: string;
+  /** One package, or one vulnerability, by its whole name ("" for all); the search box (q) finds part of one. */
+  pkg: string; vuln: string;
   /** Open and past its deadline (as evidence packs count it). */
   overdue: boolean;
   /** Open and past Cyber Essentials' 14 days, as evidence packs count them (ce_in_scope_overdue). */
@@ -410,7 +412,7 @@ export function parseFilters(raw: RawSearch): FindingsFilters {
   const sort = (["score", "package", "host", "vuln", "newest"] as const).find((s) => s === raw.sort) ?? "score";
   const group = (["vuln", "package"] as const).find((g) => g === raw.group) ?? "";
   const running = RUNTIME_STATES.find((r) => r === raw.running) ?? "";
-  return { q: raw.q ?? "", priority, fixable: raw.fixable === "1", kev: raw.kev === "1", status, asset: raw.asset ?? "", ecosystem: raw.eco ?? "", open: raw.f ?? "", overdue: raw.overdue === "1", ceLate: raw.ce === "1", ceSoon: raw.ce === "soon", owner: raw.owner ?? "", noOwner: raw.noowner === "1", running, sort, group };
+  return { q: raw.q ?? "", priority, fixable: raw.fixable === "1", kev: raw.kev === "1", status, asset: raw.asset ?? "", ecosystem: raw.eco ?? "", pkg: raw.package ?? "", vuln: raw.vuln ?? "", open: raw.f ?? "", overdue: raw.overdue === "1", ceLate: raw.ce === "1", ceSoon: raw.ce === "soon", owner: raw.owner ?? "", noOwner: raw.noowner === "1", running, sort, group };
 }
 
 /** Inverse of parseFilters: only non-default values reach the URL. */
@@ -423,6 +425,8 @@ export function filtersToSearch(f: FindingsFilters): RawSearch {
     status: f.status === "open" ? undefined : f.status,
     asset: f.asset || undefined,
     eco: f.ecosystem || undefined,
+    package: f.pkg || undefined,
+    vuln: f.vuln || undefined,
     f: f.open || undefined,
     overdue: f.overdue ? "1" : undefined,
     ce: f.ceLate ? "1" : f.ceSoon ? "soon" : undefined,
@@ -445,6 +449,8 @@ export function filtersToApi(f: FindingsFilters, list = true): string {
   if (f.priority.length) p.set("priority", f.priority.join(","));
   if (f.asset) p.set("asset_id", f.asset);
   if (f.ecosystem) p.set("ecosystem", f.ecosystem);
+  if (f.pkg) p.set("package", f.pkg);
+  if (f.vuln) p.set("vuln_id", f.vuln);
   if (f.fixable) p.set("fixable", "true");
   if (f.kev) p.set("kev", "true");
   if (f.overdue) p.set("overdue", "true");

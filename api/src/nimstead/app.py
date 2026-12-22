@@ -2093,7 +2093,9 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         status: Literal["open", "resolved", "accepted"] = "open"
         priority: str | None = None
         asset_id: str | None = None
-        q: str | None = Field(None, max_length=200)
+        q: str | None = Field(None, max_length=200)  # part of a package, vulnerability id or host name
+        package: str | None = Field(None, max_length=255)  # one package, or one vulnerability, by its whole name
+        vuln_id: str | None = Field(None, max_length=100)
         fixable: bool | None = None
         kev: bool | None = None
         overdue: bool | None = None  # open and past its deadline
@@ -2232,6 +2234,10 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             stmt = stmt.where(Finding.asset_id == asset_id)
         if f.ecosystem:
             stmt = stmt.where(Finding.ecosystem == f.ecosystem)
+        if f.package:
+            stmt = stmt.where(Finding.package == f.package)
+        if f.vuln_id:
+            stmt = stmt.where(Finding.vuln_id == f.vuln_id)
         if f.owner is not None:
             stmt = stmt.where(Asset.owner == f.owner if f.owner else Asset.owner.is_(None))
         if kev is not None:

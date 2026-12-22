@@ -95,6 +95,30 @@ def test_overdue_is_one_rule_in_every_view(env, monkeypatch, changes):
     assert len(pages) == len(set(pages)) == len(late)
 
 
+def test_package_and_vuln_id_match_the_whole_name_and_the_search_finds_part_of_it(env):
+    c, a, _ = _host(env)
+    factory = make_sessionmaker(env)
+    with factory() as s:
+        asset = s.get(Asset, a["asset_id"])
+        for package, vuln in (("log-core", "CVE-2026-1234"), ("log-core", "CVE-2026-12345"), ("log-core-tool", "CVE-2026-1234")):
+            s.add(Finding(org_id=asset.org_id, asset_id=asset.id, ecosystem="npm", package=package, installed_version="1", vuln_id=vuln, advisory_ids=[], reasons=[]))
+        s.commit()
+    factory.kw["bind"].dispose()
+
+    def listed(**params):
+        rows = [(r["package"], r["vuln_id"]) for r in c.get("/api/findings", params=params).json()]
+        assert c.get("/api/findings/count", params=params).json() == {"total": len(rows)}
+        return sorted(rows)
+    assert listed(package="log-core") == [("log-core", "CVE-2026-1234"), ("log-core", "CVE-2026-12345")]
+    assert listed(vuln_id="CVE-2026-1234") == [("log-core", "CVE-2026-1234"), ("log-core-tool", "CVE-2026-1234")]
+    assert listed(package="log-core", vuln_id="CVE-2026-1234") == [("log-core", "CVE-2026-1234")]
+    assert c.get("/api/findings.csv", params={"package": "log-core"}).text.count("\n") == 3  # header + rows
+    assert len(listed(q="log-core")) == len(listed(q="cve-2026-1234")) == 3
+    for by, param in (("package", "package"), ("vuln", "vuln_id")):  # opening a group lists as many as it counted
+        for g in c.get("/api/findings/groups", params={"by": by}).json():
+            assert len(listed(**{param: g["key"]}, **({"ecosystem": g["ecosystem"]} if by == "package" else {}))) == g["findings"]
+
+
 def test_a_resolved_finding_cannot_be_accepted(env):
     """Intended (DECISIONS 137 audit): acceptance is for open findings. Accepting a resolved one dropped a real fix out of the
     evidence pack's resolved counts and time-to-fix, so it is refused and the finding keeps its resolution."""

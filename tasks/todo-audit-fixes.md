@@ -158,7 +158,7 @@ M three to five.
   - Verify: `test_finding_contracts.py` (the test that pins the old behaviour changes), SQLite and PostgreSQL.
   - Files: `evidence.py`, `app.py`, `test_finding_contracts.py`, `home.tsx` (its `shortcut:` note goes). Depends on: none.
 
-- [ ] **T17 Opening a group shows only that group** (M; F10). Exact `package` and `vuln_id` filters, in the API and the URL.
+- [x] **T17 Opening a group shows only that group** (M; F10). Exact `package` and `vuln_id` filters, in the API and the URL.
   - Acceptance: opening `openssl` doesn't list `openssl-tool`, and `CVE-2026-1234` doesn't list `CVE-2026-12345`; the list's
     total equals the group's count.
   - Acceptance: the package links on Home and Remediation use it too; the filter shows as a chip that can be cleared; typing

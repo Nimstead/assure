@@ -29,7 +29,7 @@ Agent 0.17.0. No database migration.
 - `remediate` sends the same report as `report`, after the inventory that proves any fix it ran (DECISIONS 205).
 - Overdue is worked out in the database: counting it on 100,000 findings takes 0.04 s on PostgreSQL, where it took 1.8 s. The grouped list applies it too; before, it ignored it.
 - `GET /api/remediation/jobs` returns every active job, each machine's newest job for those fixes, and the 500 newest others. It returned the 500 newest of all.
-- Bulk edits on Assets say how many machines changed and which refused, and Undo covers only those that changed.
+- Bulk edits on Assets are sent one at a time, say how many machines changed and which refused, and Undo covers only those that changed.
 - More than 1,000 findings can be accepted at once.
 - The CVE List feed reads each day's complete file and looks back about four days. It read about ten hours, so a server that was off longer missed changes. Python's own version numbers are read too.
 

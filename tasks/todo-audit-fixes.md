@@ -200,7 +200,10 @@ M three to five.
 
 ### Checkpoint D
 - [ ] Full API suite on SQLite and PostgreSQL; web tests, build and e2e
-- [ ] In a real browser on the 44,000-finding demo: Overdue, opening a group, a bulk edit, the Remediation page
+- [x] In a real browser on the 44,000-finding demo: Overdue, opening a group, a bulk edit, the Remediation page
+  - 2026-12-22, on a copy: Overdue 199 in the list and in the groups; a group opens exactly its findings; no accessibility
+    or layout problem at 1440 and 375. A bulk edit of 204 machines failed on 31: all were sent at once, and SQLite doesn't queue
+    ledger writers as PostgreSQL does. Now sent one at a time: 206 of 206, 18 s, undone whole.
 
 ## Phase 5: tidy, prove, release
 

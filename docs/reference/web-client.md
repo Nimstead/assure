@@ -73,7 +73,7 @@ The list starts with forty rows and adds up to two hundred per display action. T
 
 Context edits optimistically update the cached asset row. A failed request restores that row's captured prior object. This protects other rows but can overlap later edits to the same row. Final invalidation refreshes server state.
 
-Bulk edits send one request per selected asset. Ring changes omit nonhosts. There is no atomic transaction. Saved/error markers track recent mutation callbacks.
+Bulk edits send one request per selected asset, one at a time (18 seconds for 206 machines on SQLite). Ring changes omit nonhosts. There is no atomic transaction. Saved/error markers track recent mutation callbacks.
 
 Single-change Undo resubmits prior criticality, exposure, ring, and health units. It omits directory_source. Bulk edits and their Undo wait for every answer, then say how many machines changed and name the ones that refused, with the reason. Bulk Undo covers only the machines that changed, with captured values for staged fields, including selections now hidden by filters. Undo creates new requests; it does not reverse a transaction or guarantee success.
 

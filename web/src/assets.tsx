@@ -25,6 +25,7 @@ export function AssetsPage() {
 
   const patch = useMutation({
     mutationKey: ["asset-patch"],
+    scope: { id: "asset-patch" },  // a bulk edit sends one at a time: the server writes them to the evidence ledger in turn anyway
     mutationFn: ({ id, ...body }: { id: string } & AssetPatch) =>
       api(`/api/assets/${id}`, { method: "PATCH", body }),
     onMutate: async ({ id, ...body }) => {

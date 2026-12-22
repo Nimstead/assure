@@ -758,7 +758,9 @@ it("Assets: a bulk edit waits for every answer, says which machine it failed on,
   const bar = screen.getByRole("region", { name: "Change selected machines" });
   await userEvent.selectOptions(within(bar).getByRole("combobox", { name: "Criticality" }), "high");
   await userEvent.click(within(bar).getByRole("button", { name: "Apply to 2 machines" }));
-  await waitFor(() => expect(sent).toHaveLength(2));
+  await waitFor(() => expect(sent).not.toHaveLength(0));
+  await new Promise((r) => setTimeout(r, 50));
+  expect(sent).toHaveLength(1);  // one at a time: 200 at once can use up the server's database connections
   expect(screen.queryByText(/^Set criticality high/)).toBeNull();  // nothing is claimed before the answers
   expect(within(bar).getByRole("button", { name: "Applying…" })).toBeDisabled();
   answer();

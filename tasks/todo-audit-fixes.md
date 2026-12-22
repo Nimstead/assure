@@ -67,7 +67,7 @@ M three to five.
 ## Phase 2: the host agent
 `AGENT_VERSION` goes to 0.17.0 in T6, once.
 
-- [ ] **T6 Reading an archive can't use up memory** (S; F4). One helper, used at `_jar_tree`, `_poms` and `scan_jars`.
+- [x] **T6 Reading an archive can't use up memory** (S; F4). One helper, used at `_jar_tree`, `_poms` and `scan_jars`.
   - Acceptance: a jar whose header lies about its size is skipped, with peak memory under 100 MB (about 1.9 GB today);
     the jars beside it are still read.
   - Acceptance: an entry compressed with anything but deflate is skipped; every existing jar test passes.

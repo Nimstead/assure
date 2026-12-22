@@ -47,7 +47,7 @@ import urllib.request
 import warnings
 import zipfile
 
-AGENT_VERSION = "0.16.0"  # the server reads this line to flag outdated agents; bump on every agent change
+AGENT_VERSION = "0.17.0"  # the server reads this line to flag outdated agents; bump on every agent change
 # Ed25519 public keys (hex) allowed to sign releases (DECISIONS 31): primary (GitHub Actions) and offline backup.
 # The server only relays signed releases, so it can withhold an update but never forge one. Empty = never self-update.
 RELEASE_KEYS = ["a91fa6539c6c2593009fc71b1c1fba341b5685ba7bc97c127c068b1d732b21d2", "2438f2ccebab5bf26edf9e21a8aa8f09abd1861f52fbe0d6641b28b90f8b0e5a"]  # noqa: E501
@@ -1321,6 +1321,15 @@ def _zip_too_big(f, size):
     return bool(rec) and rec[zipfile._ECD_SIZE] > ZIP_MAX_DIRECTORY
 
 
+def _zip_read(z, info, cap):
+    """An entry's bytes; None past cap or compressed with anything but deflate, which zipfile doesn't bound before Python 3.15.
+    The read asks for a number: without one, zipfile expands the whole entry and only then cuts it to its declared size."""
+    if info.file_size > cap or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+        return None
+    with z.open(info) as f:
+        return f.read(info.file_size + 1)  # one more than declared, so the end is reached and the checksum compared
+
+
 def container_owned(root, budget=None):
     """(owned(path), problem or None): whether a path in the image was installed by its own package manager, which its
     OS package list already judges (DECISIONS 156). apk's F:/R: lines, else dpkg's info/*.list files, else for rpm (whose
@@ -1392,9 +1401,11 @@ def _jar_tree(z, where, out, budget, depth=0):
     if depth >= JAR_NESTING:
         return
     for inner in z.infolist():
-        if inner.filename.lower().endswith(JAVA_ARCHIVES) and inner.file_size <= MAX_NESTED and not budget.spent():
+        if inner.filename.lower().endswith(JAVA_ARCHIVES) and not budget.spent():
             try:
-                data = io.BytesIO(z.read(inner))
+                if (got := _zip_read(z, inner, MAX_NESTED)) is None:
+                    continue
+                data = io.BytesIO(got)
                 if not _zip_too_big(data, len(data.getbuffer())):
                     with zipfile.ZipFile(data) as zz:
                         _jar_tree(zz, f"{where}!/{inner.filename}", out, budget, depth + 1)
@@ -7775,9 +7786,11 @@ def _poms(z, where, out, late=None):
     for n in z.namelist():
         if late is not None and POM.search(n) and late():
             return
-        if (m := POM.search(n)) and z.getinfo(n).file_size <= 64 * 1024:  # no zip bomb in a properties file
+        if m := POM.search(n):
             try:
-                props = dict(ln.split("=", 1) for ln in z.read(n).decode("utf-8", "replace").splitlines() if "=" in ln and not ln.startswith("#"))
+                if (data := _zip_read(z, z.getinfo(n), 64 * 1024)) is None:
+                    continue
+                props = dict(ln.split("=", 1) for ln in data.decode("utf-8", "replace").splitlines() if "=" in ln and not ln.startswith("#"))
             except (OSError, zipfile.BadZipFile, KeyError):
                 continue
             g, a, v = props.get("groupId", m[1]).strip(), props.get("artifactId", m[2]).strip(), props.get("version", "").strip()
@@ -7845,8 +7858,8 @@ def scan_jars(roots, max_seconds=300, max_files=500_000, mounts=None, owned=lamb
                         with zipfile.ZipFile(f) as z:
                             _poms(z, p, found)
                             for inner in z.infolist():
-                                if inner.filename.lower().endswith(".jar") and inner.file_size <= MAX_NESTED:
-                                    nested = io.BytesIO(z.read(inner))
+                                if inner.filename.lower().endswith(".jar") and (got := _zip_read(z, inner, MAX_NESTED)) is not None:
+                                    nested = io.BytesIO(got)
                                     if not _zip_too_big(nested, len(nested.getbuffer())):
                                         with zipfile.ZipFile(nested) as zz:
                                             _poms(zz, f"{p}!/{inner.filename}", found)

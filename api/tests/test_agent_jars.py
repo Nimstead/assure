@@ -1,8 +1,10 @@
 """Opt-in Java library scan (plan T35): jar files on disk -> Maven packages for the existing OSV matcher."""
 
 import io
+import tracemalloc
 import zipfile
 
+import pytest
 from test_agent_remediate import agent
 from test_sbom import maven_env  # noqa: F401 - fixture: the real log4j-core OSV records
 
@@ -109,6 +111,72 @@ def test_a_corrupt_jar_is_skipped_not_the_whole_scan(tmp_path):
     (tmp_path / "good.jar").write_bytes(jar({POM: "groupId=org.apache.logging.log4j\nartifactId=log4j-core\nversion=2.17.1\n"}))
     pkgs, summary = agent.scan_jars([str(tmp_path)], mounts=[])
     assert [p["version"] for p in pkgs] == ["2.17.1"] and summary["complete"]
+
+
+def bomb(name: str, mb: int = 300) -> bytes:
+    """A jar with one entry of mb megabytes of zeros whose header says 10 bytes."""
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z, z.open(name, "w") as f:
+        for _ in range(mb):
+            f.write(bytes(1 << 20))
+    data = bytearray(b.getvalue())
+    size = data.rindex(b"PK\x01\x02") + 24  # the uncompressed size in its central directory record
+    data[size:size + 4] = (10).to_bytes(4, "little")
+    return bytes(data)
+
+
+@pytest.mark.parametrize("entry", [POM, "BOOT-INF/lib/inner.jar"])
+def test_a_jar_that_lies_about_its_size_costs_no_memory(tmp_path, entry):
+    """Audit: only the declared size was checked, so a tiny jar made the agent hold gigabytes."""
+    good = "groupId=org.apache.logging.log4j\nartifactId=log4j-core\nversion=2.17.1\n"
+    evil = bomb(entry)
+    (tmp_path / "a.jar").write_bytes(evil)
+    (tmp_path / "b.jar").write_bytes(jar({POM: good}))
+    out = {}
+    tracemalloc.start()
+    try:
+        pkgs, _ = agent.scan_jars([str(tmp_path)], mounts=[])
+        with zipfile.ZipFile(io.BytesIO(evil)) as z:  # as a container's jar is read
+            agent._jar_tree(z, "/a.jar", out, agent._Budget(60, 1000))
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert [p["version"] for p in pkgs] == ["2.17.1"] and out == {}
+    assert peak < 100 * 1024 * 1024
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_only_stored_and_deflated_entries_are_read(tmp_path, method):
+    """zipfile before Python 3.15 doesn't bound what bzip2 and LZMA expand to; no build tool writes a jar with them."""
+    props = "groupId=g\nartifactId=a\nversion={}\n"
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr(POM, props.format("1.0"), compress_type=method)
+        z.writestr("lib/inner.jar", jar({POM: props.format("2.0")}), compress_type=method)
+        z.writestr("lib/other.jar", jar({POM: props.format("3.0")}), compress_type=zipfile.ZIP_DEFLATED)
+    (tmp_path / "a.jar").write_bytes(b.getvalue())
+    assert [p["version"] for p in agent.scan_jars([str(tmp_path)], mounts=[])[0]] == ["3.0"]
+
+
+def test_a_broken_nested_jar_doesnt_hide_the_next_one(tmp_path):
+    good = jar({POM: "groupId=org.apache.logging.log4j\nartifactId=log4j-core\nversion=2.14.1\n"})
+    (tmp_path / "app.jar").write_bytes(jar({"lib/a.jar": b"not a zip", "lib/b.jar": good}))
+    pkgs, summary = agent.scan_jars([str(tmp_path)], mounts=[])
+    assert [p["source"].rsplit("!/", 1)[-1] for p in pkgs] == ["lib/b.jar"] and summary["complete"]
+
+
+def test_the_time_limit_stops_work_inside_one_jar_and_the_scan_says_partial(tmp_path, monkeypatch):
+    (tmp_path / "app.jar").write_bytes(jar({f"lib/{i}.jar": jar({POM: f"groupId=g\nartifactId=a\nversion={i}\n"}) for i in range(50)}))
+    clock, real = [0.0], agent._poms
+
+    def slow(*a, **k):  # each archive takes a second
+        clock[0] += 1
+        return real(*a, **k)
+    monkeypatch.setattr(agent, "_poms", slow)
+    monkeypatch.setattr(agent.time, "time", lambda: clock[0])
+    pkgs, summary = agent.scan_jars([str(tmp_path)], max_seconds=10, mounts=[])
+    assert 0 < len(pkgs) <= 10 and not summary["complete"] and "budget" in summary["partial"]
+    assert summary["files"] == 1  # what's inside a jar isn't a file on disk
 
 
 def test_a_non_utf8_name_in_the_apk_database_doesnt_stop_the_report(tmp_path):

@@ -67,19 +67,19 @@ M three to five.
 ## Phase 2: the host agent
 `AGENT_VERSION` goes to 0.17.0 in T6, once.
 
-- [ ] **T6 Reading an archive can't use up memory** (S; F4). One helper, used at `_jar_tree`, `_poms` and `scan_jars`.
+- [x] **T6 Reading an archive can't use up memory** (S; F4). One helper, used at `_jar_tree`, `_poms` and `scan_jars`.
   - Acceptance: a jar whose header lies about its size is skipped, with peak memory under 100 MB (about 1.9 GB today);
     the jars beside it are still read.
   - Acceptance: an entry compressed with anything but deflate is skipped; every existing jar test passes.
   - Verify: `test_agent_jars.py`, `test_agent_workloads.py`, run on Python 3.9 as well as 3.15.
   - Files: `agent/nimstead_agent.py`, `api/tests/test_agent_jars.py`. Depends on: none.
 
-- [ ] **T7 One jar walker** (S; F17). `scan_jars` calls `_jar_tree` with a `_Budget`; its inner loop goes.
+- [x] **T7 One jar walker** (S; F17). `scan_jars` calls `_jar_tree` with a `_Budget`; its inner loop goes.
   - Acceptance: a broken nested jar no longer hides a vulnerable one after it; the time limit stops work inside one
     archive, and the scan then says it is partial.
   - Verify: `test_agent_jars.py`. Depends on: T6.
 
-- [ ] **T8 Hosts that allow fixes report everything every 6 hours** (M; F3). The `report` body becomes a function.
+- [x] **T8 Hosts that allow fixes report everything every 6 hours** (M; F3). The `report` body becomes a function.
   - Acceptance: the 6-hourly `remediate` run sends inventory, containers, network checks and the domain list, as `report`
     does; `--if-jobs` sends the inventory only, when a job ran; a failed job still exits 2.
   - Acceptance: the containers are read after the run lock is released.
@@ -88,7 +88,7 @@ M three to five.
     (`sandbox/agent_schedule.py`).
   - Files: `agent/nimstead_agent.py`, `api/tests/test_agent_schedule.py`. Depends on: none. DECISIONS 205.
 
-- [ ] **T9 Windows jobs: no restart loop, no wrong outcome** (M; F13, F18, S5).
+- [x] **T9 Windows jobs: no restart loop, no wrong outcome** (M; F13, F18, S5).
   - Acceptance: after a real restart with the restart flag still set, the job verifies and asks for no second restart; a
     restart that was put off is still asked for.
   - Acceptance: an error line after the installer's JSON no longer ends as "No changes made", and an error after the
@@ -97,13 +97,13 @@ M three to five.
   - Verify: `test_winjob.py`; one fix and one forced failure on a disposable Windows VM (`sandbox/wine2e.py`).
   - Files: `agent/nimstead_agent.py`, `api/tests/test_winjob.py`. Depends on: none.
 
-- [ ] **T10 A Python bundle that failed waits 24 hours** (S; F16). `runtime_update` and `runtime_update_mac` use
+- [x] **T10 A Python bundle that failed waits 24 hours** (S; F16). `runtime_update` and `runtime_update_mac` use
   `_remember_failed`.
   - Acceptance: a bundle failing its self-test is downloaded once in 24 hours, on Windows and Mac; a different bundle is
     tried at once; a network error isn't remembered.
   - Verify: `test_agent_runtime.py`, `test_agent_macos_runtime.py`. Depends on: none.
 
-- [ ] **T11 Two small agent faults** (S; S6, S7). `post` and `doctor` catch `http.client.HTTPException`; the new agent file
+- [x] **T11 Two small agent faults** (S; S6, S7). `post` and `doctor` catch `http.client.HTTPException`; the new agent file
   is flushed to disk before it replaces the old one.
   - Acceptance: a garbled server reply gives the usual one-line error, not a traceback.
   - Verify: `test_agent.py`, `test_agent_update.py`, `test_agent_doctor.py`. Depends on: none.

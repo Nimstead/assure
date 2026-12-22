@@ -551,20 +551,107 @@ def test_servers_and_empty_workstations_restart_now(tmp_path):
     assert agent.restart_for_update(run, str(tmp_path / "state.json"), client=False, now=0)[0] == "now"
 
 
-def test_a_job_whose_restart_was_put_off_is_not_judged_early(tmp_path):
-    h = FakeWin()
-    make(tmp_path, h).advance()
-
-    def run(cmd, cwd=None):
+def _flag_stays_set(h):
+    def run(cmd, cwd=None, **kw):
         if cmd[0] == "powershell" and "RebootPending" in cmd[-1]:
             return 0, "True"
-        return h(cmd)
+        return h(cmd, cwd, **kw)
+    return run
+
+
+def _poll(tmp_path, h, monkeypatch, run):
+    real = agent.WinJob
+    monkeypatch.setattr(agent, "WinJob", lambda **kw: real(build=lambda: h.build, booted=lambda: h.boot, retry_wait=0, **kw))
+    sent = {}
+    monkeypatch.setattr(agent, "post", lambda server, path, body, insecure, key=None: sent.update({path: body}) or [])
+    out = agent.run_jobs("https://s", "k", False, run=run, outcome_dir=str(tmp_path / "out"), win_state=str(tmp_path / "state.json"))
+    monkeypatch.setattr(agent, "WinJob", real)
+    return out, sent.get("/api/agent/jobs/w1/report")
+
+
+def test_a_job_whose_restart_was_put_off_is_not_judged_early(tmp_path, monkeypatch):
     import os
     if os.name != "nt":
         pytest.skip("Windows resume path")
-    problems, reboot = agent.run_jobs("https://s", "k", False, run=run, outcome_dir=str(tmp_path / "out"),
-                                      win_state=str(tmp_path / "state.json"))
-    assert reboot and json.loads((tmp_path / "state.json").read_text())["phase"] == "verify"
+    h = FakeWin()
+    make(tmp_path, h).advance()
+    (problems, reboot), report = _poll(tmp_path, h, monkeypatch, _flag_stays_set(h))
+    assert reboot and report is None and json.loads((tmp_path / "state.json").read_text())["phase"] == "verify"
+
+
+@pytest.mark.parametrize("breaks, outcome", [(False, "applied"), (True, "rolled_back")])
+def test_a_restart_flag_still_set_after_the_restart_asks_for_no_other(tmp_path, monkeypatch, breaks, outcome):
+    """Audit: something else can hold Windows' restart flag. The job asked for a restart at every poll, for ever."""
+    import os
+    if os.name != "nt":
+        pytest.skip("Windows resume path")
+    h = FakeWin(service_breaks_on_new=breaks)
+    make(tmp_path, h).advance()
+    h.reboot()
+    (problems, reboot), report = _poll(tmp_path, h, monkeypatch, _flag_stays_set(h))
+    if breaks:  # its rollback needs a restart of its own, once
+        assert reboot and report is None
+        h.reboot()
+        (problems, reboot), report = _poll(tmp_path, h, monkeypatch, _flag_stays_set(h))
+    assert not reboot and report["outcome"] == outcome and not (tmp_path / "state.json").exists()
+
+
+def test_an_error_line_after_the_installers_answer_is_not_no_changes(tmp_path):
+    h = FakeWin()
+
+    def run(cmd, cwd=None, timeout=None):
+        rc, out = h(cmd, cwd, timeout)
+        return rc, out + ("\nGet-Item : Access is denied." if "CreateUpdateInstaller" in cmd[-1] else "")
+    assert make(tmp_path, run_as(h, run)).advance()["outcome"] == "pending_reboot"
+    assert json.loads((tmp_path / "state.json").read_text())["phase"] == "verify"
+    h.reboot()
+    assert resume(tmp_path, h)["outcome"] == "applied"
+
+
+@pytest.mark.parametrize("answer", ['{"download": 2, "inst', MemoryError("reading the installer's output")])
+def test_an_error_once_the_installer_ran_is_rolled_back_never_no_changes(tmp_path, answer):
+    h = FakeWin()
+
+    def run(cmd, cwd=None, timeout=None):
+        rc, out = h(cmd, cwd, timeout)
+        if "CreateUpdateInstaller" not in cmd[-1]:
+            return rc, out
+        if isinstance(answer, Exception):
+            raise answer
+        return rc, answer
+    r = make(tmp_path, run_as(h, run)).advance()
+    assert r["outcome"] == "pending_reboot" and h.pending_remove == [NEW_PKG]
+    h.reboot()
+    assert resume(tmp_path, h)["outcome"] == "rolled_back"
+
+
+def run_as(h, run):
+    """h answering its commands through run."""
+    class Host:
+        build, boot = property(lambda self: h.build), property(lambda self: h.boot)
+        __call__ = staticmethod(run)
+    return Host()
+
+
+def test_a_verified_update_is_not_rolled_back_when_only_the_report_fails(tmp_path, monkeypatch):
+    h = FakeWin()
+    make(tmp_path, h).advance()
+    h.reboot()
+    reads = [NEW]  # the build can be read once, for the check itself
+    w = agent.WinJob(run=h, state_path=str(tmp_path / "state.json"), build=lambda: reads.pop(), retry_wait=0, booted=lambda: h.boot)
+    real = agent.os.remove
+
+    def locked(path):
+        raise PermissionError(13, "in use", path)
+    monkeypatch.setattr(agent.os, "remove", locked)  # an antivirus holding the state file
+    with pytest.raises(PermissionError):
+        w.advance()
+    monkeypatch.setattr(agent.os, "remove", real)
+    reads.append(NEW)
+    w = agent.WinJob(run=h, state_path=str(tmp_path / "state.json"), build=lambda: reads.pop(), retry_wait=0, booted=lambda: h.boot)
+    r = w.advance()  # the next poll checks again and reports it
+    assert r["outcome"] == "applied" and r["versions"] == {JOB["packages"][0]["name"]: NEW}
+    assert h.pending_remove == [] and not (tmp_path / "state.json").exists()
 
 
 def test_a_power_cut_while_servicing_is_busy_waits_for_the_next_poll_instead_of_restarting(tmp_path):

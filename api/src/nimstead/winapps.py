@@ -297,7 +297,7 @@ _PLATFORM_OK = re.compile(r"(?i)windows|all|x64|x86|arm64")
 
 def _v5_events(p: Product, v: dict) -> list[dict] | None:
     """OSV events for one CVE v5 `versions` entry, or None when it can't be stated exactly."""
-    if v.get("status") != "affected" or v.get("versionType") not in (None, "custom", "semver", "dotted"):
+    if v.get("status") != "affected" or v.get("versionType") not in (None, "custom", "semver", "dotted", "python"):
         return None
     lo, lt, le = str(v.get("version", "")), v.get("lessThan"), v.get("lessThanOrEqual")
     lo = "0" if lo in ("0", "*", "") else lo

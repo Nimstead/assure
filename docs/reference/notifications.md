@@ -86,7 +86,7 @@ Stored messages truncate to 2000 characters and errors to 500. Retries use that 
 
 Failed, un-retried rows younger than 24 hours can retry while their attempt number is below three. The window applies separately to each failed attempt row. It is not a fixed 24-hour limit from the original event.
 
-Retry submission marks the old row retried and commits independently of completion. The returned retry count measures queued rows, not successful sends. Confirmation mail is excluded from email retries. Retry processing also removes delivery records older than 90 days.
+Retry submission marks the old rows retried and commits before anything is sent, so a crash can lose a retry but never repeat one. An organisation whose channel settings can't be read is logged and skipped. The returned retry count measures queued rows, not successful sends. Confirmation mail is excluded from email retries. Retry processing also removes delivery records older than 90 days.
 
 `notify()` can wait for database lookup or key unsealing, including Vault I/O, before queue submission. It suppresses ordinary lookup/decryption/queue exceptions. It returns `True` when a delivery job was submitted and `False` when there was no organisation, no destination, or a suppressed failure; `True` does not prove delivery. The test endpoint answers 409 on `False`.
 

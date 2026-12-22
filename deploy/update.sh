@@ -7,9 +7,10 @@
 #
 # Nothing changes unless the release is signed by a key pinned in the agent you're running now (DECISIONS 31-32), the
 # tag points at exactly the signed commit, and this checkout has no local changes. Then: build (while the old version
-# serves; a failed build changes nothing) -> stop app and feeds -> back up the quiet database -> start the new app
-# (migrations run on start) -> wait for /api/health on the new version -> start feeds. If it isn't healthy within
-# 5 minutes, the previous version and the backed-up database are put back. Every outcome is written to the data volume
+# serves; a failed build changes nothing) -> stop app and feeds -> back up the quiet database -> check the release out and
+# start the new app (migrations run on start) -> wait for /api/health on the new version -> start feeds. If it isn't
+# healthy within 5 minutes, the previous version and the backed-up database are put back. A run that is cut short (kill,
+# power cut) is finished or undone by the next one, from deploy/.update-state. Every outcome is written to the data volume
 # (Settings shows it, and the next feed run alerts on failures) and to deploy/last-update.json.
 set -eu
 cd "$(dirname "$0")/.."
@@ -60,20 +61,19 @@ UNIT
   exit 0
 fi
 
-for c in git curl python3 sha256sum; do
+for c in git curl python3 sha256sum tar flock; do
   command -v "$c" >/dev/null || { echo "error: $c is required" >&2; exit 1; }
 done
 # -f: only the released compose.yaml, never a compose.override.yaml that Compose would otherwise merge in silently
 if docker compose version >/dev/null 2>&1; then DC="docker compose -f compose.yaml"; else DC="docker-compose -f compose.yaml"; fi
+# Docker commands this script started hold the lock too, so after a kill the next run waits for them to end
+exec 9>"$ROOT/deploy/.update.lock"
+flock -n 9 || { echo "another update is running" >&2; exit 1; }
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-if command -v flock >/dev/null; then
-  exec 9>"$ROOT/deploy/.update.lock"
-  flock -n 9 || { echo "another update is running" >&2; exit 1; }
-fi
 
-version() { sed -n 's/^version = "\(.*\)"$/\1/p' api/pyproject.toml; }
-CUR=$(version)
+version() { sed -n 's/^version = "\(.*\)"$/\1/p'; }
+CUR=$(version < api/pyproject.toml)
 
 # status OUTCOME TO ERROR: recorded on the host and in the data volume, whether or not the app is running
 status() {
@@ -87,12 +87,150 @@ print(json.dumps({"outcome": sys.argv[1], "from": sys.argv[2], "to": sys.argv[3]
 }
 # a refusal doesn't replace a rollback's record: that's what keeps the rolled-back release from being retried
 refuse() { echo "update refused: $2" >&2; [ "$DRY" = 1 ] || [ "$(last outcome)" = rolled_back ] || status refused "$1" "$2"; exit 1; }
-# last FIELD: the previous run's outcome. After a failed rollback the database is half-restored, so nothing goes on top of
+# last FIELD: the previous run's outcome. After a failed rollback the database may still be the new version's, so nothing goes on top of
 # it (and the record stays as it is); a release that was rolled back is only retried when asked for with --to.
 last() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get(sys.argv[2]) or "")' deploy/last-update.json "$1" 2>/dev/null || true; }
 if [ "$(last outcome)" = rollback_failed ]; then
-  echo "update refused: the last update's rollback failed ($(last error)). Restore the backup by hand (docs/install.md), then delete deploy/last-update.json." >&2
+  echo "update refused: the last update's rollback failed ($(last error)). Restore the backup by hand (docs/how-to/upgrade-server.md), then delete deploy/last-update.json." >&2
   exit 1
+fi
+
+# --- start, health gate, rollback: used by an update and by the recovery of one that was cut short --------------------
+STATE=deploy/.update-state
+# mark PHASE: how far this update got, for the next run if this one is cut short. Later releases' scripts read this line
+# too, so new fields only go at its end. stopping: the new version hasn't run. started: it may have changed the database,
+# and $DUMP is whole. healthy: it stays. rollback: the backup is being put back. restored: it is back.
+mark() {
+  ( umask 077; echo "$1 $PREV $COMMIT $DUMP" > "$STATE.new" ) && sync && mv "$STATE.new" "$STATE" && sync && PHASE=$1
+}
+unmark() { sync; rm -f "$STATE"; }  # the outcome is on disk first
+dump() {  # dump FILE: the whole database, or no FILE
+  ( umask 077; $DC exec -T db pg_dump -U nimstead -Fc nimstead > "$1.part" ) && [ -s "$1.part" ] && mv "$1.part" "$1" && return
+  rm -f "$1.part"
+  return 1
+}
+# --force: exactly the commit, also over the mix of files and the lock that a checkout cut short leaves behind
+checkout() { rm -f "$(git rev-parse --git-path index.lock)"; git -c advice.detachedHead=false checkout --quiet --force "$1"; }
+back() { checkout "$COMMIT"; checkout "$PREV"; }  # through $COMMIT, so files a cut-short checkout added are known and removed
+
+healthy() {  # healthy VERSION: /api/health answers ok for exactly that version
+  i=0
+  while [ "$i" -lt "$HEALTH_TRIES" ]; do
+    if $DC exec -T app python -c "import json, urllib.request, sys
+r = json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5))
+sys.exit(0 if r['status'] == 'ok' and r['version'] == '$1' else 1)" >/dev/null 2>&1; then return 0; fi
+    i=$((i + 1))
+    sleep 5
+  done
+  return 1
+}
+
+# The app alone first (it migrates on start); feeds writes signed, undeletable ledger checkpoints, so it only starts
+# once the new version is healthy and no rollback can follow
+start_new() {
+  if $DC up -d app >"$WORK/up.log" 2>&1 && healthy "$NEW"; then
+    mark healthy
+    finish
+  fi
+  ERR="version $NEW didn't become healthy within $((HEALTH_TRIES * 5)) s: $($DC logs --no-color --tail 5 app 2>&1 | sed "s/$(printf '\033')\[[0-9;]*[A-Za-z]//g" | tr '\n' ' ' | tail -c 300)"
+  rollback
+}
+
+finish() {
+  $DC up -d feeds >/dev/null 2>&1
+  # hand agents this release now rather than at the next feed run (the app checks the signatures again before relaying);
+  # its SLH-DSA signature too, or no stale one from an older release: an agent that pins SLH-DSA keys needs both
+  if [ -s "$WORK/release.json" ]; then  # not when recovering: the next feed run fetches it
+    if [ -s "$WORK/release.json.slh-dsa.sig" ]; then
+      $DC exec -T app sh -c 'mkdir -p /data/release && cat > /data/release/release.json.slh-dsa.sig' < "$WORK/release.json.slh-dsa.sig"
+    else
+      $DC exec -T app sh -c 'rm -f /data/release/release.json.slh-dsa.sig'
+    fi
+    $DC exec -T app sh -c 'mkdir -p /data/release && cat > /data/release/release.json.sig' < "$WORK/release.json.sig"
+    $DC exec -T app sh -c 'cat > /data/release/release.json' < "$WORK/release.json"
+  fi
+  status updated "$NEW"
+  unmark
+  echo "Nimstead Assure updated to $NEW."
+  exit 0
+}
+
+# Restores beside the current database and swaps the two in one transaction, so a whole one is always there. Never into the
+# current one: the new version's migrations may have added tables a plain restore would leave behind.
+restore() {
+  $DC exec -T db sh -c 'dropdb -U nimstead --if-exists --force nimstead_restored && createdb -U nimstead nimstead_restored' \
+    && $DC exec -T db pg_restore -U nimstead -d nimstead_restored --no-owner < "$DUMP" \
+    && $DC exec -T db sh -c 'dropdb -U nimstead --if-exists --force nimstead_failed \
+      && psql -qU nimstead -d postgres -v ON_ERROR_STOP=1 -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '"'nimstead'"'" \
+        -c "alter database nimstead rename to nimstead_failed; alter database nimstead_restored rename to nimstead" >/dev/null \
+      && { dropdb -U nimstead --force nimstead_failed || true; }'
+}
+
+rollback() {  # $ERR says why. Can run again from wherever it was cut short.
+  echo "$ERR; rolling back to $CUR" >&2
+  if [ "$PHASE" != restored ]; then
+    mark rollback
+    $DC stop app feeds >/dev/null 2>&1 || true  # feeds too: someone may have started it since the update was cut short
+    back
+    $DC run --rm -T --entrypoint true app >/dev/null 2>&1 || true  # waits for the database, which may still be starting after a reboot
+    # Agents kept reporting to the new version during the health check, and drop a job outcome once it's accepted: keep what
+    # reached it, so those rows can be recovered by hand after the restore replaces them. No copy, no restore.
+    AFTER="${DUMP%.dump}-after-failed-update-$(date -u +%Y%m%dT%H%M%SZ).dump"
+    if dump "$AFTER"; then
+      ERR="$ERR; what agents sent $NEW is kept in $ROOT/$AFTER"
+      if restore >"$WORK/restore.log" 2>&1; then mark restored; else ERR="$ERR; restoring the backup failed: $(tail -c 300 "$WORK/restore.log")"; fi
+    else
+      ERR="$ERR; couldn't save the current database, so the backup wasn't restored over it"
+    fi
+  fi
+  if [ "$PHASE" = restored ] && $DC up -d --build >"$WORK/up.log" 2>&1 && healthy "$CUR"; then
+    status rolled_back "$NEW" "$ERR"
+    echo "Rolled back to $CUR with the database from $DUMP." >&2
+  else
+    status rollback_failed "$NEW" "$ERR; rollback to $CUR failed too (backup: $ROOT/$DUMP)"
+    echo "ROLLBACK FAILED: restore $ROOT/$DUMP by hand (docs/how-to/upgrade-server.md)." >&2
+  fi
+  unmark
+  exit 1
+}
+
+# --- an update that was cut short -----------------------------------------------------------------------------------
+if [ -e "$STATE" ]; then
+  HEAD=$(git rev-parse HEAD)
+  read -r PHASE PREV COMMIT DUMP _ < "$STATE" || true
+  # Whole, and about this checkout; otherwise someone has moved on by hand, and nothing may be put back over that
+  case "$PHASE $HEAD" in
+    "stopping $PREV"|"started $PREV"|"started $COMMIT"|"healthy $COMMIT"|"rollback $COMMIT"|"rollback $PREV"|"restored $PREV") fits=1 ;;
+    *) fits=0 ;;
+  esac
+  if [ "$fits" = 0 ] || ! echo "$PREV $COMMIT $DUMP" | grep -qxE '([0-9a-f]{40,64} ){2}backups/nimstead-[^ /]+\.dump'; then
+    refuse "?" "an earlier update was cut short, but $STATE is damaged or isn't about this checkout. Check that Nimstead runs and has its data (backups/ has the backup if not), then delete $STATE"
+  fi
+  CUR=$(git show "$PREV:api/pyproject.toml" | version)
+  NEW=$(git show "$COMMIT:api/pyproject.toml" | version)
+  if [ "$DRY" = 1 ]; then
+    echo "The update $CUR -> $NEW was cut short ($PHASE). The next run without --dry-run finishes or undoes it first."
+    exit 0
+  fi
+  echo "The update $CUR -> $NEW was cut short ($PHASE); recovering."
+  if [ "$PHASE" = started ] && [ "$HEAD" = "$PREV" ]; then  # cut short in the checkout: the new version never ran
+    back
+    PHASE=stopping
+  fi
+  case "$PHASE" in
+    stopping)
+      $DC up -d >/dev/null 2>&1 || { echo "error: couldn't start $CUR again; run update.sh once Docker works" >&2; exit 1; }
+      [ "$(last outcome)" = rolled_back ] || status refused "$NEW" "the update was cut short before $NEW started; $CUR is running again, unchanged"
+      unmark
+      echo "$CUR is running again, unchanged." ;;
+    started) start_new ;;
+    healthy) finish ;;
+    *)
+      # An old version that already answers has its database, restored by us or by hand, and may have added to it since
+      if $DC exec -T app true >/dev/null 2>&1 && healthy "$CUR"; then PHASE=restored; fi
+      ERR="the update was cut short while it was being rolled back"
+      rollback ;;
+  esac
 fi
 
 # --- choose and verify the target release --------------------------------------------------------------------------
@@ -169,76 +307,27 @@ if [ "$DRY" = 1 ]; then
   exit 0
 fi
 
-# --- build, backup, update, health gate, rollback -------------------------------------------------------------------
-healthy() {  # healthy VERSION: /api/health answers ok for exactly that version
-  i=0
-  while [ "$i" -lt "$HEALTH_TRIES" ]; do
-    if $DC exec -T app python -c "import json, urllib.request, sys
-r = json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5))
-sys.exit(0 if r['status'] == 'ok' and r['version'] == '$1' else 1)" >/dev/null 2>&1; then return 0; fi
-    i=$((i + 1))
-    sleep 5
-  done
-  return 1
-}
-
-PREV=$(git rev-parse HEAD)
-back() { git -c advice.detachedHead=false checkout --quiet "$PREV"; }
-git -c advice.detachedHead=false checkout --quiet "$COMMIT"  # the verified commit: a branch named like the tag can't stand in
-# Build while the running version keeps serving: a build failure changes nothing
-$DC build >"$WORK/build.log" 2>&1 || { back; refuse "$TARGET" "build failed: $(tail -c 300 "$WORK/build.log")"; }
+# --- build, backup, update ------------------------------------------------------------------------------------------
+# Build from a copy of the verified commit while the running version keeps serving: until the backup is whole, this
+# checkout stays the running version's, so a failed build or a kill changes nothing and nobody can start the new one early
+BUILD=deploy/.update-build
+trap 'rm -rf "$WORK" "$BUILD"' EXIT
+{ rm -rf "$BUILD" && mkdir "$BUILD" && git -c tar.umask=0022 archive -o "$WORK/src.tar" "$COMMIT" && tar -xf "$WORK/src.tar" -C "$BUILD" \
+    && ( cd "$BUILD" && $DC build ); } >"$WORK/build.log" 2>&1 || refuse "$TARGET" "build failed: $(tail -c 300 "$WORK/build.log")"
+rm -rf "$BUILD" "$WORK/src.tar"
 
 # Back up a quiet database: nothing (no inventories, no ledger entries or checkpoints) is written after the backup
 mkdir -p backups
 chmod 700 backups
+PREV=$(git rev-parse HEAD)
 DUMP="backups/nimstead-$CUR-$(date -u +%Y%m%dT%H%M%SZ).dump"
+mark stopping || refuse "$TARGET" "couldn't write $STATE"
 $DC stop app feeds >/dev/null 2>&1
-if ! ( umask 077; $DC exec -T db pg_dump -U nimstead -Fc nimstead > "$DUMP" ) || [ ! -s "$DUMP" ]; then
-  back
+if ! dump "$DUMP" || ! mark started; then
   $DC up -d >/dev/null 2>&1
+  unmark
   refuse "$TARGET" "database backup failed; $CUR restarted unchanged"
 fi
 echo "Database backed up to $DUMP"
-
-# The app alone first (it migrates on start); feeds writes signed, undeletable ledger checkpoints, so it only starts
-# once the new version is healthy and no rollback can follow
-if $DC up -d app >"$WORK/up.log" 2>&1 && healthy "$NEW"; then
-  $DC up -d feeds >/dev/null 2>&1
-  # hand agents this release now rather than at the next feed run (the app checks the signatures again before relaying);
-  # its SLH-DSA signature too, or no stale one from an older release: an agent that pins SLH-DSA keys needs both
-  if [ -s "$WORK/release.json.slh-dsa.sig" ]; then
-    $DC exec -T app sh -c 'mkdir -p /data/release && cat > /data/release/release.json.slh-dsa.sig' < "$WORK/release.json.slh-dsa.sig"
-  else
-    $DC exec -T app sh -c 'rm -f /data/release/release.json.slh-dsa.sig'
-  fi
-  $DC exec -T app sh -c 'mkdir -p /data/release && cat > /data/release/release.json.sig' < "$WORK/release.json.sig"
-  $DC exec -T app sh -c 'cat > /data/release/release.json' < "$WORK/release.json"
-  status updated "$NEW"
-  echo "Nimstead Assure updated to $NEW."
-  exit 0
-fi
-
-ERR="version $NEW didn't become healthy within $((HEALTH_TRIES * 5)) s: $($DC logs --no-color --tail 5 app 2>&1 | sed "s/$(printf '\033')\[[0-9;]*[A-Za-z]//g" | tr '\n' ' ' | tail -c 300)"
-echo "$ERR; rolling back to $CUR" >&2
-back
-$DC stop app >/dev/null 2>&1 || true
-# Agents kept reporting to the new version during the health check, and drop a job outcome once it's accepted: keep what
-# reached it, so those rows can be recovered by hand after the restore below replaces them
-AFTER="${DUMP%.dump}-after-failed-update.dump"
-if ( umask 077; $DC exec -T db pg_dump -U nimstead -Fc nimstead > "$AFTER" ) 2>/dev/null && [ -s "$AFTER" ]; then
-  ERR="$ERR; what agents sent $NEW is kept in $ROOT/$AFTER"
-else
-  rm -f "$AFTER"
-fi
-# Restore into a fresh database: the new version's migrations may have added tables a plain restore would leave behind
-if $DC exec -T db pg_restore --list < "$DUMP" >/dev/null 2>&1 \
-   && $DC exec -T db sh -c 'dropdb -U nimstead --force nimstead && createdb -U nimstead nimstead' \
-   && $DC exec -T db pg_restore -U nimstead -d nimstead --no-owner < "$DUMP" \
-   && $DC up -d --build >"$WORK/up.log" 2>&1 && healthy "$CUR"; then
-  status rolled_back "$NEW" "$ERR"
-  echo "Rolled back to $CUR with the database from $DUMP." >&2
-else
-  status rollback_failed "$NEW" "$ERR; rollback to $CUR failed too (backup: $ROOT/$DUMP)"
-  echo "ROLLBACK FAILED: restore $ROOT/$DUMP by hand (docs/install.md)." >&2
-fi
-exit 1
+checkout "$COMMIT"  # the verified commit: a branch named like the tag can't stand in
+start_new

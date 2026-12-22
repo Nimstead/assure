@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from nimstead.app import create_app
@@ -286,6 +287,34 @@ def test_ipv6_clients_are_throttled_by_their_64():
     key = lambda ip: client_key(SimpleNamespace(client=SimpleNamespace(host=ip)))  # noqa: E731
     assert key("2001:db8:1:2::1") == key("2001:db8:1:2:ffff::9") == "2001:db8:1:2::/64"
     assert key("2001:db8:1:3::1") != key("2001:db8:1:2::1") and key("203.0.113.7") == "203.0.113.7"
+
+
+@pytest.mark.parametrize("public, accepted, refused", [
+    ("https://assure.example.com", "https://assure.example.com", "https://evil.example"),
+    ("https://Assure.Example.com:443/", "https://assure.example.com", "https://assure.example.com:8443"),  # as browsers write it
+    ("https://assure.example.com:8443", "https://assure.example.com:8443", "https://assure.example.com"),
+    ("https://assure.example.com/nimstead", "https://assure.example.com", "https://sub.assure.example.com"),
+    ("https://assure.example.com", None, "http://assure.example.com"),
+    ("http://localhost:8000", None, "http://localhost:8000"),  # Compose's default opens nothing
+    ("http://assure.example.com", None, "http://assure.example.com"),
+    ("https://assure.example.com@evil.example", None, "https://evil.example"),
+    ("https://evil.example\\@assure.example.com", None, "https://evil.example"),
+    (" https://evil.example", None, "https://evil.example"),
+    ("https://\u212aelvin.example", None, "https://kelvin.example"),  # KELVIN SIGN lower-cases to k
+    ("https://*", None, "https://evil.example"),
+    ("https://", None, "https://"),
+    ("", None, "null"),
+])
+def test_writes_are_accepted_from_the_public_https_address_and_no_other(env, monkeypatch, public, accepted, refused):
+    """Behind an HTTPS proxy uvicorn doesn't trust, the server sees http and the proxy's origin never equals its own: every
+    browser write was refused. NIMSTEAD_PUBLIC_URL names that origin; only an https one counts."""
+    monkeypatch.setenv("NIMSTEAD_PUBLIC_URL", public)
+    c = TestClient(create_app(env), base_url="http://app.internal")
+    write = lambda origin: c.post("/api/auth/logout", headers={"Origin": origin}).status_code  # noqa: E731
+    assert write(refused) == 403 and write("https://evil.example") == 403 and write("null") == 403
+    assert write("http://app.internal") == 204  # its own, as before
+    if accepted:
+        assert write(accepted) == 204
 
 
 def test_account_links_never_come_from_the_host_header(env, monkeypatch):

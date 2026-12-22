@@ -66,7 +66,7 @@ The settings response includes a `platform` object from `updates.status()`:
 
 A different `for_channel` hides cached latest-release fields. Status does not fetch releases. `running_channel` comes only from a cached manifest whose signature verifies; it names the channel the running version was signed for, not a check of the installed checkout itself.
 
-The deployment script writes `last_update` fields `outcome`, `from`, `to`, `error`, and `at`. Outcomes are `updated`, `refused`, `rolled_back`, or `rollback_failed`. `error` is text or `null`. `at` is a UTC timestamp without a timezone suffix. Notification handling can add boolean `alerted`. Other file fields pass through unchanged.
+The deployment script writes `last_update` fields `outcome`, `from`, `to`, `error`, and `at`. Outcomes are `updated`, `refused`, `rolled_back`, or `rollback_failed`. An update cut short before the new version started is recorded as `refused` by the run that recovers from it. `error` is text or `null`. `at` is a UTC timestamp without a timezone suffix. Notification handling can add boolean `alerted`. Other file fields pass through unchanged.
 
 `updates.check()` returns these fields:
 

@@ -124,7 +124,7 @@ M three to five.
 
 ## Phase 3: server upkeep
 
-- [ ] **T12 An interrupted update recovers by itself** (M; F6). `deploy/update.sh`: marker before the checkout, rollback as a
+- [x] **T12 An interrupted update recovers by itself** (M; F6). `deploy/update.sh`: marker before the checkout, rollback as a
   function.
   - Acceptance: killed while building, or after the app was stopped: the next run goes back to the old version, starts it,
     records why, and then offers the update again.
@@ -134,20 +134,20 @@ M three to five.
   - Verify: `sandbox/platform_update.py` gains a kill at each of the three points and passes whole.
   - Files: `deploy/update.sh`, `.gitignore`, `sandbox/platform_update.py`, the update how-to. Depends on: none. DECISIONS 206.
 
-- [ ] **T13 One bad alert setting affects only its own organisation** (S; F7). `notify.retry_failed`.
+- [x] **T13 One bad alert setting affects only its own organisation** (S; F7). `notify.retry_failed`.
   - Acceptance: with one organisation's webhook unreadable, the others' failed alerts are each re-sent once, and not again
     on the next run; the bad one is logged without its address.
   - Acceptance: rows are committed as retried before anything is sent.
   - Verify: `test_notify.py`, SQLite and PostgreSQL. Files: `notify.py`, `test_notify.py`. Depends on: none.
 
-- [ ] **T14 The CVE List feed reads the whole day** (S; F14, S8). `feeds.sync_cvelist`, `winapps._v5_events`.
+- [x] **T14 The CVE List feed reads the whole day** (S; F14, S8). `feeds.sync_cvelist`, `winapps._v5_events`.
   - Acceptance: the `end_of_day` file is read, after that day's hourly files and before the next day's; 100 releases are
     asked for instead of 10.
   - Acceptance: the three real CPython records (`versionType: "python"`) give rows; pre-release ranges are still refused.
   - Verify: `test_feeds.py`, `test_winapps.py`, with a release list recorded from the real page. Amends DECISIONS 54.
   - Files: `feeds.py`, `winapps.py`, tests. Depends on: none.
 
-- [ ] **T15 HTTPS works with only the public address set** (S; F12). `app.py` guard.
+- [x] **T15 HTTPS works with only the public address set** (S; F12). `app.py` guard.
   - Acceptance: a write from the `NIMSTEAD_PUBLIC_URL` origin is accepted behind an untrusted proxy; any other origin is
     still refused. Only an `https://` address counts, so the localhost default opens nothing.
   - Acceptance: the HTTPS guide says how to find the proxy's address and what `FORWARDED_ALLOW_IPS` still changes.

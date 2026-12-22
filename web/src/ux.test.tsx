@@ -563,6 +563,47 @@ it("Findings: Accept risk opens its form, asks for a reason and records the acce
   await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ reason: "isolated lab box, no network", days: 90 }));
 });
 
+it("Findings: accepting more than 1,000 sends them in parts, and a part that fails keeps the rest selected", async () => {
+  const rows = Array.from({ length: 1500 }, (_, i) => ({ id: `f${i}`, asset_id: "a1", hostname: "web-1", asset_kind: "host", ecosystem: "Debian:12", package: "openssl", installed_version: "1", fixed_version: null,
+    vuln_id: `CVE-${i}`, kev: false, score: 50, priority: "next", reasons: [], status: "open", runtime: null }));
+  let failAt = 2;
+  const parts: string[][] = [];
+  const page = () => {
+    parts.length = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/findings/accept-many") {
+        const { ids } = JSON.parse(String(init!.body)) as { ids: string[] };
+        parts.push(ids);
+        return parts.length === failAt ? new Response(JSON.stringify({ detail: "The server is busy" }), { status: 503 }) : new Response(JSON.stringify({ accepted: ids.length, skipped: 0 }));
+      }
+      if (url.startsWith("/api/findings?")) return new Response(JSON.stringify(url.endsWith("&offset=0") ? rows : []));  // every page at once: jsdom never scrolls to load the next
+      return new Response(JSON.stringify(url.startsWith("/api/findings/count") ? { total: 1500 } : url.startsWith("/api/assets") ? [] : {}));
+    }));
+    return wrap(<FindingsPage search={{ group: "each" }} />);
+  };
+  const selectAll = async () => {
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select all 1,500 loaded findings" }));
+    await userEvent.click(screen.getByRole("button", { name: "Accept risk…" }));
+    await userEvent.type(screen.getByRole("textbox", { name: /Reason/ }), "Not reachable here");
+    await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Accept risk" }));
+  };
+  const r = page();
+  await selectAll();
+  expect(await screen.findByText("1,000 findings accepted. The other 500 are still selected: The server is busy")).toBeInTheDocument();
+  expect(parts.map((p) => p.length)).toEqual([1000, 500]);
+  expect(screen.getByText("500 findings selected")).toBeInTheDocument();
+  failAt = 0;  // the same dialog, still open with its reason, sends only what's left
+  await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Accept risk" }));
+  expect(await screen.findByText("500 findings accepted for 90 days.")).toBeInTheDocument();
+  expect(parts[2]).toEqual(rows.slice(1000).map((x) => x.id));
+  r.unmount();
+
+  page();
+  await selectAll();
+  expect(await screen.findByText("1,500 findings accepted for 90 days.")).toBeInTheDocument();
+  expect(parts.map((p) => p.length)).toEqual([1000, 500]);
+});
+
 it("Findings: a half-typed acceptance doesn't follow you to the next finding, and the help says Fix now starts at 75", async () => {
   serve({});
   const f = { id: "f1", asset_id: "a1", hostname: "web-1", ecosystem: "Debian:12", package: "openssl", installed_version: "1", fixed_version: "2",

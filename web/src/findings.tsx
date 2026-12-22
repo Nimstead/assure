@@ -267,7 +267,7 @@ export function FindingsPage({ search }: { search: RawSearch }) {
       )}
 
       {admin && picked.size > 0 && <div aria-hidden className="h-24" />}
-      {admin && picked.size > 0 && rows && <BulkBar rows={rows.filter((r) => picked.has(r.id))} onClear={() => setPicked(new Set())} onDone={(note) => { setPicked(new Set()); setBulkNote(note); }} />}
+      {admin && picked.size > 0 && rows && <BulkBar rows={rows.filter((r) => picked.has(r.id))} onClear={() => setPicked(new Set())} onKeep={(ids) => setPicked(new Set(ids))} onDone={(note) => { setPicked(new Set()); setBulkNote(note); }} />}
       <FindingDrawer id={f.open} ids={rows?.map((r) => r.id)} total={count.data?.total} more={list.hasNextPage ? () => list.fetchNextPage() : undefined}
         onMove={(open) => set({ open })} onClose={() => set({ open: "" }, true)} />
     </div>
@@ -817,7 +817,7 @@ function Explain({ id }: { id: string }) {
 }
 
 /** What to do with a selection: plan the fix (one plan per package, on every selected machine) or accept the risk with one reason. */
-function BulkBar({ rows, onClear, onDone }: { rows: Finding[]; onClear: () => void; onDone: (note: { text: string; planned: boolean }) => void }) {
+function BulkBar({ rows, onClear, onKeep, onDone }: { rows: Finding[]; onClear: () => void; onKeep: (ids: string[]) => void; onDone: (note: { text: string; planned: boolean }) => void }) {
   const qc = useQueryClient();
   const [accepting, setAccepting] = useState(false);
   const [reason, setReason] = useState("");
@@ -849,8 +849,21 @@ function BulkBar({ rows, onClear, onDone }: { rows: Finding[]; onClear: () => vo
     },
   });
   const accept = useMutation({
-    mutationFn: () => api<{ accepted: number; skipped: number }>("/api/findings/accept-many", { method: "POST", body: { ids: rows.map((r) => r.id), reason: reason.trim(), days } }),
-    onSuccess: (r) => { setAccepting(false); setReason(""); onDone({ text: `${plural(r.accepted, "finding")} accepted for ${days} days.`, planned: false }); void refresh(qc, "findings"); },
+    mutationFn: async () => {
+      const ids = rows.map((r) => r.id);
+      let accepted = 0;
+      for (let i = 0; i < ids.length; i += 1000) {  // the most the API takes at once
+        try { accepted += (await api<{ accepted: number }>("/api/findings/accept-many", { method: "POST", body: { ids: ids.slice(i, i + 1000), reason: reason.trim(), days } })).accepted; }
+        catch (e) {
+          if (!i) throw e;
+          onKeep(ids.slice(i));  // so trying again sends only what's left
+          throw new Error(`${plural(accepted, "finding")} accepted. The other ${(ids.length - i).toLocaleString("en")} are still selected: ${(e as Error).message}`);
+        }
+      }
+      return accepted;
+    },
+    onSettled: () => void refresh(qc, "findings"),
+    onSuccess: (accepted) => { setAccepting(false); setReason(""); onDone({ text: `${plural(accepted, "finding")} accepted for ${days} days.`, planned: false }); },
   });
   return (
     <div role="region" aria-label="Act on selected findings" className="fixed inset-x-2 bottom-[calc(var(--tabbar-h,3.5rem)+0.5rem)] z-10 flex max-h-[40dvh] flex-wrap items-center gap-x-4 gap-y-2 overflow-y-auto border border-ink bg-surface px-3 py-2 text-sm shadow-[0_6px_16px_var(--shadow)] md:bottom-4 md:left-[calc(var(--sidebar-w)+2rem)] md:right-8">

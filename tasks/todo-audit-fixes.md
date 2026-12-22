@@ -178,7 +178,7 @@ M three to five.
     ones that changed, and reports the same way.
   - Verify: `ux.test.tsx`. Files: `assets.tsx`, `ux.test.tsx`. Depends on: none.
 
-- [ ] **T20 Accepting more than 1,000 findings works** (S; F19). `BulkBar` sends them 1,000 at a time.
+- [x] **T20 Accepting more than 1,000 findings works** (S; F19). `BulkBar` sends them 1,000 at a time.
   - Acceptance: 1,500 selected gives two requests and "1,500 findings accepted"; if the second fails, the page says 1,000 were
     accepted and keeps the rest selected.
   - Verify: `ux.test.tsx`. Files: `findings.tsx`, `ux.test.tsx`. Depends on: T17 (same file).

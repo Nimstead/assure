@@ -19,7 +19,7 @@ Global options precede the command. `--insecure-http` permits plain HTTP for loc
 | `report` | Send inventory using the saved configuration; may install a newer signed agent unless disabled |
 | `doctor` | Report setup checks without repair or an agent-key upload. A pass does not authenticate the key |
 | `schedule` | Install or update systemd timers or Windows scheduled tasks; `--if-changed` compares the saved version, without checking actual timer/task state |
-| `remediate` | Run approved jobs, then report everything `report` does; `--if-jobs` reports the inventory only, and only when a job ran |
+| `remediate` | Run approved jobs, send the inventory when one ran, then report everything `report` does; `--if-jobs` reports the inventory only, and only when a job ran |
 | `scan-remote HOST…` | Windows PowerShell remoting scan under the caller's identity; use `--server URL` to report, or `--print` for inventory output |
 | `uninstall --yes` | Remove the agent, schedule, key, state, and log; refused while a Windows update awaits restart |
 | `verify-release MANIFEST SIGNATURE` | Verify against pinned release keys and print the accepted manifest |

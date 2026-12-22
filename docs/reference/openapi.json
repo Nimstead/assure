@@ -12567,7 +12567,7 @@
     },
     "/api/remediation/jobs": {
       "get": {
-        "description": "Return up to 500 recent jobs, optionally filtered by comma-separated status names.\n\nSweep and commit stale jobs first. status text is split on commas without\ntrimming or enum validation. Sort by updated descending. Approved rows add\nwaits_for_window as a UTC timestamp or null. Other rows omit that field.\n\nRequires a user session or a read-only organisation API token. API tokens cannot use write methods.",
+        "description": "Return every active job, each machine's newest job for those fixes, and the 500 newest others.\n\nActive is planned, approved, dispatched or verifying. A cancelled job doesn't count as a\nmachine's newest. With status, return only the 500 most recent jobs in those states, given\nas comma-separated names. Sweep and commit stale jobs first. status text is split on commas without\ntrimming or enum validation. Sort by updated descending. Approved rows add\nwaits_for_window as a UTC timestamp or null. Other rows omit that field.\n\nRequires a user session or a read-only organisation API token. API tokens cannot use write methods.",
         "operationId": "list_jobs_api_remediation_jobs_get",
         "parameters": [
           {

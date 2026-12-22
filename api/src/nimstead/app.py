@@ -2443,8 +2443,9 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         from each host's latest read (DECISIONS 163): what the approval names."""
         todo = [j for j in jobs if j.status in ("planned", "approved") and j.manager in remediate.LINUX_MANAGERS]
         # the latest programs only, once per host (security audit: the memory columns can be large)
-        programs = dict(s.execute(select(AssetRuntime.asset_id, AssetRuntime.programs).where(
-            AssetRuntime.asset_id.in_({j.asset_id for j in todo}))).all()) if todo else {}
+        ids, programs = list({j.asset_id for j in todo}), {}
+        for i in range(0, len(ids), 500):  # in chunks: a database allows only so many bound values
+            programs |= dict(s.execute(select(AssetRuntime.asset_id, AssetRuntime.programs).where(AssetRuntime.asset_id.in_(ids[i:i + 500]))).all())
         return {j.id: runtime.restarts(programs.get(j.asset_id), [str(p.get("name", "")) for p in j.packages or []]) for j in todo}
 
     class PlanReq(BaseModel):
@@ -2498,25 +2499,36 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
 
     @app.get("/api/remediation/jobs")
     def list_jobs(user: CurrentUser, s: DB, status: str | None = None):
-        """Return up to 500 recent jobs, optionally filtered by comma-separated status names.
+        """Return every active job, each machine's newest job for those fixes, and the 500 newest others.
 
-        Sweep and commit stale jobs first. status text is split on commas without
+        Active is planned, approved, dispatched or verifying. A cancelled job doesn't count as a
+        machine's newest. With status, return only the 500 most recent jobs in those states, given
+        as comma-separated names. Sweep and commit stale jobs first. status text is split on commas without
         trimming or enum validation. Sort by updated descending. Approved rows add
         waits_for_window as a UTC timestamp or null. Other rows omit that field.
 
         Requires a user session or a read-only organisation API token. API tokens cannot use write methods."""
         remediate.sweep(s, user.org_id)
-        stmt = (select(RemediationJob, Asset.hostname).join(Asset, Asset.id == RemediationJob.asset_id)
-                .where(RemediationJob.org_id == user.org_id))
+        mine, latest = RemediationJob.org_id == user.org_id, RemediationJob.updated.desc()
+        stmt = (select(RemediationJob, Asset.hostname, Asset.maintenance_window).join(Asset, Asset.id == RemediationJob.asset_id)
+                .where(mine).order_by(latest))
         if status:
-            stmt = stmt.where(RemediationJob.status.in_(status.split(",")))
+            stmt = stmt.where(RemediationJob.status.in_(status.split(","))).limit(500)
+        else:  # an older failure of a fix still waiting elsewhere must be here: approving it warns from this list
+            active = RemediationJob.status.in_(remediate.ACTIVE)
+            waiting = select(RemediationJob.action_key).where(mine, active).correlate(None)
+            ranked = select(RemediationJob.id, func.row_number().over(partition_by=(RemediationJob.action_key, RemediationJob.asset_id), order_by=latest).label("n")).where(
+                mine, RemediationJob.status != "cancelled", RemediationJob.action_key.in_(waiting)).subquery()
+            keep = or_(active, RemediationJob.id.in_(select(ranked.c.id).where(ranked.c.n == 1)))
+            others = select(RemediationJob.id).where(mine, ~keep).order_by(latest).limit(500).correlate(None)
+            stmt = stmt.where(or_(keep, RemediationJob.id.in_(others)))
         org_window = s.get(Org, user.org_id).maintenance_window
-        out, rows = [], s.execute(stmt.order_by(RemediationJob.updated.desc()).limit(500)).all()
-        restarts = job_restarts(s, [j for j, _ in rows])
-        for j, h in rows:
+        out, rows = [], s.execute(stmt).all()
+        restarts = job_restarts(s, [j for j, *_ in rows])
+        for j, h, window in rows:
             d = job_json(j, h, restarts.get(j.id))
             if j.status == "approved":  # approved but outside its window: say when it can start (plan T40)
-                inside, nxt = remediate.window_state(s.get(Asset, j.asset_id).maintenance_window or org_window)
+                inside, nxt = remediate.window_state(window or org_window)
                 d["waits_for_window"] = None if inside or nxt is None else nxt.strftime("%Y-%m-%dT%H:%M:%SZ")
             out.append(d)
         return out

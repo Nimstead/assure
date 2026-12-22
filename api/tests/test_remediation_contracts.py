@@ -1,16 +1,17 @@
 """Checks for remediation response contracts and documented policy/verification limits."""
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
+from sqlalchemy.engine import Engine
 from test_kb_fleet import KB, W11, _host, _plan, _row, _synced
 from test_remediate import add_host, plan, setup
 
 from nimstead import remediate
-from nimstead.db import Asset, Finding, RemediationJob, make_sessionmaker
+from nimstead.db import Asset, Finding, RemediationJob, make_sessionmaker, now
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -43,6 +44,45 @@ def test_job_list_dispatch_report_and_policy_fields_match_export(env):
     assert response.json() == {"status": "aborted"}
     assert_fields(c.get("/api/settings").json(), "OrganisationSettings")
     assert c.get("/api/remediation/jobs", params={"status": " planned"}).json() == []
+
+
+def test_the_job_list_keeps_every_active_job_and_what_its_warnings_need(env):
+    """700 machines waiting and an older failure of the same fix: the page warns from this list, so neither may fall off it."""
+    c = setup(env)
+    aid, _ = add_host(c)
+    factory, t = make_sessionmaker(env), now()
+    with factory() as s:
+        org = s.get(Asset, aid).org_id
+        hosts = [Asset(org_id=org, hostname=f"h{n}", os_name="Debian 12", ecosystem="Debian:12", agent_key_hash=f"k{n}") for n in range(702)]
+        s.add_all(hosts)
+        s.flush()
+
+        def job(host, status, minutes, key="Debian:12|openssl"):
+            j = RemediationJob(org_id=org, asset_id=host.id, status=status, manager="apt", action_key=key, packages=[], finding_ids=[], summary="", created_by="a", updated=t - timedelta(minutes=minutes))
+            s.add(j)
+            s.flush()
+            return j.id
+        active = {job(h, "approved" if n % 2 else "planned", n / 100) for n, h in enumerate(hosts[:700])}
+        canary, again = hosts[700:]
+        superseded = job(canary, "failed", 9000)
+        failed = {job(canary, "failed", 8000), job(again, "rolled_back", 7000)}
+        others = [job(again, "cancelled", 100), *(job(hosts[n % 700], "succeeded", 200 + n, "Debian:12|curl") for n in range(600))]  # newest first
+        s.commit()
+
+    seen = []
+    event.listen(Engine, "before_cursor_execute", count := lambda *a: seen.append(a[2]))
+    try:
+        listed = c.get("/api/remediation/jobs").json()
+    finally:
+        event.remove(Engine, "before_cursor_execute", count)
+    ids = [j["id"] for j in listed]
+    assert len(ids) == len(set(ids)) and set(ids) == active | failed | set(others[:500])  # the cancelled plan doesn't hide the failure before it
+    assert superseded not in ids and [j["updated"] for j in listed] == sorted((j["updated"] for j in listed), reverse=True)
+    assert len(seen) < 20  # a few queries, not one per job
+    # a status filter is still the 500 most recent of that status
+    assert [j["id"] for j in c.get("/api/remediation/jobs", params={"status": "succeeded,cancelled"}).json()] == others[:500]
+    assert len(c.get("/api/remediation/jobs", params={"status": "planned,approved"}).json()) == 500
+    factory.kw["bind"].dispose()
 
 
 def test_windows_update_fields_and_execution_deadline_match_export(env):

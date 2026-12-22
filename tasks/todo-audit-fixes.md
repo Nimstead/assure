@@ -166,7 +166,7 @@ M three to five.
   - Verify: `test_finding_contracts.py`, `ux.test.tsx`; the exported API docs are regenerated.
   - Files: `app.py`, `lib.ts`, `findings.tsx`, `home.tsx`, `remediation.tsx`, tests. Depends on: T16.
 
-- [ ] **T18 The Remediation page never hides a job that matters** (M; F9). `GET /api/remediation/jobs`.
+- [x] **T18 The Remediation page never hides a job that matters** (M; F9). `GET /api/remediation/jobs`.
   - Acceptance: with 700 planned jobs and an older failed canary for the same fix, all 700 and the failure come back, and the
     warning shows. Rule: every active job, the newest job per machine for those fixes, then the 500 newest others.
   - Acceptance: the page says when older finished jobs aren't shown; `?status=` works as before.

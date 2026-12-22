@@ -939,6 +939,18 @@ it("devices with no agent: a list that couldn't be read says so, never reads as 
   vi.unstubAllGlobals();
 });
 
+it("Remediation says when older finished fixes aren't shown, and only then", async () => {
+  const done = (n: number) => Array.from({ length: n }, (_, i) => ({ ...job("succeeded"), id: `d${i}`, action_key: `Debian:12|p${i}` }));
+  const page = (jobs: Job[]) => { serve({ "GET /api/remediation/jobs": jobs, "GET /api/assets": [], "GET /api/settings": {}, "GET /api/windows-updates": [] }); return wrap(<RemediationPage />); };
+  const waiting = Array.from({ length: 3 }, (_, i) => ({ ...job("planned"), id: `w${i}`, asset_id: `w${i}` }));
+  const r = page([...waiting, ...done(499)]);
+  await screen.findByRole("heading", { name: /Done/ });
+  expect(screen.queryByText(/Older finished fixes/)).toBeNull();
+  r.unmount();
+  page([...waiting, ...done(500)]);
+  expect(await screen.findByText(/Older finished fixes aren't shown/)).toBeInTheDocument();
+});
+
 it("rollouts: one package across machines shows canary and broad progress, and holds the rest when a canary fails", () => {
   const job = (id: string, asset_id: string, status: Job["status"]) => ({ id, asset_id, status, action_key: "Debian:12|openssl", hostname: asset_id } as Job);
   const assets = [{ id: "c1", ring: 0 }, { id: "b1", ring: 1 }, { id: "b2", ring: 1 }] as Asset[];

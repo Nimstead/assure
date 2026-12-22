@@ -3,7 +3,7 @@ import clsx from "clsx";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, TriangleAlert, Wrench, X } from "lucide-react";
-import { adminGate, api, APPROVE_COPY, dependenciesNeeded, filtersToSearch, groupJobs, isActiveJob, jobAnchor, jobsQ, kbFleetQ, kbHostsQ, parseFilters, parseUtc, plural, refresh, relativeTime, useHashScroll, useIsAdmin, useTitle, meQ, assetsQ, settingsQ, type Asset, type Job, type KbRow } from "./lib";
+import { ACTIVE_JOB_STATUSES, adminGate, api, APPROVE_COPY, dependenciesNeeded, filtersToSearch, groupJobs, isActiveJob, jobAnchor, jobsQ, kbFleetQ, kbHostsQ, parseFilters, parseUtc, plural, refresh, relativeTime, useHashScroll, useIsAdmin, useTitle, meQ, assetsQ, settingsQ, type Asset, type Job, type KbRow } from "./lib";
 import { Alert, btnQuiet, ConfirmDialog, EmptyState, ErrorState, Loading, StatusPill } from "./ui";
 
 const CANCELLABLE: Job["status"][] = ["planned", "approved"];
@@ -129,6 +129,8 @@ export function RemediationPage() {
             </ul>
           </section>
         ))}
+      {/* GET /api/remediation/jobs stops at its 500 newest finished jobs */}
+      {(q.data?.filter((j) => !ACTIVE_JOB_STATUSES.includes(j.status)).length ?? 0) >= 500 && <p className="max-w-prose text-sm text-muted">Older finished fixes aren't shown: this page lists the 500 newest, and each machine's latest for a fix still in progress. The <Link to="/evidence" className="text-ink underline">evidence ledger</Link> records every fix.</p>}
       <KbFleet />
       <ApproveDialog job={target} context={machineContext(targetAsset)} unchecked={targetAsset?.kind === "host" && !targetAsset.health_units.length ? { assetId: targetAsset.id } : undefined}
         production={settings.data?.production_remediation_allowed === false && targetAsset?.sandbox === false}

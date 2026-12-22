@@ -2449,10 +2449,14 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         from each host's latest read (DECISIONS 163): what the approval names."""
         todo = [j for j in jobs if j.status in ("planned", "approved") and j.manager in remediate.LINUX_MANAGERS]
         # the latest programs only, once per host (security audit: the memory columns can be large)
-        ids, programs = list({j.asset_id for j in todo}), {}
-        for i in range(0, len(ids), 500):  # in chunks: a database allows only so many bound values
-            programs |= dict(s.execute(select(AssetRuntime.asset_id, AssetRuntime.programs).where(AssetRuntime.asset_id.in_(ids[i:i + 500]))).all())
-        return {j.id: runtime.restarts(programs.get(j.asset_id), [str(p.get("name", "")) for p in j.packages or []]) for j in todo}
+        by_host = defaultdict(list)
+        for j in todo:
+            by_host[j.asset_id].append(j)
+        ids, out = list(by_host), {}
+        for i in range(0, len(ids), 50):  # a few hosts' programs at a time, never a whole organisation's
+            programs = dict(s.execute(select(AssetRuntime.asset_id, AssetRuntime.programs).where(AssetRuntime.asset_id.in_(ids[i:i + 50]))).all())
+            out |= {j.id: runtime.restarts(programs.get(h), [str(p.get("name", "")) for p in j.packages or []]) for h in ids[i:i + 50] for j in by_host[h]}
+        return out
 
     class PlanReq(BaseModel):
         asset_id: str

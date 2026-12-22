@@ -50,7 +50,8 @@ class Content:
             order = sort_key(comparator_for(eco))
 
             def fixes(r):
-                return sorted((order(e["fixed"]) for a in r["affected"] for g in a.get("ranges", []) for e in g.get("events", []) if "fixed" in e), reverse=True)
+                return sorted((order(e["fixed"]) for a in r["affected"] for g in a.get("ranges") or [] for e in g.get("events") or []
+                               if isinstance(e.get("fixed"), str)), reverse=True)
             best: dict[str, tuple] = {}
             for binary, recs in ((False, own), *((True, self.records.get((eco, n)) or []) for n in names)):
                 for r in recs:

@@ -31,7 +31,8 @@ Agent 0.17.0. No database migration.
 - `remediate` sends the same report as `report`, after the inventory that proves any fix it ran (DECISIONS 205).
 - Overdue is worked out in the database: counting it on 100,000 findings takes 0.04 s on PostgreSQL, where it took 1.8 s. The grouped list applies it too; before, it ignored it.
 - `GET /api/remediation/jobs` returns every active job, each machine's newest job for those fixes, and the 500 newest others. It returned the 500 newest of all.
-- Bulk edits on Assets are sent one at a time, say how many machines changed and which refused, and Undo covers only those that changed.
+- Bulk edits on Assets are sent one at a time, say how many machines changed and which refused. Only the refused ones stay selected for another try, and Undo covers everything that changed.
+- Remediation asks for the job list every minute, not every 3 seconds, once it holds more than 1,000 jobs.
 - More than 1,000 findings can be accepted at once.
 - The CVE List feed reads each day's complete file and looks back about four days. It read about ten hours, so a server that was off longer missed changes. Python's own version numbers are read too.
 
@@ -39,7 +40,7 @@ Agent 0.17.0. No database migration.
 - The sign-in page's single sign-on form, and the pages opened from invitation, sign-up, password reset and alert confirmation emails, were refused as coming from another site. A privacy header made browsers leave their address out. It is now `Referrer-Policy: same-origin`; other sites still get nothing.
 - Behind an HTTPS proxy that Assure doesn't trust, every change made in the browser was refused. The `https` address in `NIMSTEAD_PUBLIC_URL` is now accepted, and its `http` form never is. The HTTPS guide says how to find the proxy's address for `FORWARDED_ALLOW_IPS`, which sign-in limits still need.
 - One fixed copy of a package closed its finding even when another copy couldn't be read. It now stays open and says why.
-- An advisory corrected upstream kept its finding open for a package it no longer names.
+- An advisory corrected upstream kept its finding open for a package it no longer names. Its rows are now withdrawn, unless so many go at once that it must be a change of naming.
 - One organisation's unreadable webhook address made other organisations' failed alerts repeat every hour, or never be retried.
 - Windows fixes: an error line after the installer's answer no longer reads "No changes made", and a clock change while a restart is put off no longer undoes a good update.
 - A Python bundle that fails its self-test on a machine is tried again after 24 hours, not downloaded every 15 minutes.

@@ -158,11 +158,28 @@ def test_a_package_a_record_no_longer_names_is_withdrawn_and_only_that(caplog):
     assert sync(other)[1]["Debian:12", "flask"] is False  # a record missing from the file says nothing (a file cut short)
 
 
+def test_an_older_copy_of_a_record_never_withdraws_a_row_and_a_repaired_one_restores_it():
+    """OSV exports each ecosystem's zip at its own time: npm's can hold last week's copy of a record PyPI's has corrected."""
+    s, use = make_sessionmaker("sqlite://")(), {"PyPI", "npm"}
+    new = named("GHSA-1", "2026-02-01", ("PyPI", "flask", "3.1"), ("npm", "flask-js", "1"))
+    old = named("GHSA-1", "2026-01-01", ("npm", "flask-js", "1"))
+
+    def live(top, rec):
+        sync_osv(s, [top], client(zip_of(rec)), only=use)
+        s.expire_all()
+        return not s.get(Advisory, ("GHSA-1", "PyPI", "flask")).record.get("withdrawn")
+    assert live("PyPI", new) and live("npm", old) and live("PyPI", new)
+    assert not live("PyPI", named("GHSA-1", "2026-03-01", ("npm", "flask-js", "1")))  # a newer one does
+    assert live("PyPI", named("GHSA-1", "2026-03-01", ("PyPI", "flask", "3.1"), ("npm", "flask-js", "1")))  # cut short, then whole under the same date
+
+
 def test_a_feed_that_renames_a_whole_release_withdraws_nothing(caplog):
     """Most rows dropped at once is a change of naming upstream, not thousands of corrections: closing their findings would be wrong."""
     s = make_sessionmaker("sqlite://")()
-    sync_osv(s, ["Debian"], client(zip_of(*(named(f"D-{i}", "2026-01-01", ("Debian:12", "openssl", "3.1")) for i in range(60)))), only={"Debian:12"})
-    n = sync_osv(s, ["Debian"], client(zip_of(*(named(f"D-{i}", "2026-02-01", ("Debian:bookworm", "openssl", "3.1")) for i in range(60)))), only={"Debian:12"})
+    # another distribution's rows, however many, don't raise this one's limit
+    sync_osv(s, ["Alpine"], client(zip_of(*(named(f"A-{i}", "2026-01-01", ("Alpine:v3.21", f"p{i}", "1")) for i in range(1000)))), only={"Debian:12", "Alpine:v3.21"})
+    sync_osv(s, ["Debian"], client(zip_of(*(named(f"D-{i}", "2026-01-01", ("Debian:12", "openssl", "3.1")) for i in range(60)))), only={"Debian:12", "Alpine:v3.21"})
+    n = sync_osv(s, ["Debian"], client(zip_of(*(named(f"D-{i}", "2026-02-01", ("Debian:bookworm", "openssl", "3.1")) for i in range(60)))), only={"Debian:12", "Alpine:v3.21"})
     assert n["updated"] == 0 and not any(a.record.get("withdrawn") for a in s.scalars(select(Advisory))) and "60 of 60" in caplog.text
 
 

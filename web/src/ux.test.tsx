@@ -9,7 +9,7 @@ import { ApiError, autoUpdates, fixLabel, meQ, NO_OWNER, whyMatched, type Action
 import { ActionCard, Home } from "./home";
 import { PlanFixButton } from "./planfix";
 import { foldRuns } from "./evidence";
-import { ApproveDialog, byPackage, PackageList, RemediationPage, RolloutCard, ringFailures, sections } from "./remediation";
+import { ApproveDialog, byPackage, jobsEvery, PackageList, RemediationPage, RolloutCard, ringFailures, sections } from "./remediation";
 import { AgentUpdateSummary, AssetRow, AssetsPage, Baselines, before, baselineSummary, filterAssets, NotAssessed, UnmanagedDevices } from "./assets";
 import { AttackPathsPage, AttackPathsSummary, CRITICALITY, layoutFlow, linkName, pointText, splitAction, viaLabel, type ChokePoint } from "./paths";
 import { cmdGroup, HelpPanel, Palette, Shell } from "./shell";
@@ -779,6 +779,34 @@ it("Assets: a bulk edit waits for every answer, says which machine it failed on,
   expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
 });
 
+it("Assets: a second try after a partial failure sends only what's left, and Undo covers both", async () => {
+  const hosts = [{ ...HOST, id: "h1", hostname: "web-1", criticality: "medium" }, { ...HOST, id: "h2", hostname: "db-1", criticality: "low" }];
+  const store = new Map(hosts.map((h) => [h.id, { ...h }])), refused = new Set(["h2"]);
+  serve({ "GET /api/settings": {} });
+  const read = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    if (String(url) === "/api/assets" && init?.method !== "PATCH") return new Response(JSON.stringify([...store.values()]));
+    if (init?.method !== "PATCH") return read(url, init);
+    const id = String(url).split("/").at(-1)!;
+    if (refused.has(id)) return new Response(JSON.stringify({ detail: "The server is busy" }), { status: 503 });
+    store.set(id, { ...store.get(id)!, ...JSON.parse(String(init.body)) });
+    return new Response("{}", { status: 200 });
+  });
+  wrap(<AssetsPage />);
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Select web-1" }));
+  await userEvent.click(screen.getByRole("checkbox", { name: "Select db-1" }));
+  const bar = screen.getByRole("region", { name: "Change selected machines" });
+  await userEvent.selectOptions(within(bar).getByRole("combobox", { name: "Criticality" }), "high");
+  await userEvent.click(within(bar).getByRole("button", { name: "Apply to 2 machines" }));
+  await screen.findByText("Set criticality high on 1 of 2 machines.");
+  refused.clear();
+  await userEvent.click(await within(bar).findByRole("button", { name: "Apply to 1 machine" }));
+  await screen.findByText("Set criticality high on 1 machine.");
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+  expect(await screen.findByText("Undone on 2 machines.")).toBeInTheDocument();
+  expect([...store.values()].map((h) => h.criticality)).toEqual(["medium", "low"]);
+});
+
 it("Assets: Undo puts back exactly what the change set, Directory source included", () => {
   const a = { ...HOST, directory_source: false, owner: null } as unknown as Asset;
   expect(before(a, { directory_source: true })).toEqual({ directory_source: false });
@@ -1087,6 +1115,13 @@ it("devices with no agent: a list that couldn't be read says so, never reads as 
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><UnmanagedDevices /></QueryClientProvider>);
   expect(await screen.findByRole("alert")).toHaveTextContent(/devices with no agent.*too often this hour/);
   vi.unstubAllGlobals();
+});
+
+it("Remediation asks again every 3 s while fixes run, and every minute when the list is very long", () => {
+  const list = (n: number, status: Job["status"]) => Array.from({ length: n }, () => job(status));
+  expect(jobsEvery(list(1, "succeeded"))).toBe(false);
+  expect(jobsEvery(list(1000, "approved"))).toBe(3000);
+  expect(jobsEvery(list(1001, "approved"))).toBe(60_000);  // 20,000 are 15 MB each time
 });
 
 it("Remediation says when older finished fixes aren't shown, and only then", async () => {

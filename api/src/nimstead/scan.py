@@ -343,7 +343,8 @@ def _held_open(key: tuple, index: tuple[dict, dict] | None, asset: Asset) -> str
         return None
     # "end-of-life": a fixed version judged not vulnerable, held back from the report only because the release gets no more advisories
     fixed = [v for v in answer if v.proves_absent or v.reason == "end-of-life"]
-    doubt = [v for v in (*answer, *product, *index[1].get((key[0], None), [])) if v not in fixed]
+    # "other-stream" beside a fixed copy: a binary its source numbers apart (nodejs 24 builds npm 11), which no scan can ever compare
+    doubt = [v for v in (*answer, *product, *index[1].get((key[0], None), [])) if v not in fixed and not (fixed and v.reason == "other-stream")]
     if fixed and not doubt:
         return None
     return REASONS[next((v.reason for v in doubt if v.reason in REASONS), "not-reassessed")][0]
@@ -393,13 +394,16 @@ def _engine(s: Session, asset: Asset, pkgs: list, matches: list, seen: set, prio
         if key[0] in (winapps.ECOSYSTEM, msproducts.ECOSYSTEM, macapps.ECOSYSTEM):  # the oldest affected install is the finding's row, later ones named in its summary (DECISIONS 73)
             vs = sorted(vs, key=lambda v: winapps.appver_parts(v.version))
             also[key] = {o.version: o.fixed for o in vs[1:]}
-        v = vs[0]
-        names = c.names.get((*key[:2], v.version), ())
+        # one source, binaries numbered apart: the row shows the package itself, or the version most of its binaries have
+        held_as = {x.version: c.names.get((*key[:2], x.version), ()) for x in vs}
+        v = max(vs, key=lambda x: (key[1] in held_as[x.version], len(held_as[x.version])))
+        names = held_as[v.version]
         recs = _live_by_id(c, key[:2], names).get(key[2]) or []
         if (facts := c.memo.get(("scan", "facts", key, v.version, names))) is None:  # hosts on one version share the answer: read once per pass
             if (dated := c.memo.get(("scan", "notices", *key[:2], names))) is None:
                 dated = c.memo["scan", "notices", *key[:2], names] = notices(c.of(*key[:2], names))
-            held = {i: at for n in (key[1], *names) for i, at in c.memo.get(("engine", "held", key[0], n), {}).items()}
+            stamps = [c.memo.get(("engine", "held", key[0], n), {}) for n in (key[1], *names)]  # the latest of a notice's entries: the fix shown can be any of theirs
+            held = {i: max(at for m in stamps if (at := m.get(i))) for i in {r["id"] for r in recs} if any(m.get(i) for m in stamps)}
             facts = c.memo["scan", "facts", key, v.version, names] = (*vendor_facts(key[0], recs, dated.get(key[2], ()), v.version), fix_held(recs, held))
         matches.append((key, key[0], key[1], v.version, Match(key[2], sorted(r["id"] for r in recs) or [key[2]], v.fixed, v.summary or "",
                                                              recs[0] if recs else {}, *facts)))

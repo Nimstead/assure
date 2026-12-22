@@ -82,6 +82,14 @@ def test_a_runtime_that_fails_its_self_test_waits_a_day(host, monkeypatch):
     assert go() is None and state["fetched"] == 3 and state["scheduled"]
 
 
+def test_remembering_one_failed_download_keeps_the_others(tmp_path):
+    """A release's Python bundle and its agent share the file: each failure erased the other's, so both came down at every poll."""
+    memo = str(tmp_path / "failed-updates.json")
+    agent._remember_failed(memo, "runtime")
+    agent._remember_failed(memo, "agent")
+    assert set(agent._failed_releases(memo)) == {"runtime", "agent"}
+
+
 def test_a_network_error_is_not_held_against_the_runtime(host, monkeypatch):
     go, state, *_ = host
     real = agent.post

@@ -41,9 +41,12 @@ def sla_days(org: Org) -> dict:
 
 def _sla_changes(s: Session, org_id: str) -> list[tuple[datetime, dict]]:
     """Each change of the organisation's deadlines, oldest first: (when, the days for every priority from then on)."""
-    return [(datetime.fromisoformat(ts).replace(tzinfo=None), {**SLA_DAYS, **d["sla_days"]}) for ts, d in s.execute(
-        select(LedgerEntry.ts, LedgerEntry.data).where(LedgerEntry.org_id == org_id, LedgerEntry.kind == "policy_changed")
-        .order_by(LedgerEntry.seq)) if "sla_days" in d]
+    out: list[tuple[datetime, dict]] = []
+    for ts, d in s.execute(select(LedgerEntry.ts, LedgerEntry.data).where(LedgerEntry.org_id == org_id, LedgerEntry.kind == "policy_changed")
+                           .order_by(LedgerEntry.seq)):
+        if "sla_days" in d and (days := {**SLA_DAYS, **d["sla_days"]}) != (out[-1][1] if out else SLA_DAYS):
+            out.append((datetime.fromisoformat(ts).replace(tzinfo=None), days))
+    return out
 
 
 def sla_history(s: Session, org_id: str):
@@ -64,7 +67,9 @@ def sla_history(s: Session, org_id: str):
 
 def overdue_sql(s: Session, org_id: str, t: datetime):
     """The Findings filter "overdue" at moment t, as a SQL condition on Finding: open, and first seen longer ago than the
-    days in force then for its priority (180 for an unknown one). sla_history said again in SQL; a test holds the two equal."""
+    days in force then for its priority (180 for an unknown one). sla_history said again in SQL; a test holds the two equal.
+
+    shortcut: about 10 bound values a change, so thousands of real changes pass a database's limit; a table of them past that."""
     def late(days: dict):
         return Finding.first_seen < case(*((Finding.priority == p, t - timedelta(days=n)) for p, n in days.items()), else_=t - timedelta(days=180))
     changes = [(Finding.first_seen >= ts, late(days)) for ts, days in reversed(_sla_changes(s, org_id))]

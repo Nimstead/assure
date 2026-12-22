@@ -72,7 +72,9 @@ def test_overdue_is_one_rule_in_every_view(env, monkeypatch, changes):
         asset = s.get(Asset, a["asset_id"])
         policies = [(t - day * 100, {"fix-now": 7}), (t - day * 60, {"fix-now": 21, "next": 10}), (t - day * 20, {"low": 5})][:changes]
         for at, days in policies:
-            evidence.append(s, asset.org_id, "policy_changed", asset.org_id, {"sla_days": days}).ts = at.replace(tzinfo=UTC).isoformat()
+            for again in range(2):  # saved again unchanged: no new rule, so nothing more in the query
+                evidence.append(s, asset.org_id, "policy_changed", asset.org_id, {"sla_days": days}).ts = (at + tick * 5 * again).replace(tzinfo=UTC).isoformat()
+        assert len(evidence._sla_changes(s, asset.org_id)) == changes
         edges = [t - day * n - d for n in (5, 7, 10, 14, 21, 30, 90, 180) for d in (-tick, timedelta(0), tick)]
         edges += [at + d for at, _ in policies for d in (-tick, timedelta(0), tick)]
         for n in range(600):

@@ -660,13 +660,19 @@ function MachineList({ assets, saved, failed, onPatch, onPatchAll, onDelete, und
     setApplied({ text: ok.length ? `${what} on ${refused.length ? `${ok.length} of ` : ""}${plural(changes.length, "machine")}.` : "",
       failed: refused.length ? `Not changed: ${hostList(refused.map((c) => c.a.hostname))}. ${why}` : "", undo: undoAfter(ok, refused) });
     setApplying(false);
-    return !refused.length;
+    return refused;
   };
   const apply = async () => {
     // ring and health units mean nothing for an application (no agent runs fixes there)
     const changes = pickedRows.map((a) => ({ a, p: a.kind === "host" ? staged : { ...staged, ring: undefined } })).filter((c) => describe(c.p));
-    // c.a is each machine as it was before, so what changed can be undone
-    if (await send(`Set ${describe(staged)}`, changes, (ok) => ok.map(({ a, p }) => ({ a, p: before(a, p) })))) setStaged({});
+    const undo = new Map((applied?.failed ? applied.undo : []).map((c) => [c.a.id, c]));  // a second try: Undo still covers the first
+    const refused = await send(`Set ${describe(staged)}`, changes, (ok) => {
+      // c.a is each machine as it was before, so what changed can be undone; the oldest value wins
+      ok.forEach(({ a, p }) => undo.set(a.id, { a, p: { ...before(a, p), ...undo.get(a.id)?.p } }));
+      return [...undo.values()];
+    });
+    if (refused.length) setPicked(new Set(refused.map((c) => c.a.id)));  // so trying again sends only what's left
+    else setStaged({});
   };
   const current = assets.find((a) => a.id === editing) ?? null;
   const bar = useRef<HTMLDivElement>(null);

@@ -1409,7 +1409,7 @@ def _jar_tree(z, where, out, budget, depth=0):
                 data = io.BytesIO(got)
                 if not _zip_too_big(data, len(got)):  # not getbuffer(), which copies all of it
                     with zipfile.ZipFile(data) as zz:
-                        _jar_tree(zz, f"{where}!/{inner.filename}", out, budget, depth + 1)
+                        _jar_tree(zz, f"{where}!/{inner.filename}"[-1000:], out, budget, depth + 1)  # a name can be 64 KB, and is kept per package
             except Exception:  # noqa: BLE001, S112 — a crafted nested archive is that archive unread, not its parent
                 continue
 
@@ -6955,8 +6955,7 @@ def _failed_releases(memo):
 
 def _remember_failed(memo, sha):
     try:
-        with open(memo, "w") as f:
-            json.dump({**_failed_releases(memo), sha: time.time()}, f)
+        write_json(memo, {**_failed_releases(memo), sha: time.time()})
     except OSError:
         pass
 

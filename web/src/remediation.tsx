@@ -57,12 +57,15 @@ export function PackageList({ job, jobs }: { job: { packages?: unknown; summary?
   );
 }
 
+/** How often the list is read again: 3 s while a fix is under way, a minute once it is long (20,000 waiting are 15 MB each time). */
+export const jobsEvery = (jobs: Job[] | undefined) => (jobs?.some(isActiveJob) ? (jobs.length > 1000 ? 60_000 : 3000) : false);
+
 /** Render grouped remediation jobs and poll while execution or verification remains active. */
 export function RemediationPage() {
   useTitle("Remediation");
   const qc = useQueryClient();
   // Poll while anything is approved/dispatched/verifying.
-  const q = useQuery({ ...jobsQ, refetchInterval: (query) => (query.state.data?.some(isActiveJob) ? 3000 : false) });
+  const q = useQuery({ ...jobsQ, refetchInterval: (query) => jobsEvery(query.state.data) });
   const [target, setTarget] = useState<Job | null>(null);
   const me = useQuery(meQ).data?.email;
   const assets = useQuery(assetsQ);

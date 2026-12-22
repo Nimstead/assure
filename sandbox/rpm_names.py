@@ -39,13 +39,16 @@ from nimstead.db import Advisory, Asset, Finding, InstalledPackage, Org, make_se
 from nimstead.match import normalize_ecosystem  # noqa: E402
 from nimstead.scan import rescan  # noqa: E402
 
-IMAGES = {"almalinux-9": ("registry-1.docker.io", "library/almalinux", "9.2"), "rocky-9": ("registry-1.docker.io", "library/rockylinux", "9.2"),
-          "sles-15.7": ("registry.suse.com", "bci/bci-base", "15.7-5.11.1"), "sles-16.0": ("registry.suse.com", "bci/bci-base", "16.0-6.20")}
+# registry, repository, tag and the one layer's digest: the files run as root, so a replaced tag is refused
+IMAGES = {"almalinux-9": ("registry-1.docker.io", "library/almalinux", "9.2", "sha256:92cbf8f6375271a4008121ff3ad96dbd0c10df3c4bc4a8951ba206dd0ffa17e2"),
+          "rocky-9": ("registry-1.docker.io", "library/rockylinux", "9.2", "sha256:1a5eb4db170197a9e7a55f381fc96161adb457b9147b368ea5e8064b786165b8"),
+          "sles-15.7": ("registry.suse.com", "bci/bci-base", "15.7-5.11.1", "sha256:a290aee9641c36bd05866a429b271d67d8ab5781476de2574aee82978087a473"),
+          "sles-16.0": ("registry.suse.com", "bci/bci-base", "16.0-6.20", "sha256:b87830edd47b30eeb14ff8d1d066934a90432b2709bd966aaca995a6de89c95c")}
 MANIFESTS = ", ".join(f"application/vnd.{t}+json" for t in ("oci.image.index.v1", "oci.image.manifest.v1", "docker.distribution.manifest.list.v2",
                                                             "docker.distribution.manifest.v2"))
 
 
-def pull(http, host, repo, tag) -> Path:
+def pull(http, host, repo, tag, digest) -> Path:
     """The image's one layer as a root filesystem archive, checked against its digest."""
     r = http.get(f"https://{host}/v2/{repo}/manifests/{tag}")
     ask = dict(re.findall(r'(\w+)="([^"]*)"', r.headers.get("www-authenticate", "")))
@@ -54,8 +57,7 @@ def pull(http, host, repo, tag) -> Path:
     m = get(f"manifests/{tag}", Accept=MANIFESTS).json()
     if "manifests" in m:
         m = get("manifests/" + next(x["digest"] for x in m["manifests"] if x["platform"]["architecture"] == "amd64"), Accept=MANIFESTS).json()
-    assert len(m["layers"]) == 1, f"{repo}:{tag} has {len(m['layers'])} layers"
-    digest = m["layers"][0]["digest"]
+    assert [x["digest"] for x in m["layers"]] == [digest], f"{repo}:{tag} isn't the image this script was written for"
     blob = get(f"blobs/{digest}").content
     assert "sha256:" + hashlib.sha256(blob).hexdigest() == digest
     out = TMP / f"{digest[7:19]}.tar.gz"
@@ -120,7 +122,7 @@ def main() -> int:
             s.flush()
             rescan(s, a)
             found = s.execute(select(Finding.package, Finding.vuln_id, Finding.fixed_version).where(Finding.asset_id == a.id, Finding.status == "open")).all()
-            out["hosts"][h] = {"image": ":".join(IMAGES[h][1:]), "id": re.findall(r'^(?:ID|VERSION_ID)=.*$', read["os_release"], re.M), "ecosystem": ecos[h],
+            out["hosts"][h] = {"image": ":".join(IMAGES[h][1:3]), "id": re.findall(r'^(?:ID|VERSION_ID)=.*$', read["os_release"], re.M), "ecosystem": ecos[h],
                                "packages": len(pkgs), "findings": len(found), "by_package": dict(sorted(Counter(f[0] for f in found).items())),
                                **naming(s, ecos[h], pkgs), "open": sorted(map(list, found), key=str), "read": read}
             print(h, {k: v for k, v in out["hosts"][h].items() if k not in ("open", "read")}, "| findings before:", before["hosts"].get(h, {}).get("findings"), flush=True)

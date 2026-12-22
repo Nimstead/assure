@@ -225,6 +225,15 @@ def test_a_corrupt_or_encrypted_entry_hides_nothing_after_it(tmp_path):
         assert [p["version"] for p in agent.scan_jars([str(tmp_path)], mounts=[])[0]] == ["2", "3"], kind
 
 
+def test_very_long_names_inside_a_jar_are_cut_not_kept_per_package(tmp_path):
+    """Security review: a name of 65,000 characters shrinks to nothing in a zip, and was kept whole for every package under it."""
+    long, found = "n" * 60_000 + ".jar", {}
+    with zipfile.ZipFile(io.BytesIO(jar({long: jar({POM: "groupId=g\nartifactId=a\nversion=1\n"})}))) as z:
+        agent._jar_tree(z, "/opt/app.jar", found, agent._Budget(60, 100))
+    (name, _, where), = found
+    assert name == "g:a" and where.endswith("n.jar") and len(where) <= 1000
+
+
 def test_nested_archives_are_held_once(tmp_path):
     blob = bytes(range(256)) * 4096 * 20  # 20 MB
     (tmp_path / "app.jar").write_bytes(jar({"lib/a.jar": jar({"x.bin": blob}, zipfile.ZIP_STORED)}))

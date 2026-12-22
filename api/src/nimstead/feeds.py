@@ -14,7 +14,7 @@ import sys
 import tempfile
 import time
 import zipfile
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import timedelta
 from urllib.parse import quote
 
@@ -158,7 +158,7 @@ def sync_osv(session: Session, ecosystems: list[str], client=None, batch: int = 
 
         def keep(eco, top=top):  # unfiltered: this zip's own ecosystem only
             return eco in only if only is not None else eco.split(":", 1)[0] == top
-        stored = sum(keep(e) for rows in have.values() for e, _ in rows)
+        stored = Counter(e for rows in have.values() for e, _ in rows)
         dropped: dict[tuple, str] = {}  # (id, eco, pkg) -> the modified of the record that no longer names it
         ins: list[dict] = []
         upd: list[dict] = []
@@ -187,15 +187,19 @@ def sync_osv(session: Session, ecosystems: list[str], client=None, batch: int = 
                             n["updated"] += 1
                         else:
                             n["skipped"] += 1
-                    dropped.update({(rec["id"], *k): modified for k, old in was.items() if old != modified and keep(k[0])})
+                    # only a newer copy says so: each ecosystem's zip is made at its own time, and one can hold last week's
+                    dropped.update({(rec["id"], *k): modified for k, old in was.items() if modified > old and keep(k[0])})
                     if len(ins) + len(upd) >= batch:
                         _flush(session, ins, upd)
-        if len(dropped) > max(50, stored // 4):  # corrections are few: this is a change of naming, and closing its findings would be wrong
-            log.error("%s: this run would withdraw %d of %d advisory rows: refused, they stay", top, len(dropped), stored)
-            dropped = {}
+        for eco, k in Counter(e for _, e, _ in dropped).items():  # per release, so another's rows never raise its limit
+            if refused := k > max(50, stored[eco] // 4):  # corrections are few: this is a change of naming, and closing its findings would be wrong
+                dropped = {d: m for d, m in dropped.items() if d[1] != eco}
+            log.log(logging.ERROR if refused else logging.WARNING, "%s: %d of %d advisory rows are no longer named by their notices: %s", eco, k, stored[eco],
+                    "too many to be corrections, so refused: they stay" if refused else "withdrawn")
         keys = sorted(dropped)
         for i in range(0, len(keys), 300):  # stay under SQL parameter limits
-            upd += [{"id": a, "ecosystem": e, "package": p, "modified": dropped[a, e, p], "record": {**rec, "withdrawn": dropped[a, e, p] or True}}
+            # "~": a later copy under the same date that names it again is still a change, so the row is live again
+            upd += [{"id": a, "ecosystem": e, "package": p, "modified": dropped[a, e, p] + "~", "record": {**rec, "withdrawn": dropped[a, e, p] or True}}
                     for a, e, p, rec in session.execute(select(Advisory.id, Advisory.ecosystem, Advisory.package, Advisory.record)
                                                         .where(tuple_(Advisory.id, Advisory.ecosystem, Advisory.package).in_(keys[i:i + 300])))]
         n["updated"] += len(keys)

@@ -136,6 +136,14 @@ def test_an_entry_dropped_from_a_notice_never_hides_a_live_one():
     assert not [v for v in run(ldoc(*KRB, eco=ALMA), lcontent(libs | gone, tools | gone, eco=ALMA)) if v.vuln_id == "CVE-2026-1"]
 
 
+def test_a_malformed_notice_for_one_binary_doesnt_stop_the_others_being_judged():
+    good = rlsa("ALSA-1", "CVE-2026-1", {"krb5-workstation": "1.19.1-24.el9"})
+    for ranges in (None, [{"type": "ECOSYSTEM", "events": None}], [{"type": "ECOSYSTEM", "events": [{"fixed": None}]}], [{"type": "ECOSYSTEM", "events": [{"fixed": 5}]}]):
+        bad = rlsa("ALSA-1", "CVE-2026-1", {"krb5-libs": "1"})[0]
+        bad["affected"][0]["ranges"] = ranges
+        assert one(run(ldoc(*KRB, eco=ALMA), lcontent(bad, *good, eco=ALMA)), vuln_id="CVE-2026-1", outcome=Outcome.VULNERABLE), ranges
+
+
 def test_only_almalinux_and_rocky_match_by_binary_name():
     """Debian's advisories name sources: a record that happens to carry a binary's name is another package's."""
     vs = run(ldoc(*SSL), lcontent(deb("CVE-2026-1", "libssl3t64", "9.9-1")))
@@ -564,6 +572,85 @@ def test_a_partial_read_closes_nothing_and_says_why_then_a_full_read_closes(env)
     assert "CVE-2018-18074" in held and any(r.startswith("Still open: ") for r in held["CVE-2018-18074"].reasons)
     _post(c, h, with_python("ok", 0))  # read in full: uninstalled
     assert "CVE-2018-18074" not in _open(s, aid)
+
+
+def _notices(env, eco, *recs, **more):
+    s = make_sessionmaker(env)()
+    for r in recs:
+        s.add(Advisory(id=r["id"], ecosystem=eco, package=r["affected"][0]["package"]["name"], modified=r["modified"], record=r, **more))
+    s.commit()
+    return s
+
+
+NODE = ("nodejs", "1:24.18.0-6.module+el9.8.0+40281+14cc6568"), ("npm", "1:11.16.0-1.24.18.0.6.module+el9.8.0+40281+14cc6568")
+NODE_FIXED = ("nodejs", "1:24.22.1-3.module+el9.8.0+40401+e24b8c95"), ("npm", "1:11.19.1-1.24.22.1.3.module+el9.8.0+40401+e24b8c95")
+
+
+def test_a_module_binary_the_notice_never_names_doesnt_hold_a_fixed_finding_open(env):
+    """RLSA-2026:92378 names nodejs and not npm, which nodejs builds as 11.x: npm can't be compared with a fix for 24.x, and
+    says nothing against nodejs being fixed. Held open, the job ended not_fixed and stopped that fix everywhere."""
+    rocky = "Rocky Linux:9"
+    s = _notices(env, rocky, *rlsa("RLSA-2026:92378", "CVE-2026-101911", {"nodejs": NODE_FIXED[0][1]}, rocky))
+    c = user(env)
+    aid, h = _rpm_host(c, "node", *(pkg(n, v, "nodejs") for n, v in NODE), eco=rocky)
+    f = _open(s, aid)["CVE-2026-101911"]
+    assert (f.installed_version, f.fixed_version) == (NODE[0][1], NODE_FIXED[0][1])
+    job = remediate.plan(s, s.get(Asset, aid), rocky, "nodejs", "a@example.com")
+    job.status = "verifying"
+    s.commit()
+    _post(c, h, ldoc(*(pkg(n, v, "nodejs") for n, v in NODE_FIXED), eco=rocky) | {"hostname": "node"})
+    s.expire_all()
+    assert _open(s, aid) == {} and job.status == "succeeded"
+
+
+def test_the_row_and_the_plan_show_the_source_packages_own_version(env):
+    """One source, binaries numbered apart: the finding, the plan and what a canary must reach name nodejs 24, not npm's 11, and
+    perl as most of its binaries have it, not perl-Errno's 1.30."""
+    s = _notices(env, ALMA, *rlsa("ALSA-2026:92378", "CVE-2026-101911", dict(NODE_FIXED)), *rlsa("ALSA-P", "CVE-2026-2", {
+        "perl-Errno": "1.30-481.1.el9_6", "perl-libs": "4:5.32.1-481.1.el9_6", "perl-interpreter": "4:5.32.1-481.1.el9_6"}))
+    aid, _ = _rpm_host(user(env), "node", *(pkg(n, v, "nodejs") for n, v in NODE), pkg("perl-Errno", "0:1.30-480.el9", "perl"),
+                       pkg("perl-libs", "4:5.32.1-480.el9", "perl"), pkg("perl-interpreter", "4:5.32.1-480.el9", "perl"))
+    rows = {f.package: (f.installed_version, f.fixed_version) for f in _open(s, aid).values()}
+    assert rows == {"nodejs": (NODE[0][1], NODE_FIXED[0][1]), "perl": ("4:5.32.1-480.el9", "4:5.32.1-481.1.el9_6")}
+    assert remediate.plan(s, s.get(Asset, aid), ALMA, "perl", "a@example.com").summary.startswith("Upgrade perl to 4:5.32.1-481.1.el9_6 ")
+
+
+def test_a_corrected_notice_that_no_longer_names_the_installed_binary_closes_its_finding(env):
+    s = _notices(env, ALMA, *rlsa("ALSA-1", "CVE-2026-1", {"krb5-libs": "1.19.1-24.el9", "krb5-server": "1.19.1-24.el9"}))
+    aid, _ = _rpm_host(user(env), "libs", KRB[0])
+    assert set(_open(s, aid)) == {"CVE-2026-1"}
+    row = s.get(Advisory, ("ALSA-1", ALMA, "krb5-libs"))
+    row.record = {**row.record, "withdrawn": "2026-12-01T00:00:00Z"}  # as feeds.sync_osv marks it
+    s.commit()
+    from nimstead.scan import rescan
+    rescan(s, s.get(Asset, aid), inventory_received=False)
+    s.expire_all()
+    assert _open(s, aid) == {}
+
+
+def test_the_day_this_server_first_held_a_fix_is_read_for_a_notice_that_names_a_binary(env):
+    from datetime import timedelta
+
+    from nimstead.db import now
+    held = now() - timedelta(days=30)
+    s = _notices(env, ALMA, *rlsa("ALSA-1", "CVE-2026-1", {"krb5-libs": "1.19.1-24.el9"}), fix_seen=held)
+    aid, _ = _rpm_host(user(env), "libs", KRB[0])
+    assert _open(s, aid)["CVE-2026-1"].fix_seen == held  # Cyber Essentials counts from it (DECISIONS 202)
+    # two binaries of one notice: the later day, whichever comes first, as the fix shown can be the later one's
+    later = held + timedelta(days=20)
+    for cve, days in (("CVE-2026-2", (held, later)), ("CVE-2026-3", (later, held))):
+        for r, at in zip(rlsa(f"ALSA-{cve}", cve, {"krb5-libs": "1.19.1-24.el9", "krb5-workstation": "1.19.1-25.el9"}), days, strict=True):
+            s.add(Advisory(id=r["id"], ecosystem=ALMA, package=r["affected"][0]["package"]["name"], modified=r["modified"], record=r, fix_seen=at))
+    s.commit()
+    both, _ = _rpm_host(user(env, "b@example.com"), "both", *KRB)
+    assert {v: f.fix_seen for v, f in _open(s, both).items() if v != "CVE-2026-1"} == {"CVE-2026-2": later, "CVE-2026-3": later}
+
+
+def test_a_binary_named_notices_vector_reaches_the_attack_paths():
+    from nimstead.engine.paths import _vectors
+    c = lcontent(*rlsa("ALSA-1", "CVE-2026-1", {"krb5-libs": "1"}, severity=[{"type": "CVSS_V3", "score": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"}]), eco=ALMA)
+    c.names[ALMA, "krb5", "0"] = ("krb5-libs",)
+    assert _vectors(c)[ALMA, "krb5", "CVE-2026-1"]["AV"] == "L"
 
 
 def test_one_fixed_copy_closes_nothing_while_another_copy_isnt_judged(env):

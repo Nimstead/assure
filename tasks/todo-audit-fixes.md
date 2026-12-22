@@ -150,7 +150,7 @@ M three to five.
 
 ## Phase 4: the pages and the API behind them
 
-- [ ] **T16 Overdue works in the grouped list, and is fast** (M; F8). `overdue_sql` beside `ce_late_sql`; `with_due`'s loop
+- [x] **T16 Overdue works in the grouped list, and is fast** (M; F8). `overdue_sql` beside `ce_late_sql`; `with_due`'s loop
   goes.
   - Acceptance: list, count, groups and CSV agree on the overdue findings, including across changed deadlines and at the
     exact moment one falls due; a test compares the SQL with `due_of` on generated findings.

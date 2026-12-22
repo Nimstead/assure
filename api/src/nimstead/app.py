@@ -2104,21 +2104,6 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         # what runs (DECISIONS 161): one or more of listening, loaded, not_loaded, restart
         runtime: str | None = Field(None, max_length=60, pattern=r"^(listening|loaded|not_loaded|restart)(,(listening|loaded|not_loaded|restart))*$")
 
-    def with_due(s: Session, org_id: str, f: FindingFilter, limit: int | None = None, sort: str = "score", offset: int = 0):
-        """find() plus each finding's deadline; the overdue filter needs the SLA history, so it's applied here."""
-        sla_at, t, n, skip = evidence.sla_history(s, org_id), now(), 0, offset if f.overdue else 0
-        for x, h, kind in find(s, org_id, f, None if f.overdue else limit, sort, 0 if f.overdue else offset):
-            due = due_of(x, sla_at)
-            if f.overdue and not (due and due < t):
-                continue
-            if skip:
-                skip -= 1
-                continue
-            yield x, h, due, kind
-            n += 1
-            if limit and n >= limit:
-                return
-
     @app.get("/api/findings")
     def list_findings(user: CurrentUser, s: DB, f: Annotated[FindingFilter, Query()], limit: int = Query(500, ge=1, le=5000),
                       sort: Literal["score", "package", "host", "vuln", "newest"] = "score", view: Literal["full", "list"] = "full",
@@ -2136,14 +2121,14 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         test); the last two are null out of scope, with no fix known, or when not open.
 
         Requires a user session or a read-only organisation API token. API tokens cannot use write methods."""
-        rows = with_due(s, user.org_id, f, limit, sort, offset)
+        rows = find(s, user.org_id, f, limit, sort, offset)
         if view == "list":  # what the table shows (one reason); the drawer fetches the rest by id
             return [{"id": x.id, "asset_id": x.asset_id, "hostname": h, "asset_kind": kind, "ecosystem": x.ecosystem, "package": x.package,
                      "installed_version": x.installed_version, "fixed_version": x.fixed_version, "vuln_id": x.vuln_id, "kev": x.kev, "score": x.score,
-                     "priority": x.priority, "reasons": x.reasons[:1], "runtime": x.runtime} for x, h, _, kind in rows]
-        rows = list(rows)
+                     "priority": x.priority, "reasons": x.reasons[:1], "runtime": x.runtime} for x, h, kind in rows]
+        rows, sla_at = list(rows), evidence.sla_history(s, user.org_id)
         back = evidence.came_back(s, user.org_id, [x.id for x, *_ in rows])
-        return [finding_json(x, h, due, kind, x.id in back) for x, h, due, kind in rows]
+        return [finding_json(x, h, due_of(x, sla_at), kind, x.id in back) for x, h, kind in rows]
 
     @app.get("/api/findings/count")
     def count_findings(user: CurrentUser, s: DB, f: Annotated[FindingFilter, Query()]):
@@ -2151,9 +2136,7 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
 
         Includes the overdue=true and ce_late=true predicates without list pagination. Requires a user
         session or eligible read-only API token. Does not expire accepted findings."""
-        if f.overdue:  # the deadline is worked out per finding
-            return {"total": sum(1 for _ in with_due(s, user.org_id, f))}
-        return {"total": s.scalar(select(func.count()).select_from(find_stmt(user.org_id, f).subquery()))}
+        return {"total": s.scalar(select(func.count()).select_from(find_stmt(s, user.org_id, f).subquery()))}
 
     PRIORITY_RANK = {"fix-now": 0, "next": 1, "planned": 2, "low": 3}
 
@@ -2161,12 +2144,12 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
     def group_findings(user: CurrentUser, s: DB, f: Annotated[FindingFilter, Query()], by: Literal["vuln", "package"] = "vuln"):
         """Return up to 500 grouped finding rows for the caller's organisation.
 
-        f supplies filters, but overdue is ignored. by defaults to vuln; package
+        f supplies filters, as for the list. by defaults to vuln; package
         groups also separate ecosystems. Sort worst priority, score, then count.
         fixed_version is the highest known fix only for a single ecosystem. It
         does not prove every grouped issue has a fix. Version comparison errors can
         propagate. Requires a session or eligible read-only API token."""
-        sub = find_stmt(user.org_id, f).subquery()
+        sub = find_stmt(s, user.org_id, f).subquery()
         k = sub.c.vuln_id if by == "vuln" else sub.c.package
         rank = func.min(case(*((sub.c.priority == p, n) for p, n in PRIORITY_RANK.items()), else_=9))
         rows = s.execute(
@@ -2222,8 +2205,8 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             with Sessions() as s2:
                 owners = dict(s2.execute(select(Asset.id, Asset.owner).where(Asset.org_id == org_id)).all())
                 back = evidence.came_back(s2, org_id)
-                for x, h, due, kind in with_due(s2, org_id, f):
-                    d = {**finding_json(x, h, due, kind, x.id in back), "owner": owners.get(x.asset_id)}
+                for x, h, kind in find(s2, org_id, f):
+                    d = {**finding_json(x, h, kind=kind, back=x.id in back), "owner": owners.get(x.asset_id)}
                     # cells a spreadsheet would run as a formula (package names and summaries come from hosts and advisories)
                     yield line([csv_safe(v) if isinstance(v, str) else v for v in (d[c] for c in CSV_COLUMNS)])
         return StreamingResponse(rows(), media_type="text/csv",
@@ -2233,10 +2216,10 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
              "vuln": (Finding.vuln_id, Finding.score.desc()), "newest": (Finding.first_seen.desc(), Finding.score.desc())}
 
     def find(s: Session, org_id: str, f: FindingFilter, limit: int | None = None, sort: str = "score", offset: int = 0):
-        stmt = find_stmt(org_id, f).order_by(*SORTS[sort], Asset.hostname, Finding.id).offset(offset)  # ties read by host, then stay put
+        stmt = find_stmt(s, org_id, f).order_by(*SORTS[sort], Asset.hostname, Finding.id).offset(offset)  # ties read by host, then stay put
         return s.execute(stmt.limit(limit) if limit else stmt, execution_options={"yield_per": 1000})
 
-    def find_stmt(org_id: str, f: FindingFilter):
+    def find_stmt(s: Session, org_id: str, f: FindingFilter):
         """The filtered findings with their asset's name and kind, unordered."""
         status, priority, asset_id, q, fixable, kev = f.status, f.priority, f.asset_id, f.q, f.fixable, f.kev
         stmt = (
@@ -2253,6 +2236,8 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             stmt = stmt.where(Asset.owner == f.owner if f.owner else Asset.owner.is_(None))
         if kev is not None:
             stmt = stmt.where(Finding.kev == kev)
+        if f.overdue:
+            stmt = stmt.where(evidence.overdue_sql(s, org_id, now()))
         if f.ce_late:
             stmt = stmt.where(evidence.ce_late_sql(now()))
         if f.ce_soon:

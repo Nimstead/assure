@@ -3,7 +3,9 @@
 import csv
 import io
 import json
+import random
 import re
+from datetime import UTC, timedelta
 from pathlib import Path
 
 import pytest
@@ -11,7 +13,9 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from test_api import INV, enrol, user
 
-from nimstead.db import Asset, Base, Finding, InstalledPackage, Org, make_sessionmaker
+import nimstead.app as appmod
+from nimstead import evidence
+from nimstead.db import Asset, Base, Finding, InstalledPackage, Org, make_sessionmaker, now
 from nimstead.scan import rescan
 
 REFERENCE = Path(__file__).resolve().parents[2] / "docs" / "reference"
@@ -45,14 +49,50 @@ def test_finding_response_fields_match_reference_and_exported_schemas(env):
     assert detail["due"] is not None
 
 
-def test_false_overdue_is_no_filter_and_grouping_ignores_true(env):
+def test_false_overdue_is_no_filter_and_nothing_is_late_when_just_detected(env):
     c, _, _ = _host(env)
     total = c.get("/api/findings/count").json()
     assert total["total"] > 0
     assert c.get("/api/findings/count", params={"overdue": False}).json() == total
     assert c.get("/api/findings/count", params={"overdue": True}).json() == {"total": 0}
-    assert c.get("/api/findings/groups", params={"overdue": True}).json() == c.get("/api/findings/groups").json()
+    assert c.get("/api/findings/groups", params={"overdue": True}).json() == []
     assert c.get("/api/findings/count", params={"q": "%"}).json() == total
+
+
+@pytest.mark.parametrize("changes", [0, 3])
+def test_overdue_is_one_rule_in_every_view(env, monkeypatch, changes):
+    """The filter is SQL and a row's `due` is Python: held equal on generated findings, across changed deadlines and at the
+    exact moment one falls due, in the list, the count, the groups and the CSV."""
+    c, a, _ = _host(env)
+    t, day, tick = now(), timedelta(days=1), timedelta(microseconds=1)
+    monkeypatch.setattr(appmod, "now", lambda: t)
+    rng = random.Random(204)  # noqa: S311 - a fixed seed, so a failing set can be rerun
+    factory = make_sessionmaker(env)
+    with factory() as s:
+        asset = s.get(Asset, a["asset_id"])
+        policies = [(t - day * 100, {"fix-now": 7}), (t - day * 60, {"fix-now": 21, "next": 10}), (t - day * 20, {"low": 5})][:changes]
+        for at, days in policies:
+            evidence.append(s, asset.org_id, "policy_changed", asset.org_id, {"sla_days": days}).ts = at.replace(tzinfo=UTC).isoformat()
+        edges = [t - day * n - d for n in (5, 7, 10, 14, 21, 30, 90, 180) for d in (-tick, timedelta(0), tick)]
+        edges += [at + d for at, _ in policies for d in (-tick, timedelta(0), tick)]
+        for n in range(600):
+            s.add(Finding(org_id=asset.org_id, asset_id=asset.id, ecosystem="PyPI", package=f"p{n % 40}", installed_version="1", vuln_id=f"CVE-2026-8{n:03}",
+                          advisory_ids=[], reasons=[], priority=rng.choice(["fix-now", "next", "planned", "low", "unheard-of"]),
+                          status=rng.choice(["open"] * 8 + ["accepted", "resolved"]),
+                          first_seen=rng.choice(edges) if rng.random() < 0.5 else t - day * rng.uniform(0, 250)))
+        s.commit()
+    factory.kw["bind"].dispose()
+    rows = c.get("/api/findings", params={"limit": 5000}).json()
+    late = {r["vuln_id"] for r in rows if r["due"] < t.isoformat()}
+    assert any(r["due"] == t.isoformat() for r in rows) and 100 < len(late) < len(rows) - 100
+    only = {"overdue": True}
+    assert {r["vuln_id"] for r in c.get("/api/findings", params={**only, "limit": 5000}).json()} == late
+    assert c.get("/api/findings/count", params=only).json() == {"total": len(late)}
+    assert {r["vuln_id"] for r in csv.DictReader(io.StringIO(c.get("/api/findings.csv", params=only).text))} == late
+    assert sum(g["findings"] for g in c.get("/api/findings/groups", params={**only, "by": "package"}).json()) == len(late)
+    assert c.get("/api/findings", params={**only, "status": "accepted"}).json() == []
+    pages = [r["id"] for o in range(0, len(late), 100) for r in c.get("/api/findings", params={**only, "limit": 100, "offset": o}).json()]
+    assert len(pages) == len(set(pages)) == len(late)
 
 
 def test_a_resolved_finding_cannot_be_accepted(env):

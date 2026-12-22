@@ -39,6 +39,13 @@ def sla_days(org: Org) -> dict:
     return {**SLA_DAYS, **{k: int(v) for k, v in (org.sla_days or {}).items() if k in SLA_DAYS}}
 
 
+def _sla_changes(s: Session, org_id: str) -> list[tuple[datetime, dict]]:
+    """Each change of the organisation's deadlines, oldest first: (when, the days for every priority from then on)."""
+    return [(datetime.fromisoformat(ts).replace(tzinfo=None), {**SLA_DAYS, **d["sla_days"]}) for ts, d in s.execute(
+        select(LedgerEntry.ts, LedgerEntry.data).where(LedgerEntry.org_id == org_id, LedgerEntry.kind == "policy_changed")
+        .order_by(LedgerEntry.seq)) if "sla_days" in d]
+
+
 def sla_history(s: Session, org_id: str):
     """Return a deadline lookup callable for policy history in Session s for org_id.
 
@@ -47,14 +54,21 @@ def sla_history(s: Session, org_id: str):
     ordered by ledger sequence; later policy changes require a new callable. No commit occurs.
     Database errors and malformed stored timestamps or policy dictionaries propagate.
     """
-    history = [(datetime.fromisoformat(ts).replace(tzinfo=None), {**SLA_DAYS, **d["sla_days"]}) for ts, d in s.execute(
-        select(LedgerEntry.ts, LedgerEntry.data).where(LedgerEntry.org_id == org_id, LedgerEntry.kind == "policy_changed")
-        .order_by(LedgerEntry.seq)) if "sla_days" in d]
+    history = _sla_changes(s, org_id)
 
     def sla_at(t: datetime) -> dict:
         return next((d for ts, d in reversed(history) if ts <= t), SLA_DAYS)
     # most organisations never change their deadlines: no history to search, once per finding of a large report
     return sla_at if history else lambda t: SLA_DAYS
+
+
+def overdue_sql(s: Session, org_id: str, t: datetime):
+    """The Findings filter "overdue" at moment t, as a SQL condition on Finding: open, and first seen longer ago than the
+    days in force then for its priority (180 for an unknown one). sla_history said again in SQL; a test holds the two equal."""
+    def late(days: dict):
+        return Finding.first_seen < case(*((Finding.priority == p, t - timedelta(days=n)) for p, n in days.items()), else_=t - timedelta(days=180))
+    changes = [(Finding.first_seen >= ts, late(days)) for ts, days in reversed(_sla_changes(s, org_id))]
+    return and_(Finding.status == "open", case(*changes, else_=late(SLA_DAYS)) if changes else late(SLA_DAYS))
 
 
 def append(s: Session, org_id: str, kind: str, subject: str, data: dict) -> LedgerEntry:

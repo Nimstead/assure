@@ -11207,7 +11207,7 @@
     },
     "/api/findings/groups": {
       "get": {
-        "description": "Return up to 500 grouped finding rows for the caller's organisation.\n\nf supplies filters, but overdue is ignored. by defaults to vuln; package\ngroups also separate ecosystems. Sort worst priority, score, then count.\nfixed_version is the highest known fix only for a single ecosystem. It\ndoes not prove every grouped issue has a fix. Version comparison errors can\npropagate. Requires a session or eligible read-only API token.",
+        "description": "Return up to 500 grouped finding rows for the caller's organisation.\n\nf supplies filters, as for the list. by defaults to vuln; package\ngroups also separate ecosystems. Sort worst priority, score, then count.\nfixed_version is the highest known fix only for a single ecosystem. It\ndoes not prove every grouped issue has a fix. Version comparison errors can\npropagate. Requires a session or eligible read-only API token.",
         "operationId": "group_findings_api_findings_groups_get",
         "parameters": [
           {

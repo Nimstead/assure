@@ -18,6 +18,15 @@ def test_agent_and_server_maps_are_the_same():
     assert remediate.WINGET_KEYS - {"Microsoft Edge", "Visual Studio Code"} <= {p.key for p in winapps.PRODUCTS}
 
 
+def test_two_ids_that_were_not_in_winget():
+    # every id was looked up in microsoft/winget-pkgs on 2026-12-21: 40 of 42 exist. Vivaldi's package is Vivaldi.Vivaldi,
+    # and FileZilla has none at all, so it is not offered a fix that could never run
+    assert agent.WINGET_IDS["vivaldi:vivaldi"] == "Vivaldi.Vivaldi"
+    filezilla = "filezilla-project:filezilla_client"
+    assert filezilla not in agent.WINGET_IDS and filezilla not in agent.WINGET_NAMES and filezilla not in remediate.WINGET_KEYS
+    assert remediate.fix_path("WinApp", filezilla) == {"fix": "winget", "plannable": False, "person_only": True, "forward_only": True, "refusal": None}
+
+
 def test_agent_names_each_winget_product_as_the_server_does():
     from nimstead import msproducts, winapps
     server = {p.key: (p.name.pattern, p.publisher.pattern if p.publisher else None) for p in winapps.PRODUCTS}

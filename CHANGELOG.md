@@ -4,6 +4,16 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+Agent 0.15.1. No database migration.
+
+### Highlights
+- **Two Windows app fixes that could never run.** A planned update for Vivaldi named a winget package that doesn't exist, and so did one for FileZilla. Vivaldi's now names the right package; FileZilla has none in winget, so it is no longer offered a fix.
+
+### Fixed
+- Vivaldi on Windows is updated through winget's `Vivaldi.Vivaldi` package. The id the agent held, `VivaldiTechnologies.Vivaldi`, is not in winget, so a planned update failed when it ran.
+- FileZilla on Windows is no longer offered an update through Nimstead: winget has no FileZilla package. Its findings are still found and still close when you update FileZilla with its own updater. A job already planned for it is refused by the new agent before anything runs.
+- Every other winget package id the agent holds (40) was checked against winget's public repository and exists.
+
 ## [0.19.0] - 2026-12-13 (preview)
 
 Agent 0.15.0. No database migration.

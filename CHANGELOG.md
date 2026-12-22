@@ -52,6 +52,7 @@ Agent 0.17.0. No database migration.
 
 ### Security
 - A crafted Java archive could make the agent, which runs as root, use gigabytes of memory. What an archive holds is now limited as it is read, not by what it claims.
+- One machine's key could make the server use gigabytes of memory by reporting very many versions of one package. The memory is now bounded, no finding is lost, and the scan report and the server's log say when a machine's list is that long (DECISIONS 209).
 
 ## [0.21.0] - 2026-12-22 (preview)
 

@@ -86,6 +86,7 @@ from nimstead.db import (
     now,
 )
 from nimstead.engine import fleet as engine_fleet
+from nimstead.engine import model as engine_model
 from nimstead.engine.collection import valid_document
 from nimstead.netguard import check_public_url
 from nimstead.scan import app_coverage, rescan
@@ -1431,9 +1432,13 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             raise HTTPException(429, "This organisation is sending too many container reports; try again later")
         out, created, others = containers.store(s, asset, body.model_dump())
         s.commit()
+        waiting = 0
         for image in created:  # its contents go on the record once, as an inventory's do
             rescan(s, image)
-            tasks.add_task(store_scan_report, image.id, s.info.pop(("engine_scan", image.id), None))
+            scanned = s.info.pop(("engine_scan", image.id), None)
+            waiting += len(scanned[2]) if scanned else 0
+            # all of them wait for the response: past one host's worth, the rest are judged again, one at a time (DECISIONS 209)
+            tasks.add_task(store_scan_report, image.id, scanned if waiting <= engine_model.MAX_VERDICTS else None)
         for image in others:
             rescan(s, image, inventory_received=False)
         return out

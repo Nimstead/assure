@@ -376,6 +376,8 @@ def _engine(s: Session, asset: Asset, pkgs: list, matches: list, seen: set, prio
         log.exception("engine failed on %s; no findings opened or closed", asset.hostname)
         seen.update(prior)
         return matches, {}, None
+    if cut := {v.reason for v in verdicts if v.reason in ("too-many-copies", "too-much-software")}:  # the scan report has the details
+        log.warning("%s reports far more software than a real machine has (%s): check it", asset.hostname, ", ".join(sorted(cut)))
     vulnerable: dict[tuple, list] = defaultdict(list)
     for v in verdicts:
         if v.vuln_id and v.outcome == Outcome.VULNERABLE:

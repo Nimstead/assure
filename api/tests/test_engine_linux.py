@@ -1,6 +1,7 @@
 """The engine on Linux (spec section 7): the distro's own fix against the distro's own package database, T-numbers from section 12."""
 
 import copy
+import tracemalloc
 from collections import defaultdict
 
 from sqlalchemy import select
@@ -8,12 +9,13 @@ from test_api import user
 from test_engine import one
 
 from nimstead import engine, remediate
-from nimstead.db import Advisory, Asset, Finding, InstalledPackage, make_sessionmaker
+from nimstead.db import Advisory, Asset, Finding, InstalledPackage, ScanRecord, make_sessionmaker
 from nimstead.engine import parity, report
-from nimstead.engine.collection import Inventory, valid_document
+from nimstead.engine.collection import Inventory, installs, valid_document
 from nimstead.engine.content import Content
 from nimstead.engine.evaluate import evaluate
 from nimstead.engine.model import Grade, Outcome
+from nimstead.engine.paths import _vectors
 
 DEB, ALMA = "Debian:13", "AlmaLinux:9"
 CYCLES = {"debian": {"13": "2030-06-30", "11": "2026-08-31"}, "almalinux": {"9": "2032-05-31"}}
@@ -647,10 +649,9 @@ def test_the_day_this_server_first_held_a_fix_is_read_for_a_notice_that_names_a_
 
 
 def test_a_binary_named_notices_vector_reaches_the_attack_paths():
-    from nimstead.engine.paths import _vectors
     c = lcontent(*rlsa("ALSA-1", "CVE-2026-1", {"krb5-libs": "1"}, severity=[{"type": "CVSS_V3", "score": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"}]), eco=ALMA)
     c.names[ALMA, "krb5", "0"] = ("krb5-libs",)
-    assert _vectors(c)[ALMA, "krb5", "CVE-2026-1"]["AV"] == "L"
+    assert _vectors(c, {(ALMA, "krb5")})[ALMA, "krb5", "CVE-2026-1"]["AV"] == "L"
 
 
 def test_one_fixed_copy_closes_nothing_while_another_copy_isnt_judged(env):
@@ -728,3 +729,143 @@ def test_a_linux_list_read_short_keeps_the_old_app_rows_so_no_app_finding_is_rem
     short["collection"]["sources"]["python_packages"] = {"state": "ok", "count": 0}
     v = one(run(short, lcontent(), [("PyPI", "requests", "CVE-2018-18074")]), vuln_id="CVE-2018-18074")
     assert v.reason == "not-reassessed"  # the server kept the last list, app rows included (DECISIONS 83): absence here proves nothing
+
+
+# ---- one report can't make the server hold unbounded memory (DECISIONS 209)
+
+def _kernels_doc(n, eco=DEB, bins=lambda v: ()):
+    """A machine that says it has n versions of one kernel, the newest (n) running; bins: a version's further binaries."""
+    if eco == DEB:
+        return ldoc(*(pkg(f"linux-image-6.12.{v}-amd64", f"6.12.{v}-1", "linux") for v in range(1, n + 1)), facts={"kernel_release": f"6.12.{n}-amd64"})
+    return ldoc(*(pkg(b, f"5.14.0-{v}.el9", "kernel") for v in range(1, n + 1) for b in ("kernel-core", *bins(v))), eco=eco,
+                facts={"kernel_release": f"5.14.0-{n}.el9.x86_64"})
+
+
+def _held(c):
+    """Verdicts the feed pass's cache keeps alive."""
+    return sum(len(v) for k, v in c.memo.items() if k[:2] == ("engine", "judge"))
+
+
+def _vulns(verdicts):
+    return {(v.ecosystem, v.product, v.vuln_id) for v in verdicts if v.vuln_id and v.outcome == Outcome.VULNERABLE}
+
+
+def test_many_versions_of_one_package_hold_bounded_verdicts_and_lose_no_finding(monkeypatch):
+    recs = [deb(f"CVE-2026-{i:03d}", "linux", f"6.12.{i}-1") for i in range(1, 51)]
+    # only 6.12.9, listed after every other copy, is in this flaw's range
+    late = deb("CVE-2026-900", "linux")
+    late["affected"][0]["ranges"][0]["events"] = [{"introduced": "6.12.9-1"}, {"fixed": "6.12.10-1"}]
+    doc = _kernels_doc(100)
+    everything = run(doc, lcontent(*recs, late))
+    assert len(everything) > 5000
+    monkeypatch.setattr("nimstead.engine.model.MAX_VERDICTS", 1000)
+    c = lcontent(*recs, late)
+    vs = run(doc, c)
+    assert len(vs) < 1300 and _held(c) < 1100
+    assert _vulns(vs) == _vulns(everything) and ("Debian:13", "linux", "CVE-2026-900") in _vulns(vs)
+    assert sum(v.kernel == "running" for v in vs) == 51  # the running kernel is judged first, so never cut short
+    said = one(vs, reason="too-many-copies")
+    assert said.vuln_id is None and said.product != "linux" and said.outcome == Outcome.UNDETERMINED  # said out loud, and holds no kernel finding open
+    r = report.build(Inventory.from_doc(doc), c, vs)
+    assert any(u["reason"] == "too-many-copies" and "copies" in u["examples"][0] for u in r["undetermined"])
+
+
+def test_a_normal_report_says_nothing_of_copies():
+    assert not [v for v in run(_kernels_doc(12), lcontent(deb("CVE-2026-1", "linux", "6.12.5-1"))) if v.reason in ("too-many-copies", "too-much-software")]
+
+
+def test_an_uncomparable_copy_past_the_bound_still_counts_as_doubt(monkeypatch):
+    """A finding closes only when every copy was checked: a copy judged past the bound that can't be compared must still say so."""
+    monkeypatch.setattr("nimstead.engine.model.MAX_VERDICTS", 100)
+    doc = _kernels_doc(100)
+    doc["packages"].append({"ecosystem": DEB, "name": "linux-image-zz", "version": "zz-not-a-version", "source": "linux"})
+    doc["collection"]["sources"]["package_db"]["count"] += 1
+    vs = run(doc, lcontent(*(deb(f"CVE-2026-{i}", "linux", "6.12.0-1") for i in range(20))))
+    assert {v.vuln_id for v in vs if v.reason == "incomparable"} == {f"CVE-2026-{i}" for i in range(20)} and len(vs) < 200
+
+
+def test_each_binary_sets_records_are_shared_not_copied():
+    """AlmaLinux and Rocky are matched by binary name: every version with its own set of binaries got its own copy of the records."""
+    names = [f"kernel-m{b}" for b in range(7)]
+    recs = [r for i in range(100) for r in rlsa(f"ALSA-2026:{i}", f"CVE-2026-{i}", dict.fromkeys(names, f"5.14.0-{i}.el9"))]
+
+    def peak(n):
+        inv = Inventory.from_doc(_kernels_doc(n, ALMA, lambda v: [b for j, b in enumerate(names) if v >> j & 1]))
+        c = lcontent(*recs, eco=ALMA)
+        c.names.update({(i.ecosystem, i.keys[0], i.version): i.names for i in installs(inv)})
+        tracemalloc.start()
+        try:
+            for i in installs(inv):
+                c.of(i.ecosystem, i.keys[0], i.names)
+            _vectors(c, {(ALMA, "kernel")})
+            return tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+    assert peak(240) < 1.5 * peak(120)  # both have every binary: only the number of versions differs
+
+
+def test_software_that_shares_one_binary_under_many_sources_is_bounded_and_unjudged_is_never_clean(monkeypatch):
+    """A binary name counts for every source that claims it (DECISIONS 204), so invented sources each had every notice of it."""
+    monkeypatch.setattr("nimstead.engine.model.MAX_VERDICTS", 100)
+    recs = [r for i in range(20) for r in rlsa(f"ALSA-2026:{i}", f"CVE-2026-{i}", {"kernel-core": "5.14.0-9.el9"})]
+    doc = ldoc(*(pkg("kernel-core", "5.14.0-1.el9", f"src{v:03d}") for v in range(100)), eco=ALMA)
+    vs = run(doc, lcontent(*recs, eco=ALMA), prior=[(ALMA, "src099", "CVE-2026-1")])
+    judged = {v.product for v in vs if v.outcome == Outcome.VULNERABLE}
+    unjudged = {v.product for v in vs if v.reason == "too-much-software"}
+    assert 5 <= len(judged) <= 11 and judged | unjudged >= {f"src{v:03d}" for v in range(100)} and not judged & unjudged
+    assert one(vs, vuln_id="CVE-2026-1", product="src099").reason == "not-reassessed"  # its open finding stays open
+
+
+def test_other_software_is_bounded_the_same_way(monkeypatch):
+    """Jars on a Linux host, an SBOM, Windows and Mac apps: every list of installs goes through the same bound."""
+    monkeypatch.setattr("nimstead.engine.model.MAX_VERDICTS", 200)
+
+    def recs(eco, key, fix="{}.0"):
+        return {(eco, key): [{"id": f"CVE-2026-{i}", "modified": "2026-10-20", "affected": [
+            {"package": {"ecosystem": eco, "name": key}, "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": fix.format(i)}]}]}]} for i in range(20)]}
+
+    def rows(eco, name, source=None):
+        return [{"ecosystem": eco, "name": name, "version": f"{v}.0", "source": source and f"{source}/{v}"} for v in range(1, 101)]
+    ok = {"state": "ok", "count": 100}
+    jars = ldoc(pkg("bash", "5.2-1"))
+    jars["packages"] += rows("Maven", "org.x:lib", "/opt")
+    jars["collection"]["sources"]["java_archives"] = ok
+    win = {"ecosystem": "Windows", "facts": {}, "packages": rows("Microsoft", "Defender platform"),
+           "collection": {"v": 1, "sources": {n: ok for n in ("windows_build", "uninstall", "user_hives", "microsoft_products", "host_facts")}}}
+    mac = {"ecosystem": "macOS", "facts": {"os_id": "macos"}, "packages": [{"ecosystem": "Apple", "name": "Safari", "version": f"26.{v}"} for v in range(100)],
+           "collection": {"v": 1, "sources": {n: ok for n in ("sw_vers", "safari", "mac_apps")}}}
+    for doc, content in ((jars, recs("Maven", "org.x:lib")), (win, recs("Microsoft", "Defender platform")), (mac, recs("Apple", "Safari 26", "26.{}"))):
+        eco = next(iter(content))[0]
+        vs = run(doc, Content.make(content, feeds={eco, DEB}))
+        assert sum(v.vuln_id is not None for v in vs) < 260 and [v for v in vs if v.reason == "too-many-copies"], (eco, len(vs))
+        assert len(_vulns(vs)) >= 18, eco
+
+
+def test_a_machine_with_too_many_copies_gets_every_finding_and_they_still_close(env, monkeypatch, caplog):
+    monkeypatch.setattr("nimstead.engine.model.MAX_VERDICTS", 60)
+    s = _notices(env, DEB, *(deb(f"CVE-2026-{i}", "linux", f"6.12.{i}-1") for i in range(1, 21)))
+    c = user(env)
+    aid, h = _deb_host(c, _kernels_doc(40))
+    assert set(_open(s, aid)) >= {f"CVE-2026-{i}" for i in range(2, 21)}
+    assert "deb-1 reports far more software than a real machine has (too-many-copies)" in caplog.text
+    fixed = _kernels_doc(60)
+    fixed["packages"] = fixed["packages"][20:]  # every copy left is past every fix, and there are still too many
+    fixed["collection"]["sources"]["package_db"]["count"] = 40
+    _post(c, h, fixed)
+    assert not _open(s, aid)
+
+
+def test_results_of_new_images_waiting_to_be_stored_are_bounded(env, monkeypatch):
+    monkeypatch.setattr("nimstead.engine.model.MAX_VERDICTS", 40)
+    s = _notices(env, DEB, *(deb(f"CVE-2026-{i}", "linux", "6.12.99-1") for i in range(15)))
+    c = user(env)
+    _, h = _deb_host(c, ldoc(pkg("bash", "5.2-1")))
+    waiting, real = [], engine.asset_report
+    monkeypatch.setattr(engine, "asset_report", lambda s, a, scanned=None: waiting.append(len(scanned[2]) if scanned else None) or real(s, a, scanned))
+    image = {k: v for k, v in _kernels_doc(1).items() if k in ("os_name", "ecosystem", "facts", "collection")}
+    r = c.post("/api/agent/containers", headers=h, json={"v": 1, "complete": True, "runtimes": {}, "images": [
+        {**image, "image_id": f"sha256:{i:064x}", "ref": f"app{i}:1", "containers": [{"id": f"{i:064x}", "name": f"c{i}", "runtime": "docker"}],
+         "packages": [{"name": "linux-image-x", "version": "6.12.1-1", "source": "linux"}]} for i in range(6)]})
+    assert r.status_code == 200 and len(waiting) == 6
+    assert sum(n or 0 for n in waiting) <= 40 and None in waiting  # the rest are judged again, one at a time
+    assert len(s.scalars(select(ScanRecord).join(Asset).where(Asset.kind == "image")).all()) == 6  # every image's report is stored

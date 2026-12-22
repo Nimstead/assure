@@ -55,7 +55,7 @@ All four evidence packs verified, with 6/6 controls met. On Alpine, the dry run 
 **Last runs (security round 3, agent 0.1.3, 2026-10-28):** API 608 passed on SQLite and 608 on PostgreSQL 17 (`sandbox/pg.py`) · ruff clean · web 21 unit + 4 Playwright e2e (axe clean) and build · **Windows 11 VM local attack PASS** (`sandbox/winlocal.py`, `last_run_windows_local.json`): a standard user pre-created `ProgramData\Nimstead`, owned it with a full-control ACE and planted a junction to another user's files; after the real elevated install.ps1 the user couldn't read agent.json or write in the folder, only SYSTEM + Administrators remained (Administrators owning it), the junction was removed and the other user's file was untouched · external scan with address proof PASS on real services (`last_run_extscan.json`: refused until a real HTTP server at the address served the value) · real-service integrations PASS (Keycloak SSO by POST, SMTP recipient confirmation, webhook) · Docker Compose install PASS (migration e7a2c94b1d05 on PostgreSQL, token by environment, agent 0.1.3).
 **Last runs (final code, agent 0.1.2):** API 589 passed on SQLite and 589 on PostgreSQL 17 (locally) · ruff clean · web 20 unit + 4 Playwright e2e (axe clean in light and dark) · real-host demo PASS on five distros with agent 0.1.1 · real-host E2E PASS on Debian 13, Ubuntu 24.04, AlmaLinux 9, Alpine 3.21, openSUSE Leap 16.0 (snapper), Windows Server 2025 and Windows 11 (agent 0.1.2) · Docker Compose install PASS · real-service integrations PASS (Keycloak, DNS, SMTP, webhook).
 
-## 0.22.0 (agent 0.17.0, not released; tasks/plan-audit-fixes.md, tasks/todo-audit-fixes.md, DECISIONS 204-207)
+## 0.22.0 (agent 0.17.0, not released; tasks/plan-audit-fixes.md, tasks/todo-audit-fixes.md, DECISIONS 204-207, 209)
 - **What:** the 28 findings of the whole-repository audit of 2026-12-22, T1 to T23. No migration.
   - Matching: SUSE Linux Enterprise's module advisories, binary-named notices on AlmaLinux and Rocky Linux, a finding closes only when every copy was checked, corrected notices are withdrawn.
   - Agent: the whole report from machines that allow fixes, bounded archive reading, no endless Windows restart request.
@@ -69,13 +69,14 @@ All four evidence packs verified, with 6/6 controls met. On Alpine, the dry run 
   - Full API suite: 3,367 passed on SQLite, 3,342 on PostgreSQL 17 (before the last tests of `update.sh` were added). 168 web tests, 25 Playwright e2e.
   - Overdue on 100,000 findings on PostgreSQL: 0.04 s. Pages in a real browser on the 44,000-finding demo at 1440 and 375, no accessibility problem.
   - Independent reviews: a code review and a security review of the whole change, each without sight of the other, and one each for the interrupted update and the proxy change. Each fault fixed has a test that failed first.
+  - One report's memory (DECISIONS 209): 400 kernel versions against 1,500 advisories take 216 MB where they took 920 (100 versions: 211), measured on the whole process through the stored report. Verdicts and reports of 400 random ordinary inventories are identical before and after. The full API suite then: 3,376 passed on SQLite, 3,374 on PostgreSQL 17. `sandbox/perf.py --assets 200` side by side with the old code: the hourly pass 13.3 s and 13.2, a report 1.33 s and 1.33.
 - **Not proven yet:**
   - The Windows changes (restart flag, clock step, outcome text) on a real Windows machine: unit tests only, as this PC had no Windows image.
   - A complete single sign-on with a real provider in a browser since the header change, and Firefox and Safari.
   - `deploy/update.sh` through a real power cut or reboot: kills and a stopped daemon only.
   - `sandbox/perf.py` on PostgreSQL and with 1,000 machines. On SQLite with 200, every page was faster than 0.21.0 and the hourly pass cost the same.
 - **Known, older, not fixed here:**
-  - One machine's key can use a lot of server memory by reporting very many versions of one package (about 1.6 MB a version with the kernel's advisories).
+  - On AlmaLinux and Rocky, one machine's key can still open up to 200,000 findings by inventing source names that share one binary: about 9 KB of server memory each while the report is read (DECISIONS 209).
   - A new server with no account yet accepts a sign-up from any host name that points at it, so DNS rebinding could claim it before the owner does.
   - When the one binary a notice names is removed and others of its source stay, the finding stays open as not reassessed.
   - Agent: the size check of a scanned folder can be raced; a Python bundle isn't flushed to disk before use; a power cut while a fix is rolled back can report `rollback_failed`; a finished Windows result is lost if saving it fails; a Windows restart that never finishes waits for ever.

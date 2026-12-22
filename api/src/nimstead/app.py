@@ -2453,9 +2453,15 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         for j in todo:
             by_host[j.asset_id].append(j)
         ids, out = list(by_host), {}
-        for i in range(0, len(ids), 50):  # a few hosts' programs at a time, never a whole organisation's
-            programs = dict(s.execute(select(AssetRuntime.asset_id, AssetRuntime.programs).where(AssetRuntime.asset_id.in_(ids[i:i + 50]))).all())
-            out |= {j.id: runtime.restarts(programs.get(h), [str(p.get("name", "")) for p in j.packages or []]) for h in ids[i:i + 50] for j in by_host[h]}
+
+        def add(h, programs):
+            out.update({j.id: runtime.restarts(programs, [str(p.get("name", "")) for p in j.packages or []]) for j in by_host.pop(h)})
+        for i in range(0, len(ids), 500):  # in chunks: a database allows only so many bound values
+            for h, programs in s.execute(select(AssetRuntime.asset_id, AssetRuntime.programs).where(AssetRuntime.asset_id.in_(ids[i:i + 500]))
+                                         .execution_options(yield_per=20)):  # a few hosts' programs in memory at a time, never an organisation's
+                add(h, programs)
+        for h in list(by_host):  # no read from it yet
+            add(h, None)
         return out
 
     class PlanReq(BaseModel):

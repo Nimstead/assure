@@ -23,9 +23,9 @@ The export defines success payloads and selected shared errors. Inspect the link
 | `POST` | [`/api/agent/jobs/{job_id}/report`](../../api/src/nimstead/app.py#L1602) | Asset agent key | Record an outcome for a job owned by this agent and return its resulting status. |
 | `GET` | [`/api/agent/manifest`](../../api/src/nimstead/app.py#L1569) | Asset agent key | Return the organisation's update pause flag and any valid signed release for the served agent. |
 | `POST` | [`/api/agent/network-checks`](../../api/src/nimstead/app.py#L1449) | Asset agent key | Judge what this host's opted-in agent observed on devices it chose itself (DECISIONS 129) and return counts. |
-| `POST` | [`/api/ai/explain/{finding_id}`](../../api/src/nimstead/app.py#L3302) | Browser session | Return text/model for finding_id's owned detail through ai.explain. |
-| `POST` | [`/api/ai/search`](../../api/src/nimstead/app.py#L3320) | Browser session | Return five validated filter fields from body.text via ai.parse_search. |
-| `GET` | [`/api/ai/status`](../../api/src/nimstead/app.py#L3282) | Session or read-only API token | Return enabled configuration Boolean without a provider request. |
+| `POST` | [`/api/ai/explain/{finding_id}`](../../api/src/nimstead/app.py#L3308) | Browser session | Return text/model for finding_id's owned detail through ai.explain. |
+| `POST` | [`/api/ai/search`](../../api/src/nimstead/app.py#L3326) | Browser session | Return five validated filter fields from body.text via ai.parse_search. |
+| `GET` | [`/api/ai/status`](../../api/src/nimstead/app.py#L3288) | Session or read-only API token | Return enabled configuration Boolean without a provider request. |
 | `GET` | [`/api/assets`](../../api/src/nimstead/app.py#L1677) | Session or read-only API token | Return organisation assets with finding counts, agent status, and application coverage. |
 | `POST` | [`/api/assets`](../../api/src/nimstead/app.py#L1983) | Admin browser session | Create an application asset and return its record plus upload_token. |
 | `DELETE` | [`/api/assets/{asset_id}`](../../api/src/nimstead/app.py#L1742) | Admin browser session | Delete an owned asset and its findings, packages, jobs and scan records. |
@@ -38,10 +38,10 @@ The export defines success payloads and selected shared errors. Inspect the link
 | `POST` | [`/api/auth/logout`](../../api/src/nimstead/app.py#L835) | No user-session dependency | Return 204 after deleting the cookie-selected session when present. |
 | `POST` | [`/api/auth/password/reset`](../../api/src/nimstead/app.py#L658) | No user-session dependency | Return 202 status=check_email/email for a reset request. |
 | `POST` | [`/api/auth/signup`](../../api/src/nimstead/app.py#L614) | No user-session dependency | Create a first/development admin or acknowledge an email signup request. |
-| `GET` | [`/api/auth/signup/confirm`](../../api/src/nimstead/app.py#L3017) | Signup confirmation token | Return password-selection HTML for a valid link, otherwise HTML 404. |
-| `POST` | [`/api/auth/signup/confirm`](../../api/src/nimstead/app.py#L3028) | Signup confirmation token | Parse the first form password and complete the query token's account link. |
-| `GET` | [`/api/auth/sso/callback`](../../api/src/nimstead/app.py#L2734) | SSO flow cookie and provider response | Consume a pending flow and return a success or sign-in error redirect. |
-| `POST` | [`/api/auth/sso/start`](../../api/src/nimstead/app.py#L2694) | No user-session dependency | Parse URL-encoded email/org from a POST and return an SSO redirect. |
+| `GET` | [`/api/auth/signup/confirm`](../../api/src/nimstead/app.py#L3023) | Signup confirmation token | Return password-selection HTML for a valid link, otherwise HTML 404. |
+| `POST` | [`/api/auth/signup/confirm`](../../api/src/nimstead/app.py#L3034) | Signup confirmation token | Parse the first form password and complete the query token's account link. |
+| `GET` | [`/api/auth/sso/callback`](../../api/src/nimstead/app.py#L2740) | SSO flow cookie and provider response | Consume a pending flow and return a success or sign-in error redirect. |
+| `POST` | [`/api/auth/sso/start`](../../api/src/nimstead/app.py#L2700) | No user-session dependency | Parse URL-encoded email/org from a POST and return an SSO redirect. |
 | `GET` | [`/api/baselines`](../../api/src/nimstead/app.py#L1488) | Session or read-only API token | Return baselines/hosts/no_baseline for the caller's stored Windows host facts. |
 | `GET` | [`/api/baselines.csv`](../../api/src/nimstead/app.py#L1511) | Session or read-only API token | Stream the organisation's baseline results as spreadsheet-safe CSV. |
 | `GET` | [`/api/baselines/{asset_id}`](../../api/src/nimstead/app.py#L1549) | Session or read-only API token | Return the Windows baseline evaluation for an organisation-owned host. |
@@ -50,11 +50,11 @@ The export defines success payloads and selected shared errors. Inspect the link
 | `POST` | [`/api/enroll-tokens`](../../api/src/nimstead/app.py#L974) | Admin browser session | Return token/id/expires once for a new enrolment credential, with HTTP 201. |
 | `GET` | [`/api/enroll-tokens`](../../api/src/nimstead/app.py#L990) | Session or read-only API token | Return id/created/expires/revoked/sandbox rows, newest created first. |
 | `DELETE` | [`/api/enroll-tokens/{token_id}`](../../api/src/nimstead/app.py#L1001) | Admin browser session | Mark one matching organisation enrolment token revoked and return 204. |
-| `GET` | [`/api/evidence/ledger`](../../api/src/nimstead/app.py#L3384) | Session or read-only API token | Return problems, newest entries and matching total for the user's ledger. |
-| `GET` | [`/api/evidence/pack`](../../api/src/nimstead/app.py#L3442) | Session or read-only API token | Return an application/zip evidence attachment for trailing days, default 90. |
-| `GET` | [`/api/evidence/public-key`](../../api/src/nimstead/app.py#L3402) | No user-session dependency | Return pem, slh_pem (when packs are co-signed with SLH-DSA), fingerprint_sha256 (of both keys then), |
-| `GET` | [`/api/evidence/report`](../../api/src/nimstead/app.py#L3427) | Session or read-only API token | Return current evidence data for trailing days, default 90 and range 1..730. |
-| `GET` | [`/api/evidence/verify.py`](../../api/src/nimstead/app.py#L3419) | No user-session dependency | Return current offline verifier source as text/x-python, without authentication. |
+| `GET` | [`/api/evidence/ledger`](../../api/src/nimstead/app.py#L3390) | Session or read-only API token | Return problems, newest entries and matching total for the user's ledger. |
+| `GET` | [`/api/evidence/pack`](../../api/src/nimstead/app.py#L3448) | Session or read-only API token | Return an application/zip evidence attachment for trailing days, default 90. |
+| `GET` | [`/api/evidence/public-key`](../../api/src/nimstead/app.py#L3408) | No user-session dependency | Return pem, slh_pem (when packs are co-signed with SLH-DSA), fingerprint_sha256 (of both keys then), |
+| `GET` | [`/api/evidence/report`](../../api/src/nimstead/app.py#L3433) | Session or read-only API token | Return current evidence data for trailing days, default 90 and range 1..730. |
+| `GET` | [`/api/evidence/verify.py`](../../api/src/nimstead/app.py#L3425) | No user-session dependency | Return current offline verifier source as text/x-python, without authentication. |
 | `GET` | [`/api/findings`](../../api/src/nimstead/app.py#L2119) | Session or read-only API token | Return an array of organisation findings matching the query filters. |
 | `GET` | [`/api/findings.csv`](../../api/src/nimstead/app.py#L2185) | Session or read-only API token | Stream all matching findings as CSV, escaping spreadsheet formula prefixes. |
 | `POST` | [`/api/findings/accept`](../../api/src/nimstead/app.py#L2374) | Admin browser session | Accept currently open findings for body.vuln_id in the admin's organisation. |
@@ -70,29 +70,29 @@ The export defines success payloads and selected shared errors. Inspect the link
 | `POST` | [`/api/me/password`](../../api/src/nimstead/app.py#L875) | Browser session | Return 204 after a password-origin user's credential update. |
 | `POST` | [`/api/me/sessions/revoke`](../../api/src/nimstead/app.py#L857) | Browser session | Delete this user's WebSession and ApiToken rows, commit, then clear cookie. |
 | `GET` | [`/api/network/unmanaged`](../../api/src/nimstead/app.py#L1463) | Session or read-only API token | Return devices the organisation's agents saw in their own neighbour tables that are none of its agents. |
-| `GET` | [`/api/notify/confirm`](../../api/src/nimstead/app.py#L2958) | Confirmation token | Return an email-alert consent form for query org/email/token, or HTML 404 on failed proof. |
-| `POST` | [`/api/notify/confirm`](../../api/src/nimstead/app.py#L2971) | Confirmation token | Confirm query org/email/token and return HTML 200, or HTML 404 when invalid. |
-| `GET` | [`/api/progress`](../../api/src/nimstead/app.py#L3335) | Session or read-only API token | Return open findings per day, findings opened and resolved per week, and each owner's numbers. |
-| `GET` | [`/api/progress.csv`](../../api/src/nimstead/app.py#L3351) | Session or read-only API token | Return /api/progress as CSV: one row per day (table=days) or per owner (table=owners, no owner as an empty cell). |
-| `POST` | [`/api/remediation/jobs`](../../api/src/nimstead/app.py#L2467) | Admin browser session | Plan a package fix on an owned asset and return the job without executing it. |
-| `GET` | [`/api/remediation/jobs`](../../api/src/nimstead/app.py#L2510) | Session or read-only API token | Return every active job, each machine's newest job for those fixes, and the 500 newest others. |
-| `POST` | [`/api/remediation/jobs/batch`](../../api/src/nimstead/app.py#L2490) | Admin browser session | Return jobs/errors after one action is planned across 1..5000 requested assets. |
-| `POST` | [`/api/remediation/jobs/{job_id}/approve`](../../api/src/nimstead/app.py#L2578) | Admin browser session | Approve a planned job and return its detail. |
-| `POST` | [`/api/remediation/jobs/{job_id}/cancel`](../../api/src/nimstead/app.py#L2598) | Admin browser session | Cancel a job when its current state permits cancellation; return the updated job. |
-| `GET` | [`/api/settings`](../../api/src/nimstead/app.py#L2624) | Session or read-only API token | Return organisation policy, deadlines, agent update status, and server release status. |
-| `PATCH` | [`/api/settings`](../../api/src/nimstead/app.py#L2639) | Admin browser session | Update organisation policy, record the decision, and return current settings. |
-| `GET` | [`/api/settings/notifications`](../../api/src/nimstead/app.py#L2891) | Admin browser session | Return webhook/email configuration, confirmation state, and recent notification outcomes. |
-| `PUT` | [`/api/settings/notifications`](../../api/src/nimstead/app.py#L2902) | Admin browser session | Save notification settings and request confirmation for newly added email recipients. |
-| `POST` | [`/api/settings/notifications/test`](../../api/src/nimstead/app.py#L3088) | Admin browser session | Queue a test notification to the saved destinations and return queued=true with HTTP 202. |
-| `GET` | [`/api/settings/sso`](../../api/src/nimstead/app.py#L2821) | Admin browser session | Return saved SSO fields and proof instructions for an admin browser user. |
-| `PUT` | [`/api/settings/sso`](../../api/src/nimstead/app.py#L2829) | Admin browser session | Replace saved SSO configuration and return sso_json after commit. |
-| `POST` | [`/api/settings/sso/verify`](../../api/src/nimstead/app.py#L2800) | Admin browser session | Check only unverified, unclaimed saved domains and return sso_json. |
-| `GET` | [`/api/settings/tickets`](../../api/src/nimstead/app.py#L3145) | Admin browser session | Return the org's tracker settings (never the token: token_set says whether one is saved), the last sync, open |
-| `PUT` | [`/api/settings/tickets`](../../api/src/nimstead/app.py#L3153) | Admin browser session | Save the tracker settings (DECISIONS 150-153) and return them as GET does. |
-| `GET` | [`/api/settings/tickets/preview`](../../api/src/nimstead/app.py#L3249) | Admin browser session | What a sync would do now, with no call to the tracker: the tickets it would open (project, title, priority), |
-| `POST` | [`/api/settings/tickets/sync`](../../api/src/nimstead/app.py#L3260) | Admin browser session | Start a sync now, after the response (it can take minutes on a slow tracker); the result appears as last_sync. |
-| `POST` | [`/api/settings/tickets/test`](../../api/src/nimstead/app.py#L3232) | Admin browser session | Sign in to the saved tracker and look up every project tickets can go to; return {ok, message} in words. Writes |
-| `GET` | [`/api/summary`](../../api/src/nimstead/app.py#L3546) | Session or read-only API token | Return asset/priority counts, up to ten actions and twenty attention jobs. |
+| `GET` | [`/api/notify/confirm`](../../api/src/nimstead/app.py#L2964) | Confirmation token | Return an email-alert consent form for query org/email/token, or HTML 404 on failed proof. |
+| `POST` | [`/api/notify/confirm`](../../api/src/nimstead/app.py#L2977) | Confirmation token | Confirm query org/email/token and return HTML 200, or HTML 404 when invalid. |
+| `GET` | [`/api/progress`](../../api/src/nimstead/app.py#L3341) | Session or read-only API token | Return open findings per day, findings opened and resolved per week, and each owner's numbers. |
+| `GET` | [`/api/progress.csv`](../../api/src/nimstead/app.py#L3357) | Session or read-only API token | Return /api/progress as CSV: one row per day (table=days) or per owner (table=owners, no owner as an empty cell). |
+| `POST` | [`/api/remediation/jobs`](../../api/src/nimstead/app.py#L2473) | Admin browser session | Plan a package fix on an owned asset and return the job without executing it. |
+| `GET` | [`/api/remediation/jobs`](../../api/src/nimstead/app.py#L2516) | Session or read-only API token | Return every active job, each machine's newest job for those fixes, and the 500 newest others. |
+| `POST` | [`/api/remediation/jobs/batch`](../../api/src/nimstead/app.py#L2496) | Admin browser session | Return jobs/errors after one action is planned across 1..5000 requested assets. |
+| `POST` | [`/api/remediation/jobs/{job_id}/approve`](../../api/src/nimstead/app.py#L2584) | Admin browser session | Approve a planned job and return its detail. |
+| `POST` | [`/api/remediation/jobs/{job_id}/cancel`](../../api/src/nimstead/app.py#L2604) | Admin browser session | Cancel a job when its current state permits cancellation; return the updated job. |
+| `GET` | [`/api/settings`](../../api/src/nimstead/app.py#L2630) | Session or read-only API token | Return organisation policy, deadlines, agent update status, and server release status. |
+| `PATCH` | [`/api/settings`](../../api/src/nimstead/app.py#L2645) | Admin browser session | Update organisation policy, record the decision, and return current settings. |
+| `GET` | [`/api/settings/notifications`](../../api/src/nimstead/app.py#L2897) | Admin browser session | Return webhook/email configuration, confirmation state, and recent notification outcomes. |
+| `PUT` | [`/api/settings/notifications`](../../api/src/nimstead/app.py#L2908) | Admin browser session | Save notification settings and request confirmation for newly added email recipients. |
+| `POST` | [`/api/settings/notifications/test`](../../api/src/nimstead/app.py#L3094) | Admin browser session | Queue a test notification to the saved destinations and return queued=true with HTTP 202. |
+| `GET` | [`/api/settings/sso`](../../api/src/nimstead/app.py#L2827) | Admin browser session | Return saved SSO fields and proof instructions for an admin browser user. |
+| `PUT` | [`/api/settings/sso`](../../api/src/nimstead/app.py#L2835) | Admin browser session | Replace saved SSO configuration and return sso_json after commit. |
+| `POST` | [`/api/settings/sso/verify`](../../api/src/nimstead/app.py#L2806) | Admin browser session | Check only unverified, unclaimed saved domains and return sso_json. |
+| `GET` | [`/api/settings/tickets`](../../api/src/nimstead/app.py#L3151) | Admin browser session | Return the org's tracker settings (never the token: token_set says whether one is saved), the last sync, open |
+| `PUT` | [`/api/settings/tickets`](../../api/src/nimstead/app.py#L3159) | Admin browser session | Save the tracker settings (DECISIONS 150-153) and return them as GET does. |
+| `GET` | [`/api/settings/tickets/preview`](../../api/src/nimstead/app.py#L3255) | Admin browser session | What a sync would do now, with no call to the tracker: the tickets it would open (project, title, priority), |
+| `POST` | [`/api/settings/tickets/sync`](../../api/src/nimstead/app.py#L3266) | Admin browser session | Start a sync now, after the response (it can take minutes on a slow tracker); the result appears as last_sync. |
+| `POST` | [`/api/settings/tickets/test`](../../api/src/nimstead/app.py#L3238) | Admin browser session | Sign in to the saved tracker and look up every project tickets can go to; return {ok, message} in words. Writes |
+| `GET` | [`/api/summary`](../../api/src/nimstead/app.py#L3552) | Session or read-only API token | Return asset/priority counts, up to ten actions and twenty attention jobs. |
 | `POST` | [`/api/targets`](../../api/src/nimstead/app.py#L1893) | Admin browser session | Create an external target for a public DNS hostname and return its asset record. |
 | `POST` | [`/api/targets/{target_id}/scan`](../../api/src/nimstead/app.py#L1957) | Admin browser session | Recheck ownership, scan the external target, and return its findings result. |
 | `POST` | [`/api/targets/{target_id}/verify`](../../api/src/nimstead/app.py#L1922) | Admin browser session | Verify DNS and address ownership for an external target and return its asset record. |
@@ -103,8 +103,8 @@ The export defines success payloads and selected shared errors. Inspect the link
 | `POST` | [`/api/users/invite`](../../api/src/nimstead/app.py#L1093) | Admin browser session | Return 202 status=invited/email after an invitation request. |
 | `PATCH` | [`/api/users/{user_id}`](../../api/src/nimstead/app.py#L1051) | Admin browser session | Set a member's admin flag and return user_json, preserving one admin. |
 | `DELETE` | [`/api/users/{user_id}`](../../api/src/nimstead/app.py#L1072) | Admin browser session | Delete a member and their sessions/API tokens, append evidence and return 204. |
-| `GET` | [`/api/windows-updates`](../../api/src/nimstead/app.py#L2546) | Session or read-only API token | Return Windows update groups across this organisation without the per-host detail lists. |
-| `GET` | [`/api/windows-updates/{kb}`](../../api/src/nimstead/app.py#L2557) | Session or read-only API token | Return host-level detail for a Windows KB and exact product query. |
+| `GET` | [`/api/windows-updates`](../../api/src/nimstead/app.py#L2552) | Session or read-only API token | Return Windows update groups across this organisation without the per-host detail lists. |
+| `GET` | [`/api/windows-updates/{kb}`](../../api/src/nimstead/app.py#L2563) | Session or read-only API token | Return host-level detail for a Windows KB and exact product query. |
 | `GET` | [`/install.ps1`](../../api/src/nimstead/app.py#L493) | No user-session dependency | Return the PowerShell installer with this server's origin and channel (installer()). No authentication is required. |
 | `GET` | [`/install.sh`](../../api/src/nimstead/app.py#L488) | No user-session dependency | Return the Linux installer with this server's origin and channel (installer()). No authentication is required. |
 

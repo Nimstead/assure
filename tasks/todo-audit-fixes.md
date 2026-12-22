@@ -125,7 +125,7 @@ M three to five.
   - Verify: `sandbox/platform_update.py` gains a kill at each of the three points and passes whole.
   - Files: `deploy/update.sh`, `.gitignore`, `sandbox/platform_update.py`, the update how-to. Depends on: none. DECISIONS 206.
 
-- [ ] **T13 One bad alert setting affects only its own organisation** (S; F7). `notify.retry_failed`.
+- [x] **T13 One bad alert setting affects only its own organisation** (S; F7). `notify.retry_failed`.
   - Acceptance: with one organisation's webhook unreadable, the others' failed alerts are each re-sent once, and not again
     on the next run; the bad one is logged without its address.
   - Acceptance: rows are committed as retried before anything is sent.

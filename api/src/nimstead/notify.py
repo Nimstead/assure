@@ -226,24 +226,30 @@ def retry_failed(s: Session) -> int:
     Return failed rows queued now, not successful sends. s is the caller's Session.
     The 24-hour window applies to each failed attempt row, not original event age.
     Use current channel targets. Email confirmations do not retry. Mark originals
-    retried and commit all pending changes, independently of background completion.
-    Queue/database/decryption failures propagate without automatic rollback."""
+    retried and commit all pending changes, then queue the sends. A row whose target
+    can't be read is logged and skipped. Queue/database failures propagate without
+    automatic rollback."""
     s.execute(delete(Notification).where(Notification.ts < now() - KEEP_DELIVERIES))
-    n = 0
+    resend = []
     for row in s.scalars(select(Notification).where(Notification.ok.is_(False), Notification.retried.is_(False),
                                                     Notification.attempt < MAX_ATTEMPTS, Notification.ts > now() - RETRY_WINDOW)):
         org = s.get(Org, row.org_id)
-        if row.channel == "webhook" and org.notify_webhook_url:
-            target = [("webhook", webhook_url(org), org.notify_webhook_format)]
-        elif row.channel == "email" and row.kind != "email_confirmation" and recipients(org) and smtp_configured():
-            target = [("email", recipients(org), "")]
-        else:
+        try:
+            if row.channel == "webhook" and org.notify_webhook_url:
+                target = [("webhook", webhook_url(org), org.notify_webhook_format)]
+            elif row.channel == "email" and row.kind != "email_confirmation" and recipients(org) and smtp_configured():
+                target = [("email", recipients(org), "")]
+            else:
+                continue
+        except Exception as e:  # one organisation's unreadable setting mustn't hold up the others; the type only, no address
+            log.warning("could not retry an alert for organisation %s: %s", row.org_id, type(e).__name__)
             continue
         row.retried = True
-        _submit(s.get_bind(), row.org_id, row.kind, row.text, row.urgent, target, row.attempt + 1)
-        n += 1
-    s.commit()
-    return n
+        resend.append((row.org_id, row.kind, row.text, row.urgent, target, row.attempt + 1))
+    s.commit()  # before anything is sent: a failure from here on can't send the same alert again every hour
+    for args in resend:
+        _submit(s.get_bind(), *args)
+    return len(resend)
 
 
 def flush() -> None:

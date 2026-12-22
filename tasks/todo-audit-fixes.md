@@ -88,7 +88,7 @@ M three to five.
     (`sandbox/agent_schedule.py`).
   - Files: `agent/nimstead_agent.py`, `api/tests/test_agent_schedule.py`. Depends on: none. DECISIONS 205.
 
-- [ ] **T9 Windows jobs: no restart loop, no wrong outcome** (M; F13, F18, S5).
+- [x] **T9 Windows jobs: no restart loop, no wrong outcome** (M; F13, F18, S5).
   - Acceptance: after a real restart with the restart flag still set, the job verifies and asks for no second restart; a
     restart that was put off is still asked for.
   - Acceptance: an error line after the installer's JSON no longer ends as "No changes made", and an error after the

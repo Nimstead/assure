@@ -5691,11 +5691,9 @@ def run_jobs(server, key, insecure_http, run=sh, outcome_dir=None, win_state=Non
             log_event(f"pending Windows job not resumed: {e}")
             problems += 1
         else:
-            rc, pending = ps(run, PS_REBOOT_PENDING)
-            if w.s["phase"] in ("verify", "rolled_back_pending") and rc == 0 and pending.strip().lower() == "true":
-                return problems, True  # its restart hasn't happened yet (a user put it off): judge nothing until it has
+            # whether its restart happened is read from the boot, not Windows' restart flag, which something else can keep set
             res = w.advance()
-            if res["outcome"] == "pending_reboot":  # still "start": servicing was busy, look again next poll without a restart
+            if res["outcome"] == "pending_reboot":  # put off, or still "start": servicing was busy, look again next poll without a restart
                 return problems, w.s["phase"] != "start"
             record(w.s["job"]["id"], res)
     jobs = post(server, "/api/agent/jobs", None, insecure_http, key)
@@ -6104,15 +6102,15 @@ class WinJob:
             self.s["resumed"] = rc == 0
             self.s["steps"].append({"step": "cluster node resumed", "ok": rc == 0, "output": str(out)[-1500:]})
 
-    def result(self, outcome, error=None):
+    def result(self, outcome, error=None, build=None):
         """Resume any paused cluster node, clear job state, and return a terminal result dictionary.
 
-        outcome is the terminal status; error is optional text. Applied results include the observed
-        product build. Recovery, state I/O, and build-reading errors can propagate."""
+        outcome is the terminal status; error is optional text. build is the product build an applied
+        result was verified at. Recovery and state I/O errors can propagate."""
         self._resume_cluster()
         self.clear()
         return {"outcome": outcome, "steps": self.s["steps"], "error": error,
-                "versions": {self.s["product"]: self.build()} if outcome == "applied" else None,
+                "versions": {self.s["product"]: build} if build else None,
                 **({"offered": self.offered} if self.offered and outcome == "aborted" else {})}
 
     def pending(self):
@@ -6178,6 +6176,8 @@ class WinJob:
             raise StepFailed(f"unknown phase {phase}")
         except Exception as e:
             now = self.s["phase"]  # where we were when it failed decides what is safe
+            if now == "verified":  # only reporting it failed: the saved state is still there, so the next run checks it again
+                raise
             if now == "start":
                 return self.result("aborted", f"No changes made: {e}")
             if now == "verify" and self.ssu():  # nothing to roll back to: it stays installed, and the report says so
@@ -6281,10 +6281,13 @@ class WinJob:
         s["changed_at"] = int(time.time())  # health checks look for crashes after this
         s["installing"] = True
         self.save()  # a power cut from here on must leave something to resume from
+        s["phase"], s["installing"] = "verify", False  # from here on, failures roll back
         # seen for real (Windows 11, user signed in): a reinstall of the cumulative update ran past 30 minutes
         rc, out = ps(self.run, wu(PS_INSTALL).replace("%KB%", s["kb"]), timeout=INSTALL_TIMEOUT)
-        res = json.loads(out) if rc == 0 and out.strip().startswith("{") else {}
-        s["phase"], s["installing"] = "verify", False  # from here on, failures roll back
+        try:
+            res = last_json(out) if rc == 0 else {}  # an error line can follow it
+        except ValueError:
+            res = {}
         self.step(f"KB{s['kb']} downloaded and installed", res.get("install") in (2, 3), out)
         if not self.ssu():
             new = sorted(set(self.rollups()) - set(s["baseline"]))
@@ -6316,7 +6319,8 @@ class WinJob:
         self.health("after change")
         if s.get("inject"):
             self.step("injected failure (sandbox test)", False, "--fail-after-apply")
-        return self.result("applied")
+        s["phase"] = "verified"
+        return self.result("applied", build=cur)
 
     def _rollback(self, err):
         s = self.s

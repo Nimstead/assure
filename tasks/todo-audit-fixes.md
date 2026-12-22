@@ -14,7 +14,7 @@ M three to five.
 
 ## Phase 1: Linux findings that are missing or wrongly closed
 
-- [ ] **T1 Measure on real hosts** (S, no product code). Real package lists: AlmaLinux 9 and Rocky 9 from their official
+- [x] **T1 Measure on real hosts** (S, no product code). Real package lists: AlmaLinux 9 and Rocky 9 from their official
   container images, SLES 15 SP7 and 16.0 from SUSE's public base images, and the recorded AlmaLinux 9 list. Today's OSV
   files for the three.
   - Acceptance: per host, under "T1 findings" in this file: `/etc/os-release` ID and VERSION_ID, and findings today.
@@ -214,4 +214,15 @@ M three to five.
 - [ ] What wasn't proven on a real host is listed in STATUS
 
 ## T1 findings
-(filled in by T1)
+2026-12-22, `sandbox/rpm_names.py`: official base images run as disposable hosts, their own `rpm` and `/etc/os-release`,
+that day's OSV data. The images are older builds, so there is something to find; a server has several times the packages.
+
+| Host | `ID`, `VERSION_ID` | Packages | Findings today | Notices missed (they name only a binary) |
+|---|---|---|---|---|
+| AlmaLinux 9.2 | almalinux, 9.2 | 149 | 147 | 62: krb5 10, python3.9 30, vim 18, python-setuptools 3, python-pip 1 |
+| Rocky 9.2 | rocky, 9.2 | 141 | 159 | 5: krb5 1, python3.9 3, vim 1 |
+| SLES 15 SP7 | sles, 15.7 | 137 | 0 | all: no notice is stored under the name the host sends |
+| SLES 16.0 | sles, 16.0 | 99 | 0 | all, for the same reason |
+
+- Both SLES hosts report the names the plan folds, so nothing to ask.
+- No notice gives two binaries of one source different fixes (plan check 2), on AlmaLinux or Rocky.

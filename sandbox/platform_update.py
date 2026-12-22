@@ -5,7 +5,9 @@ Builds a git history from this working tree with test release keys (Ed25519 and 
 then proves, with the real Docker Compose install and the real agent:
   - deploy/update.sh refuses C and changes nothing;
   - killed (kill -9) during the build, after the app was stopped, after D started and twice during its rollback, the next run
-    puts A back with its data; killed after E started and again before feeds did, the next runs finish the update;
+    puts A back with its data; killed after E started, the next runs finish the update;
+  - a restore that fails once is finished by the next run, and one finished by hand, as documented, is left alone;
+  - with the Docker daemon down, or E's containers impossible to start, recovery waits: E keeps its database;
   - D is rolled back: the old version is healthy again and the database is the backup (D's table is gone);
   - B installs, and is healthy on the new version;
   - the agent enrolled on A replaces itself with B's agent at its next run, through the server.
@@ -159,7 +161,7 @@ echo "VERSIONS $A $C $D $B $E $OLDAGENT $NEWAGENT"
 """
 
 # In front of docker and docker-compose on PATH: KILL="before|during|after TEXT" kills update.sh (kill -9) at the first command
-# with TEXT in it. The command itself still ends, as Docker's do.
+# with TEXT in it. The command itself still ends, as Docker's do. KILL="fail TEXT": commands with TEXT in them only fail.
 KILLER = r"""
 mkdir -p /root/kill
 cat > /root/kill/docker <<'SH'
@@ -167,6 +169,7 @@ cat > /root/kill/docker <<'SH'
 real=/usr/bin/$(basename "$0")
 case "$*" in *"${KILL#* }"*) ;; *) exec "$real" "$@" ;; esac
 case "$KILL" in
+  fail*) echo "made to fail" >&2; exit 1 ;;
   before*) pkill -9 -f 'sh deploy/update.sh' ;;
   during*) "$real" "$@" & sleep 2; pkill -9 -f 'sh deploy/update.sh'; wait ;;
   after*) "$real" "$@"; pkill -9 -f 'sh deploy/update.sh' ;;
@@ -212,7 +215,8 @@ def main() -> int:
             raise RuntimeError((r.stdout + r.stderr).decode("utf-16-le", errors="replace"))
         keepalive = subprocess.Popen(["wsl", "-d", NAME, "-u", "root", "--", "sleep", "infinity"])
         wsl("apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io docker-compose curl git python3 python3-cryptography >/dev/null")
-        wsl("(nohup dockerd >/var/log/dockerd.log 2>&1 &); for i in $(seq 60); do docker info >/dev/null 2>&1 && exit 0; sleep 1; done; exit 1")
+        start_docker = "(nohup dockerd >>/var/log/dockerd.log 2>&1 &); for i in $(seq 60); do docker info >/dev/null 2>&1 && exit 0; sleep 1; done; exit 1"
+        wsl(start_docker)
         tar = "/mnt/" + str(TMP / "src.tar").replace(":", "").replace("\\", "/")
         tar = tar[:6].lower() + tar[6:]
         wsl(f"mkdir /src && tar -xf '{tar}' -C /src")
@@ -306,6 +310,30 @@ def main() -> int:
                  databases=wsl("cd /app && docker-compose exec -T db psql -U nimstead -d postgres -tAc 'select datname from pg_database'").split(),
                  error=status["error"][:200])
 
+        failing = "cd /app && export KILL='fail {}' PATH=/root/kill:$PATH NIMSTEAD_REPO_URL=http://localhost:9000 NIMSTEAD_HEALTH_TRIES=6; sh deploy/update.sh"
+        database = lambda sql: wsl(f'cd /app && docker-compose exec -T db psql -U nimstead -d nimstead -tAc "{sql}"').strip()  # noqa: E731
+        databases = lambda: sorted(database("select datname from pg_database where datname like 'nim%'").split())  # noqa: E731
+        for by_hand in (False, True):
+            rc, out = wsl(f"{failing.format('pg_restore')} --to v{d}", check=False, timeout=3600)
+            assert rc == 1 and last_update()["outcome"] == "rollback_failed" and "\nrollback " in host_state() and broken_table() and databases() == ["nimstead"], out
+            if by_hand:  # docs/how-to/upgrade-server.md, word for word but for the backup's name and Debian's docker-compose
+                doc = (ROOT / "docs/how-to/upgrade-server.md").read_text(encoding="utf-8")
+                [steps_doc] = [b for b in doc.split("```bash\n") if b.startswith("docker compose stop app feeds")]
+                dump = wsl("cd /app && ls -t backups/nimstead-*.dump | grep -v after-failed | head -n1").strip()
+                wsl("cd /app\n" + steps_doc.split("```")[0].replace("backups/<the backup>.dump", dump).replace("docker compose", "docker-compose"), timeout=3600)
+                serving(a)
+                assert databases() == ["nimstead", "nimstead_before"]
+                wsl("cd /app && docker-compose exec -T db dropdb -U nimstead nimstead_before")
+                database("create table by_hand()")
+                wsl("cd /app && docker-compose stop app feeds 2>&1")
+            rc, out = wsl(recover, check=False, timeout=3600)
+            assert rc == 1 and last_update()["outcome"] == "rolled_back" and health()["version"] == a and broken_table() == "", out
+            assert assets("/root/jar") == before and databases() == ["nimstead"] and wsl("ls /app/deploy/.update-state", check=False)[0] != 0
+            assert database("select to_regclass('by_hand')") == ("by_hand" if by_hand else "")
+            step("the restore failed; restored by hand as documented, then the old version stopped: the next run left that database alone" if by_hand
+                 else "the restore failed once: the next run finished the rollback", output=out.strip().splitlines()[-1])
+        database("drop table by_hand")
+
         rc, out = wsl(f"{upd} --to v{d}", check=False, timeout=3600)
         probe = broken_table()
         status = json.loads(wsl("cat /app/deploy/last-update.json"))
@@ -343,14 +371,25 @@ def main() -> int:
 
         left = killed("after up -d app", e)
         assert "started " in left, left
-        rc, out = wsl("cd /app && export KILL='before up -d feeds' PATH=/root/kill:$PATH; sh deploy/update.sh", check=False, timeout=3600)
+        database("create table newer_data()")  # what only the new version's database has
+        wsl("systemctl stop docker.socket docker; pkill -x dockerd; sleep 2; ! docker version >/dev/null 2>&1")  # systemd restarts a killed one
+        rc, out = wsl(recover, check=False, timeout=3600)
+        marker = wsl("cat /app/deploy/.update-state")
+        assert rc == 1 and "isn't answering" in out and marker.startswith("started ") and last_update()["to"] == b, (out, marker)
+        step("Docker daemon down at the next run: nothing decided, nothing recorded", output=out.strip().splitlines()[-1])
+        wsl(start_docker)
+        serving(e)
+        rc, out = wsl(failing.format(" up -d"), check=False, timeout=3600)
         left = host_state()
-        assert "healthy " in left and "feeds" not in left, (out, left)
+        assert rc == 1 and "\nhealthy " in left and "feeds" not in left and health()["version"] == e, (out, left)
+        assert database("select to_regclass('newer_data')") == "newer_data"
+        step("containers can't be started, but the new version answers: it stays, with its database", output=out.strip().splitlines()[-1])
         rc, out = wsl(recover, check=False, timeout=3600)
         status, left = last_update(), host_state()
         assert rc == 0 and status["outcome"] == "updated" and status["from"] == b and health()["version"] == e and "feeds" in left, (out, status, left)
+        assert database("select to_regclass('newer_data')") == "newer_data"
         assert assets("/root/jar2") and wsl("ls /app/deploy/.update-state", check=False)[0] != 0
-        step("good release killed after it started, and again before feeds did: the next runs finished the update", health=health(), last_update=status)
+        step("the next run started its feeds and finished the update", health=health(), last_update=status)
         result, rc = {"result": "PASS", "steps": steps}, 0
     except Exception as ex:
         result, rc = {"result": "FAIL", "error": str(ex)[-4000:], "steps": steps}, 1

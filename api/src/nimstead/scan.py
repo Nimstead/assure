@@ -309,34 +309,44 @@ def _engine_eol(key: tuple) -> bool:
     return key[0] == lifecycle.ECOSYSTEM and key[2].startswith(tuple(f"EOL:{p}-" for p in (*lifecycle.DISTRO_EOL.values(), lifecycle.MACOS_EOL)))
 
 
-def _closing_index(verdicts: list | None) -> tuple[dict, set] | None:
-    """The engine's answers by finding key, and the products it found not applicable, built once per rescan for _held_open."""
+def _closing_index(verdicts: list | None) -> tuple[dict, dict] | None:
+    """The engine's answers for _held_open, built once per rescan: by finding key, and what each says of a product as a whole
+    (None for every product of an ecosystem whose list was cut short)."""
     if verdicts is None:
         return None
-    from nimstead.engine.model import Outcome
+    from nimstead.engine.collection import AGENT_APPS
+    lists = {f"product:{src}" for src, *_ in AGENT_APPS}
     by_key: dict[tuple, list] = defaultdict(list)
+    products: dict[tuple, list] = defaultdict(list)
     for v in verdicts:
         if v.vuln_id:
             by_key[v.ecosystem, v.product, v.vuln_id].append(v)
-    return by_key, {(v.ecosystem, v.product) for v in verdicts if not v.vuln_id and v.outcome == Outcome.NOT_APPLICABLE}
+        else:
+            products[v.ecosystem, None if v.check in lists else v.product].append(v)
+    return by_key, products
 
 
-def _held_open(key: tuple, index: tuple[dict, set] | None, asset: Asset) -> str | None:
+def _held_open(key: tuple, index: tuple[dict, dict] | None, asset: Asset) -> str | None:
     """Phase 4 of tasks/plan-engine-findings.md: why an in-slice finding rescan no longer matches stays open, or None to close it.
-    Closes on a verdict that proves it absent (not vulnerable, or not applicable: removed, or the product not installed); anything
-    else is no evidence of a fix. An agent without a collection document can't say what it read, so nothing of it closes."""
+    Closes when it doesn't apply (removed, withdrawn, or the product not installed), or when a copy is judged not vulnerable and
+    no other copy is in doubt: one fixed copy says nothing of another whose version can't be compared, or that a scan cut short
+    didn't reach. Anything else is no evidence of a fix. An agent without a collection document can't say what it read, so
+    nothing of it closes."""
     from nimstead.engine import parity
-    from nimstead.engine.model import REASONS
+    from nimstead.engine.model import REASONS, Outcome
     if index is None or not (parity.in_slice(key[0]) or _engine_eol(key)):
         return None
     if not asset.collection and asset.kind == "host":  # an SBOM application asset has no agent, so no document
         return REASONS["no-collection-document"][0]
-    answer = index[0].get(key, [])
-    # "end-of-life": a fixed version judged not vulnerable, held back from the report only because the release gets no more advisories
-    if any(v.proves_absent or v.reason == "end-of-life" for v in answer) or key[:2] in index[1]:
+    answer, product = index[0].get(key, []), index[1].get(key[:2], [])
+    if any(v.outcome == Outcome.NOT_APPLICABLE for v in (*answer, *product)):
         return None
-    reason = next((v.reason for v in answer if v.reason in REASONS), "not-reassessed")
-    return REASONS[reason][0]
+    # "end-of-life": a fixed version judged not vulnerable, held back from the report only because the release gets no more advisories
+    fixed = [v for v in answer if v.proves_absent or v.reason == "end-of-life"]
+    doubt = [v for v in (*answer, *product, *index[1].get((key[0], None), [])) if v not in fixed]
+    if fixed and not doubt:
+        return None
+    return REASONS[next((v.reason for v in doubt if v.reason in REASONS), "not-reassessed")][0]
 
 
 def _live_by_id(c, product: tuple, names: tuple = ()) -> dict:

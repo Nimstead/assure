@@ -43,7 +43,7 @@ M three to five.
   - Files: `engine/collection.py`, `engine/content.py`, `engine/evaluate.py`, `scan.py`, tests. Depends on: T1.
   - DECISIONS 204: amends 3 and 84.
 
-- [ ] **T4 A finding closes only when every copy was judged** (S; F5). `scan._closing_index`, `scan._held_open`.
+- [x] **T4 A finding closes only when every copy was judged** (S; F5). `scan._closing_index`, `scan._held_open`.
   - Acceptance: with `requests` 2.20.0 in one place and 2.32.3 in another, the finding stays open when the scan stops early
     and when the old copy's version can't be read, with a "Still open" reason.
   - Acceptance: it closes when both are fixed or the old copy is removed and the scan was complete. "End of life" and
@@ -228,6 +228,10 @@ that day's OSV data. The images are older builds, so there is something to find;
 - **After T2:** SLES 15 SP7 0 -> 115 findings. SLES 16.0: the newest image is fully patched (0 of 1,243 notices), so the
   script now reads its oldest build, 16.0-6.20: 0 -> 81.
 - **After T3:** AlmaLinux 9.2 147 -> 194 (the other 15 missed notices are for CVEs it already had, or fixes it has),
-  Rocky 9.2 159 -> 164. No finding was lost, and both SLES hosts are identical.
+  Rocky 9.2 159 -> 164. No finding was lost, and both SLES hosts are identical. The hourly pass on a real AlmaLinux package
+  list: 14 ms a host, 12 before.
+- **T4, plan check 3:** on a copy of the 0.15.0 demo (206 assets cloned from real Linux hosts), 121,631 flaws have a fixed
+  copy that would close a finding today; the new rule holds 0 of them. No Windows host was in it: there, only another
+  install of the same product whose version can't be read holds a finding.
 - T2 also folds "High Availability Extension 16.x": its 36 notices name packages (pacemaker) no other SLES 16 name covers.
 - No notice gives two binaries of one source different fixes (plan check 2), on AlmaLinux or Rocky.

@@ -566,6 +566,50 @@ def test_a_partial_read_closes_nothing_and_says_why_then_a_full_read_closes(env)
     assert "CVE-2018-18074" not in _open(s, aid)
 
 
+def test_one_fixed_copy_closes_nothing_while_another_copy_isnt_judged(env):
+    """requests 2.19.1 in one environment and 2.32.3 in another: the fixed one says nothing of the one the scan didn't reach or can't read."""
+    from test_engine_apps import APPS, REQUESTS, SCANNED, app_doc, pypi
+    s = seed(env)
+    s.merge(Advisory(id=REQUESTS["id"], ecosystem="PyPI", package="requests", modified=REQUESTS["modified"], record=REQUESTS))
+    s.commit()
+    c = user(env)
+    old, new = APPS
+    aid, h = _deb_host(c, app_doc(old, new))
+
+    def held():
+        f = _open(s, aid).get("CVE-2018-18074")
+        return f and [r for r in f.reasons if r.startswith("Still open: ")]
+    assert held() == []
+    partial = {**SCANNED, "python_packages": {"state": "partial", "count": 1, "error": "stopped after 120 s (budget)"}}
+    _post(c, h, app_doc(new, lines=partial))
+    assert held() == ["Still open: the list these checks depend on was only partly read, so another install could be missing from it"]
+    _post(c, h, app_doc(pypi("requests", "unknown", source=old["source"]), new))
+    assert held() == ["Still open: the installed version and the fix can't be compared"]
+    _post(c, h, app_doc(dict(old, version="2.32.3"), new))  # both fixed, both read
+    assert held() is None
+    _post(c, h, app_doc(old, new))
+    assert held() == []
+    _post(c, h, app_doc(new, lines={**SCANNED, "python_packages": {"state": "ok", "count": 1}}))  # the old copy removed, the scan complete
+    assert held() is None
+
+
+def test_an_install_whose_version_cant_be_read_holds_its_products_findings():
+    from nimstead.engine.model import Verdict
+    from nimstead.scan import _closing_index, _held_open
+    key, asset = ("Microsoft", "SQL Server 2022", "CVE-2026-1"), Asset(kind="host", collection={"v": 1})
+    good = Verdict("CVE-2026-1/SQL Server 2022", "microsoft", *key[:2], Outcome.NOT_VULNERABLE, vuln_id=key[2], instance="A")
+    unread = Verdict("product:SQL Server 2022", "microsoft", *key[:2], Outcome.UNDETERMINED, instance="B", reason="unreadable-version")
+    other = Verdict("product:SQL Server 2019", "microsoft", key[0], "SQL Server 2019", Outcome.UNDETERMINED, instance="C", reason="unreadable-version")
+    old = Verdict("CVE-2026-1/SQL Server 2022", "microsoft", *key[:2], Outcome.UNDETERMINED, vuln_id=key[2], instance="D", reason="end-of-life")
+    withdrawn = Verdict("CVE-2026-1/SQL Server 2022", "microsoft", *key[:2], Outcome.NOT_APPLICABLE, vuln_id=key[2], reason="withdrawn")
+
+    def why(*verdicts):
+        return _held_open(key, _closing_index(list(verdicts)), asset)
+    assert why(good, unread) == "this product was recognised, but its version isn't one we can compare"
+    assert why(good) is why(good, other) is why(good, old) is why(old) is None  # another product's reading, or a release past its end, holds nothing
+    assert why(withdrawn, unread) is None  # nobody claims the flaw any more: no copy has it, whatever its version
+
+
 def test_a_distro_release_upgrade_closes_the_old_releases_findings(env):
     s = seed(env)
     old = deb("CVE-2026-11", "openssl", "3.0.17-1~deb12u2", eco="Debian:12")

@@ -46,7 +46,7 @@ import urllib.request
 import warnings
 import zipfile
 
-AGENT_VERSION = "0.15.0"  # the server reads this line to flag outdated agents; bump on every agent change
+AGENT_VERSION = "0.15.1"  # the server reads this line to flag outdated agents; bump on every agent change
 # Ed25519 public keys (hex) allowed to sign releases (DECISIONS 31): primary (GitHub Actions) and offline backup.
 # The server only relays signed releases, so it can withhold an update but never forge one. Empty = never self-update.
 RELEASE_KEYS = ["a91fa6539c6c2593009fc71b1c1fba341b5685ba7bc97c127c068b1d732b21d2", "2438f2ccebab5bf26edf9e21a8aa8f09abd1861f52fbe0d6641b28b90f8b0e5a"]  # noqa: E501
@@ -5172,8 +5172,8 @@ WINGET_IDS = {  # curated product key (server: winapps.py / msproducts.py) -> wi
     "7-zip:7-zip": "7zip.7zip", "notepad-plus-plus:notepad++": "Notepad++.Notepad++", "videolan:vlc_media_player": "VideoLAN.VLC",
     "zoom:workplace_desktop": "Zoom.Zoom", "adobe:acrobat_reader": "Adobe.Acrobat.Reader.64-bit", "git-scm:git": "Git.Git",
     "putty:putty": "PuTTY.PuTTY", "rarlab:winrar": "RARLab.WinRAR", "wireshark:wireshark": "WiresharkFoundation.Wireshark",
-    "winscp:winscp": "WinSCP.WinSCP", "filezilla-project:filezilla_client": "TimKosse.FileZilla.Client",
-    "keepass:keepass": "DominikReichl.KeePass", "vivaldi:vivaldi": "VivaldiTechnologies.Vivaldi", "opera:opera_browser": "Opera.Opera",
+    "winscp:winscp": "WinSCP.WinSCP",  # not FileZilla: winget has no package for it (checked 2026-12-21)
+    "keepass:keepass": "DominikReichl.KeePass", "vivaldi:vivaldi": "Vivaldi.Vivaldi", "opera:opera_browser": "Opera.Opera",
     "mozilla:thunderbird": "Mozilla.Thunderbird", "libreoffice:libreoffice": "TheDocumentFoundation.LibreOffice",
     "foxit:pdf_reader": "Foxit.FoxitReader", "teamviewer:teamviewer": "TeamViewer.TeamViewer", "anydesk:anydesk": "AnyDesk.AnyDesk",
     "oracle:vm_virtualbox": "Oracle.VirtualBox", "docker:desktop": "Docker.DockerDesktop",
@@ -5202,7 +5202,6 @@ WINGET_NAMES = {
     "rarlab:winrar": (r"WinRAR \d+\.\d+(?: \((?:32|64)-bit\))?", None),
     "wireshark:wireshark": (r"Wireshark \d+\.\d+\.\d+(?: (?:x64|x86|arm64|(?:32|64)-bit))?", None),
     "winscp:winscp": (r"WinSCP \d+\.\d+(?:\.\d+)?", r"Martin Prikryl"),
-    "filezilla-project:filezilla_client": (r"FileZilla(?: Client)? \d+\.\d+\.\d+", r"Tim Kosse"),
     "keepass:keepass": (r"KeePass(?: Password Safe)? 2\.\d+(?:\.\d+)?", None),
     "vivaldi:vivaldi": (r"Vivaldi", r"Vivaldi Technologies AS\.?"),
     "opera:opera_browser": (r"Opera Stable [\d.]+", r"Opera Software"),

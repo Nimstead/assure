@@ -4,9 +4,12 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
-Agent 0.15.0, unchanged. One database migration: three new columns on findings, one on advisories, and one pass over findings to note which already hold a fix. It is quick; the work that follows it is done by the first hourly feed run (see the upgrade notes).
+## [0.20.0] - 2026-12-22 (preview)
+
+Agent 0.15.1. One database migration: three new columns on findings, one on advisories, and one pass over findings to note which already hold a fix. It is quick; the work that follows it is done by the first hourly feed run (see the upgrade notes).
 
 ### Upgrade notes
+- Hosts take agent 0.15.1 when they next check in. Its one change is to two Windows app updates (Vivaldi and FileZilla, under Fixed); nothing else in the agent moves.
 - **The first hourly feed run after the upgrade does one extra job, once.** It reads Microsoft's and the Linux distributions' records again to pick up each fix's release date and the vendor's rating, then fills both in on your existing findings. On our test machine: Microsoft's twelve months took 41 seconds, the five Linux distributions about two minutes (the same work as a first sync), and filling 240,000 of 537,000 findings about 10 seconds. Until that run finishes, findings carry no release date and Cyber Essentials counts from detection (a Windows finding reported in between can show its month's date, which the run then puts right), so read the control after it. If a feed fails, the job waits for the next run.
 - **Your Cyber Essentials result can change when you upgrade.** Nothing about your machines changes; the count now follows the scheme's own rules (NCSC *Requirements for IT Infrastructure* v3.3). The control's sentence and the new table on the Evidence page give each number. The ways it can move:
   - **Stricter: counted from the vendor's release.** The 14 days now start when the vendor released the fix, not when Nimstead first saw it missing, on Windows, Microsoft products, macOS, Ubuntu, Debian, Rocky Linux and SUSE. An update that was already old when a machine first reported is late at once.
@@ -25,6 +28,7 @@ Agent 0.15.0, unchanged. One database migration: three new columns on findings, 
 - **Cyber Essentials counted the way the scheme counts it.** The 14 days run from the vendor's release of each fix on Windows, Microsoft products, macOS, Ubuntu, Debian, Rocky Linux and SUSE, and the scope follows the scheme's three tests, starting with the vendor's own rating.
 - **The date and the deadline on every finding.** Each finding shows when its vendor released the fix and the last of Cyber Essentials' 14 days, and Findings can list what is past it: the same findings an evidence pack counts as late.
 - **A week's warning.** Findings can list what reaches its 14 days within the next week, and the Evidence page says how many.
+- **Two Windows app fixes that could never run.** A planned update for Vivaldi or FileZilla named a winget package that doesn't exist. Vivaldi's now names the right one; FileZilla has none, so it is no longer offered a fix.
 - **Every number explained.** The Evidence page shows, for each platform, how many findings were counted from the vendor's release and how many could not be, and the control's sentence gives the rest. It says plainly that this is Nimstead's count, not an assessor's test.
 
 ### Changed
@@ -47,6 +51,11 @@ Agent 0.15.0, unchanged. One database migration: three new columns on findings, 
 - Evidence pack finding rows carry `released`, `fix_seen`, `vendor_severity`, `ce_scope` and `ce_clock`.
 - Evidence metrics `ce_from_release`, `ce_from_fix_seen`, `ce_from_detection`, `ce_vendor_rated`, `ce_unscored`, `ce_open_no_fix`, `ce_unsupported_open`, `ce_unsupported_accepted`, `ce_auto_update_off`, `ce_by_platform`, `critical_from_release`, `critical_from_fix_seen` and `critical_from_detection`.
 - The API reference (`openapi.json`) lists the new fields, and `network_devices`, which it had missed.
+
+### Fixed
+- Vivaldi on Windows is updated through winget's `Vivaldi.Vivaldi` package. The id the agent held, `VivaldiTechnologies.Vivaldi`, is not in winget, so a planned update failed when it ran.
+- FileZilla on Windows is no longer offered an update through Nimstead: winget has no FileZilla package. Its findings are still found and still close when you update FileZilla with its own updater. A job already planned for it is refused by the new agent before anything runs.
+- Every other winget package id the agent holds (40) was checked against winget's public repository and exists.
 
 ### Known limits
 - **No release date is read for AlmaLinux or Alpine.** The public feed gives AlmaLinux's notices Red Hat's day, which failed our check (3 of 20 matched), and Alpine publishes no notices. AlmaLinux's own errata feed was checked as well and failed: its one stable date is Red Hat's (20 of 20), and its own page date moves when a notice is re-published (6 of 20). Their findings count from the day this server first held the fix, or from detection.
@@ -1093,7 +1102,8 @@ The first early-access release. Everything listed is proven by tests and, for an
 
 Licensed under FSL-1.1-ALv2: this release becomes available under Apache 2.0 on 2028-10-27.
 
-[Unreleased]: https://github.com/Nimstead/assure/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/Nimstead/assure/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/Nimstead/assure/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/Nimstead/assure/compare/v0.18.1...v0.19.0
 [0.18.1]: https://github.com/Nimstead/assure/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/Nimstead/assure/compare/v0.17.1...v0.18.0

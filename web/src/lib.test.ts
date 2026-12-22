@@ -36,12 +36,20 @@ describe("findings filters <-> URL", () => {
     expect(filtersToSearch(f)).toEqual({ q: undefined, priority: undefined, fixable: undefined, status: undefined, asset: undefined, f: undefined });
   });
   it("round-trips non-default state", () => {
-    const raw = { q: "openssl", priority: "fix-now,next", fixable: "1", status: "resolved", asset: "a1", eco: "Debian:13", f: "x9", kev: "1", overdue: "1", owner: "Payments", running: "listening", sort: "host", group: "vuln" };
+    const raw = { q: "openssl", priority: "fix-now,next", fixable: "1", status: "resolved", asset: "a1", eco: "Debian:13", f: "x9", kev: "1", overdue: "1", ce: "1", owner: "Payments", running: "listening", sort: "host", group: "vuln" };
     const f = parseFilters(raw);
-    expect(f).toEqual({ q: "openssl", priority: ["fix-now", "next"], fixable: true, kev: true, status: "resolved", asset: "a1", ecosystem: "Debian:13", open: "x9", overdue: true, owner: "Payments", noOwner: false, running: "listening", sort: "host", group: "vuln" });
+    expect(f).toEqual({ q: "openssl", priority: ["fix-now", "next"], fixable: true, kev: true, status: "resolved", asset: "a1", ecosystem: "Debian:13", open: "x9", overdue: true, ceLate: true, ceSoon: false, owner: "Payments", noOwner: false, running: "listening", sort: "host", group: "vuln" });
     expect(new URLSearchParams(filtersToApi(f)).get("owner")).toBe("Payments");
     expect(new URLSearchParams(filtersToApi(f)).get("ecosystem")).toBe("Debian:13");
     expect(new URLSearchParams(filtersToApi(f)).get("overdue")).toBe("true");
+    expect(new URLSearchParams(filtersToApi(f)).get("ce_late")).toBe("true");  // past Cyber Essentials' 14 days, as the pack counts them
+    expect(new URLSearchParams(filtersToApi(parseFilters({}))).has("ce_late")).toBe(false);
+    // the week before that deadline: its own value of the same key, since a finding is never both
+    const soon = parseFilters({ ce: "soon" });
+    expect([soon.ceLate, soon.ceSoon]).toEqual([false, true]);
+    expect(new URLSearchParams(filtersToApi(soon)).get("ce_soon")).toBe("true");
+    expect(new URLSearchParams(filtersToApi(soon)).has("ce_late")).toBe(false);
+    expect(filtersToSearch(soon).ce).toBe("soon");
     expect(new URLSearchParams(filtersToApi(f)).get("sort")).toBe("host");
     expect(new URLSearchParams(filtersToApi(f, false)).has("limit")).toBe(false);  // count and groups take the filters only
     expect(filtersToSearch(f)).toEqual(raw);

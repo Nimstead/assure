@@ -166,6 +166,17 @@ test("sign up, enrol a sandbox host, plan and approve a fix, see evidence", asyn
   await page.reload();
   await expect(page.getByLabel("Period")).toHaveValue("30");
   await expect(page.getByText("No activity in period").first()).toBeVisible();
+  // where Cyber Essentials' 14 days ran from, for each platform, and the findings past them one filter away
+  await expect(page.getByRole("table", { name: /the date each platform's 14 days ran from/ })).toBeVisible();
+  await page.goto("/findings");
+  await page.getByRole("button", { name: /More filters/ }).click();
+  await page.getByRole("button", { name: "Past Cyber Essentials' 14 days" }).click();
+  await expect(page).toHaveURL(/ce=1/);
+  await expect(page.getByRole("button", { name: "Past Cyber Essentials' 14 days" })).toHaveAttribute("aria-pressed", "true");
+  // the week before that deadline is the other value of the same filter: choosing it lets go of "past"
+  await page.getByRole("button", { name: "Cyber Essentials' 14 days end this week" }).click();
+  await expect(page).toHaveURL(/ce=soon/);
+  await expect(page.getByRole("button", { name: "Past Cyber Essentials' 14 days" })).toHaveAttribute("aria-pressed", "false");
 
   // Settings lists the tokens
   await page.goto("/settings");

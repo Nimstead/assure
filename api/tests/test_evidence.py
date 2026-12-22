@@ -304,7 +304,7 @@ def test_org_sla_and_new_framework_mappings_are_in_the_pack(env):
     assert {("SOC 2 (TSC 2017)", "CC7.1"), ("SOC 2 (TSC 2017)", "CC8.1"), ("NIS2 Directive", "Art. 21(2)(e)")} <= set(controls)
     si2 = controls[("NIST SP 800-53 Rev. 5", "SI-2")]["evidence"]
     assert "in force when each was detected" in si2 and "fix now 365 days" in si2 and "changed 2 times" in si2
-    assert "not the vendor's release date" in controls[("PCI DSS v4.0.1", "6.3.3")]["evidence"]
+    assert "from the vendor's release date" in controls[("PCI DSS v4.0.1", "6.3.3")]["evidence"]
     for bad in ({"fix-now": 0}, {"fix-now": 400}, {"urgent": 5}):
         assert c.patch("/api/settings", json={"sla_days": bad}).status_code == 422
 

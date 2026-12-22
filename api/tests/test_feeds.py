@@ -44,6 +44,17 @@ def test_osv_upsert_and_incremental_skip():
     assert count(s, Advisory) == 4
 
 
+def test_a_notices_own_date_and_the_cves_it_names_are_kept():
+    """The fix's release date is the notice's `published` (tasks/spec-release-clock-2.md, rule 9), and `related` is where an
+    Ubuntu CVE record names its notice. Neither changes `modified`, so an unchanged record is still skipped."""
+    s = make_sessionmaker("sqlite://")()
+    usn = rec("USN-7000-1", "2024-09-12") | {"published": "2024-09-12T10:01:43Z", "related": ["CVE-2024-1", "CVE-2024-2"]}
+    sync_osv(s, ["Ubuntu"], client(zip_of(usn)))
+    stored = s.get(Advisory, ("USN-7000-1", "Ubuntu:22.04", "openssl")).record
+    assert (stored["published"], stored["related"]) == ("2024-09-12T10:01:43Z", ["CVE-2024-1", "CVE-2024-2"])
+    assert sync_osv(s, ["Ubuntu"], client(zip_of(usn))) == {"inserted": 0, "updated": 0, "skipped": 2}
+
+
 def test_a_record_in_two_ecosystems_zips_is_stored_once_whichever_zip_comes_second():
     """Seen on a real sync: GHSA-3644-q5cj-c5c7 names a PyPI and an npm package and is in both zips, so npm after PyPI failed on
     the PyPI row it inserted again, and with both in use every hourly npm update was skipped."""
@@ -138,3 +149,107 @@ def test_the_hourly_rematch_reads_each_host_as_it_is_now(env, monkeypatch):
     monkeypatch.setattr(feeds, "rescan", rescan)
     feeds.update_all(make_sessionmaker(env)(), client=Manuf())
     assert len(seen) == 2 and seen[1] == {"fresh": True}
+
+
+# --- The day this server first held a fix (DECISIONS 202) ---
+
+def with_fix(id, modified, version):
+    r = rec(id, modified)
+    r["affected"][0]["ranges"] = [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": version}]}]
+    return r
+
+
+def test_a_row_remembers_when_this_server_first_held_its_fix():
+    from datetime import datetime
+
+    from sqlalchemy import update
+
+    from nimstead.db import now
+    s = make_sessionmaker("sqlite://")()
+
+    def held(pkg="openssl"):
+        s.expire_all()
+        return s.get(Advisory, ("USN-1", "Ubuntu:22.04", pkg)).fix_seen
+    sync_osv(s, ["Ubuntu"], client(zip_of(rec("USN-1", "2024-01-01"))))
+    assert held() is None  # nothing to install yet
+    before = now()
+    sync_osv(s, ["Ubuntu"], client(zip_of(with_fix("USN-1", "2024-01-02", "3.0.2-1"))))
+    assert before <= held() <= now() and held("other") is None  # the fix arrived: held from this moment, for the package it fixes
+    long_ago = datetime(2024, 1, 2, 9)
+    s.execute(update(Advisory).values(fix_seen=long_ago))
+    s.commit()
+    sync_osv(s, ["Ubuntu"], client(zip_of(with_fix("USN-1", "2024-01-03", "3.0.2-1"))))
+    assert held() == long_ago  # restated with the same fix: no new arrival
+    sync_osv(s, ["Ubuntu"], client(zip_of(with_fix("USN-1", "2024-01-04", "3.0.2-2"))))
+    assert held() >= before  # another version fixes it now: that one was first held today, not in 2024
+    s.execute(update(Advisory).values(fix_seen=long_ago))
+    s.commit()
+    sync_osv(s, ["Ubuntu"], client(zip_of(rec("USN-1", "2024-01-05"))))
+    assert held() is None  # the fix was withdrawn: nothing is held
+    sync_osv(s, ["Ubuntu"], client(zip_of(with_fix("USN-2", "2024-01-05", "1.0"))))
+    s.expire_all()
+    assert s.get(Advisory, ("USN-2", "Ubuntu:22.04", "openssl")).fix_seen >= before  # a row first stored with its fix
+
+
+def test_an_apps_row_keeps_the_day_its_fix_was_first_held_when_nvd_restates_it():
+    # NVD's rows are replaced whole whenever the CVE changes: the day must outlive that, or every edit of a CVE's text
+    # would give a year-old Chrome fix a fresh 14 days
+    from datetime import datetime
+
+    from sqlalchemy import update
+
+    from nimstead.feeds import sync_winapps
+
+    def nvd(fixed):
+        return {"id": "CVE-2026-0900", "configurations": [{"nodes": [{"cpeMatch": [{
+            "vulnerable": True, "criteria": "cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*", "versionEndExcluding": fixed}]}]}]}
+    s = make_sessionmaker("sqlite://")()
+
+    def held():
+        s.expire_all()
+        return {a.ecosystem: a.fix_seen for a in s.scalars(select(Advisory).where(Advisory.id == "CVE-2026-0900"))}
+    sync_winapps(s, [nvd("138.0.7204.96")])
+    assert set(held()) == {"WinApp", "MacApp"} and all(held().values())
+    long_ago = datetime(2025, 7, 1, 12)
+    s.execute(update(Advisory).values(fix_seen=long_ago))
+    s.commit()
+    sync_winapps(s, [nvd("138.0.7204.96")])
+    assert set(held().values()) == {long_ago}
+    sync_winapps(s, [nvd("138.0.7204.157")])
+    assert all(t > long_ago for t in held().values())  # NVD corrected the fixed version: that version is held from now
+
+
+def test_a_record_with_a_malformed_range_is_stored_with_no_day_and_stops_nothing():
+    s = make_sessionmaker("sqlite://")()
+    bad = rec("USN-9", "2024-01-01")
+    bad["affected"][0]["ranges"] = [{"type": "ECOSYSTEM", "events": ["x"]}, "y"]
+    sync_osv(s, ["Ubuntu"], client(zip_of(bad, with_fix("USN-10", "2024-01-01", "1.0"))))
+    assert s.get(Advisory, ("USN-9", "Ubuntu:22.04", "openssl")).fix_seen is None
+    assert s.get(Advisory, ("USN-10", "Ubuntu:22.04", "openssl")).fix_seen is not None
+    sync_osv(s, ["Ubuntu"], client(zip_of({**bad, "modified": "2024-01-02"})))  # and read again, with a row already stored
+
+
+def test_the_day_a_fix_was_first_held_passes_from_the_cve_list_row_to_nvds():
+    import json
+    from datetime import datetime
+    from pathlib import Path
+
+    from sqlalchemy import update
+
+    from nimstead.feeds import cvelist_records, sync_winapps
+    v5 = json.loads((Path(__file__).parent / "fixtures" / "cvelist" / "CVE-2025-6554.json").read_text())
+    s = make_sessionmaker("sqlite://")()
+
+    def held():
+        s.expire_all()
+        return {a.id: a.fix_seen for a in s.scalars(select(Advisory).where(Advisory.ecosystem == "WinApp"))}
+    assert cvelist_records(s, [v5]) == 1 and held()["CVE-2025-6554-v5"] is not None
+    long_ago = datetime(2025, 7, 1, 12)
+    s.execute(update(Advisory).values(fix_seen=long_ago))
+    s.commit()
+    assert cvelist_records(s, [v5]) == 1 and held() == {"CVE-2025-6554-v5": long_ago}  # replaced whole, same fix: the day stays
+    nvd = {"id": "CVE-2025-6554", "lastModified": "2025-07-02", "descriptions": [{"lang": "en", "value": "V8"}],
+           "configurations": [{"nodes": [{"cpeMatch": [{"vulnerable": True, "criteria": "cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*",
+                                                         "versionEndExcluding": "138.0.7204.96"}]}]}]}
+    sync_winapps(s, [nvd])
+    assert held() == {"CVE-2025-6554": long_ago}  # NVD's row takes the CVE List row's place, and its day: the same fix

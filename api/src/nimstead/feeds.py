@@ -18,7 +18,7 @@ from datetime import timedelta
 from urllib.parse import quote
 
 import httpx
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, insert, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from nimstead import (
@@ -34,6 +34,7 @@ from nimstead import (
     office,
     oui,
     progress,
+    risk,
     tickets,
     updates,
     winapps,
@@ -41,7 +42,7 @@ from nimstead import (
 )
 from nimstead.db import Advisory, Asset, Cvss, Epss, InstalledPackage, Kev, Neighbour, Org, make_sessionmaker, now
 from nimstead.match import normalize_ecosystem
-from nimstead.scan import HOTPATCH, rescan
+from nimstead.scan import HOTPATCH, RELEASE_BACKFILL, backfill_vendor_facts, rescan
 from nimstead.versions import windows_cmp
 
 log = logging.getLogger(__name__)
@@ -54,7 +55,8 @@ METASPLOIT_URL = "https://raw.githubusercontent.com/rapid7/metasploit-framework/
 EXPLOITDB_URL = "https://gitlab.com/exploit-database/exploitdb/-/raw/main/files_exploits.csv"
 MSRC_URL = "https://api.msrc.microsoft.com/cvrf/v3.0/"  # "updates" lists months; "cvrf/{ID}" is one month
 MSRC_APPS_MONTHS = 60  # the hourly update also reads 5 years before the usual 12 months, for Microsoft apps only (DECISIONS 114)
-KEEP = ("id", "aliases", "upstream", "withdrawn", "summary", "severity", "modified")
+# `published` and `related`: a vendor notice's own date and the CVEs it names, for the fix's release date (DECISIONS 193)
+KEEP = ("id", "aliases", "upstream", "related", "withdrawn", "summary", "severity", "modified", "published")
 
 
 def _client(client):
@@ -84,7 +86,42 @@ def _rows(rec: dict):
         yield eco, name, out
 
 
+def _fixes(record: dict) -> list[str]:
+    """The versions a stored record names as fixes, sorted."""
+    try:
+        return sorted({e["fixed"] for a in record.get("affected") or [] for r in a.get("ranges") or [] for e in r.get("events") or []
+                       if isinstance(e.get("fixed"), str)})
+    except (TypeError, AttributeError):  # not shaped as a record: stored as it always was, with no fix to date
+        return []
+
+
+def _held(session, ins: list[dict], upd: list[dict], t=None) -> None:
+    """Set each row's fix_seen, the moment this server first held the fix the row names (DECISIONS 202).
+
+    A fix can't be newer than the day this server first stored it, so a machine first seen later is counted from that
+    day where the vendor gives no date (scan.rescan). A row with no fix has none. A row restated with the same fixes
+    keeps its moment; one whose fixes changed is held from now, since the version now named may be newer than the old
+    moment. Rows in upd are read once for their moment, and their old record only where one is held."""
+    t = t or now()
+    for r in ins:
+        r["fix_seen"] = t if _fixes(r["record"]) else None
+    keys = [(r["id"], r["ecosystem"], r["package"]) for r in upd]
+    key = tuple_(Advisory.id, Advisory.ecosystem, Advisory.package)
+    seen = {}
+    for i in range(0, len(keys), 300):  # stay under SQL parameter limits
+        seen.update({tuple(k): at for *k, at in session.execute(select(Advisory.id, Advisory.ecosystem, Advisory.package, Advisory.fix_seen)
+                                                                .where(key.in_(keys[i:i + 300]), Advisory.fix_seen.is_not(None)))})
+    was = {}
+    for i in range(0, len(held := sorted(seen)), 300):
+        was.update({tuple(k): _fixes(rec) for *k, rec in session.execute(select(Advisory.id, Advisory.ecosystem, Advisory.package, Advisory.record)
+                                                                         .where(key.in_(held[i:i + 300])))})
+    for r, k in zip(upd, keys, strict=True):
+        fixes = _fixes(r["record"])
+        r["fix_seen"] = None if not fixes else seen[k] if was.get(k) == fixes else t
+
+
 def _flush(session, ins: list[dict], upd: list[dict]) -> None:
+    _held(session, ins, upd)
     if ins:
         session.execute(insert(Advisory), ins)
     if upd:
@@ -215,11 +252,22 @@ def sync_winapps(session: Session, cves: list[dict]) -> int:
     n = 0
     for i in range(0, len(cves), 5000):
         batch = cves[i:i + 5000]
-        session.execute(delete(Advisory).where(Advisory.ecosystem.in_((winapps.ECOSYSTEM, macapps.ECOSYSTEM)), Advisory.id.in_([c["id"] for c in batch])))
-        rows = [{"id": rec["id"], "ecosystem": winapps.ECOSYSTEM, "package": key, "modified": rec["modified"], "record": rec}
-                for c in batch if c.get("vulnStatus") != "Rejected" for key, rec in winapps.advisories(c)]
-        if mac := [{"id": rec["id"], "ecosystem": macapps.ECOSYSTEM, "package": key, "modified": rec["modified"], "record": rec}
-                   for c in batch if c.get("vulnStatus") != "Rejected" for key, rec in winapps.advisories(c, platform="mac")]:
+        apps = Advisory.ecosystem.in_((winapps.ECOSYSTEM, macapps.ECOSYSTEM))
+        # the rows are replaced whole: the day each fix was first held is carried over where the fix is the same, from the
+        # CVE List row too when NVD's replaces it (_held's rule, DECISIONS 202)
+        ids = [x for c in batch for x in (c["id"], c["id"] + "-v5")]
+        old = {(aid.removesuffix("-v5"), eco, pkg): (_fixes(rec), at) for part in (ids[j:j + 500] for j in range(0, len(ids), 500))
+               for aid, eco, pkg, rec, at in session.execute(select(Advisory.id, Advisory.ecosystem, Advisory.package, Advisory.record, Advisory.fix_seen)
+                                                             .where(apps, Advisory.id.in_(part)).order_by(Advisory.id.desc()))}  # NVD's own row last: it wins
+        session.execute(delete(Advisory).where(apps, Advisory.id.in_([c["id"] for c in batch])))
+        t = now()
+
+        def row(eco, key, rec, old=old, t=t):
+            fixes, at = old.get((rec["id"], eco, key), (None, None))
+            return {"id": rec["id"], "ecosystem": eco, "package": key, "modified": rec["modified"], "record": rec,
+                    "fix_seen": None if not (new := _fixes(rec)) else at if at and fixes == new else t}
+        rows = [row(winapps.ECOSYSTEM, key, rec) for c in batch if c.get("vulnStatus") != "Rejected" for key, rec in winapps.advisories(c)]
+        if mac := [row(macapps.ECOSYSTEM, key, rec) for c in batch if c.get("vulnStatus") != "Rejected" for key, rec in winapps.advisories(c, platform="mac")]:
             session.execute(insert(Advisory), mac)  # shortcut: no CVE List v5 second source for Macs yet; add it when a Mac app lacks NVD data
         if rows:
             session.execute(insert(Advisory), rows)
@@ -270,9 +318,13 @@ def cvelist_records(session: Session, records: list[dict]) -> int:
         cve = (rec.get("cveMetadata") or {}).get("cveId", "")
         if not cve.startswith("CVE-") or session.scalar(select(Advisory.id).where(Advisory.ecosystem == winapps.ECOSYSTEM, Advisory.id == cve).limit(1)):
             continue
-        session.execute(delete(Advisory).where(Advisory.ecosystem == winapps.ECOSYSTEM, Advisory.id == cve + "-v5"))
+        v5 = (Advisory.ecosystem == winapps.ECOSYSTEM, Advisory.id == cve + "-v5")
+        old = {pkg: (_fixes(was), at) for pkg, was, at in session.execute(select(Advisory.package, Advisory.record, Advisory.fix_seen).where(*v5))}
+        session.execute(delete(Advisory).where(*v5))
         for key, r in winapps.advisories_v5(rec):
-            session.add(Advisory(id=r["id"], ecosystem=winapps.ECOSYSTEM, package=key, modified=r["modified"], record=r))
+            fixes, at = old.get(key, (None, None))  # replaced whole: the day its fix was first held stays (_held's rule)
+            session.add(Advisory(id=r["id"], ecosystem=winapps.ECOSYSTEM, package=key, modified=r["modified"], record=r,
+                                 fix_seen=None if not (new := _fixes(r)) else at if at and fixes == new else now()))
             n += 1
     session.commit()
     return n
@@ -423,6 +475,33 @@ def sync_loldrivers(session: Session, client=None) -> int:
     return len(drivers)
 
 
+def msrc_released(v: dict, document: str) -> str:
+    """Return the day Microsoft first published CVRF vulnerability v, as YYYY-MM-DD: the day its fix was released.
+
+    The earliest date in v's own RevisionHistory: the first entry isn't always the earliest, and a CVE added to a month's
+    document later, or published before it, is off the document's date by days (tasks/release-clock-2-source-check.md).
+    document, the document's own InitialReleaseDate, is the answer where v carries no readable history."""
+    # an id can be reserved the year before it is published, never earlier: a date before that is a slip, and the earliest
+    # date sticks for good, so it is left out
+    floor = f"{int(m[1]) - 1}-01-01" if (m := re.match(r"CVE-(\d{4})-", str(v.get("CVE") or ""))) else ""
+    days = [d for r in v.get("RevisionHistory") or [] if re.fullmatch(r"\d{4}-\d{2}-\d{2}", d := str(r.get("Date") or "")[:10]) and d >= floor]
+    return min(days, default=document[:10])
+
+
+def _keep_earlier_dates(session: Session, upd: list[dict]) -> None:
+    """Hold each MSRC row in upd to the release date its stored row already gives, where that one is earlier.
+
+    Microsoft restating a CVE must never date its fix later than Nimstead already said (DECISIONS 195)."""
+    new = {(r["id"], r["package"]): r["record"]["database_specific"] for r in upd}
+    ids = sorted({i for i, _ in new})
+    for i in range(0, len(ids), 500):  # stay under SQL parameter limits
+        for aid, pkg, rec in session.execute(select(Advisory.id, Advisory.package, Advisory.record).where(
+                Advisory.id.in_(ids[i:i + 500]), Advisory.ecosystem.in_(("Windows", msproducts.ECOSYSTEM)))):
+            was = (rec.get("database_specific") or {}).get("released")
+            if (aid, pkg) in new and was and was < new[aid, pkg]["released"]:
+                new[aid, pkg]["released"] = was
+
+
 def sync_msrc(session: Session, months: int = 12, client=None, month: str | None = None, apps_months: int = 0) -> dict:
     """Return documents/skipped_documents/inserted/updated/skipped MSRC counts in session.
 
@@ -455,7 +534,10 @@ def sync_msrc(session: Session, months: int = 12, client=None, month: str | None
                    and (d["ID"] == month if month else d["InitialReleaseDate"] >= apps_cutoff)), key=lambda d: d["InitialReleaseDate"])
     have = {(i, p): m for i, p, m in session.execute(
         select(Advisory.id, Advisory.package, Advisory.modified).where(Advisory.ecosystem.in_(("Windows", msproducts.ECOSYSTEM))))}
-    stored = set(have.values())
+    # the months already read, by their rows' marker. Not office.sync's M365 rows: they carry their month's marker whether
+    # or not this function has read that month again since the release-clock upgrade blanked its own rows
+    stored = {m for (i, _), m in have.items() if not i.startswith("M365-")}
+    marked = {k for k, m in have.items() if m == ""}  # rows that upgrade blanked: each is read once more in this run
     state = session.get(Advisory, ("MSRC-APPS-STATE", "State", "msrc-apps"))
     apps_done = set((state.record if state else {}).get("done", []))
     n = {"documents": 0, "skipped_documents": 0, "inserted": 0, "updated": 0, "skipped": 0}
@@ -471,10 +553,15 @@ def sync_msrc(session: Session, months: int = 12, client=None, month: str | None
         names = {p["ProductID"]: p["Value"] for p in doc["ProductTree"]["FullProductName"]}
         ins: list[dict] = []
         upd: list[dict] = []
+        redated: list[dict] = []  # rows the release-clock upgrade marked: they take the date read now, earlier or later
         for v in doc["Vulnerability"]:
             cve = v["CVE"]
             if not cve.startswith("CVE-"):
                 continue
+            released = msrc_released(v, d["InitialReleaseDate"])
+            # Microsoft's own rating of each product ("Critical", "Important", ...): Cyber Essentials' first scope test
+            rating = {pid: w for th in v.get("Threats", []) if th.get("Type") == 3
+                      and (w := str((th.get("Description") or {}).get("Value") or "").strip().lower()[:20]) for pid in th.get("ProductID", [])}
             # product id -> lowest (FixedBuild, KB), cumulative updates and hotpatches apart (DECISIONS 51-52): a host is
             # only compared with fixes it can install, so its plan never names a KB Windows Update won't offer it
             fixes: dict[str, tuple[str, str | None]] = {}
@@ -493,13 +580,18 @@ def sync_msrc(session: Session, months: int = 12, client=None, month: str | None
             # Office Click-to-Run: no build in MSRC, so the CVE is kept for office.sync to pair with the channel feed
             office_ch = sorted({ch for r in v.get("Remediations", []) if str(r.get("FixedBuild", "")).startswith("https://")
                                 for pid in r.get("ProductID", []) for ch in office.channels_for(names.get(pid, ""))})
-            if office_ch and not apps_only:
+            # a month read for apps only adds no Office CVE, but one the release-clock upgrade marked is read once more
+            if office_ch and (not apps_only or (f"OFFICE-{cve}", "Office CVE") in marked):
                 vec = next((s.get("Vector", "") for s in v.get("CVSSScoreSets", []) if s.get("Vector", "").startswith("CVSS:3")), "")
                 rec = {"id": f"OFFICE-{cve}", "aliases": [cve], "modified": mod, "summary": v["Title"]["Value"][:500],
-                       "database_specific": {"released": d["InitialReleaseDate"][:10], "channels": office_ch}, "affected": [],
+                       # dated by the document, not the CVE's own day: office.sync pairs the fix build by this date (DECISIONS 195)
+                       "database_specific": {"released": d["InitialReleaseDate"][:10], "channels": office_ch,
+                                             **({"severity": w} if (w := risk.vendor_word(
+                                                 rating.get(pid) for r in v.get("Remediations", []) for pid in r.get("ProductID", [])
+                                                 if office.channels_for(names.get(pid, "")))) else {})}, "affected": [],
                        **({"severity": [{"type": "CVSS_V3", "score": vec}]} if vec else {})}
                 row = {"id": rec["id"], "ecosystem": msproducts.ECOSYSTEM, "package": "Office CVE", "modified": mod, "record": rec}
-                if (rec["id"], "Office CVE") not in have or not keep:
+                if (rec["id"], "Office CVE") not in have or not keep or (rec["id"], "Office CVE") in marked:
                     (ins if (rec["id"], "Office CVE") not in have else upd).append(row)
                 have[(rec["id"], "Office CVE")] = mod
             for pid, (build, kb), suffix in [*((p, f, "") for p, f in fixes.items()), *((p, f, HOTPATCH) for p, f in hot.items())]:
@@ -507,8 +599,10 @@ def sync_msrc(session: Session, months: int = 12, client=None, month: str | None
                 name = re.sub(r"^(Windows 11) version", r"\1 Version", names.get(pid, ""))
                 eco = "Windows"
                 if re.match(r"Windows (10|11|Server)\b", name):
-                    if apps_only:
-                        continue  # Windows fixes are cumulative: the recent months already carry the newest build
+                    # Windows fixes are cumulative: the recent months already carry the newest build. A row the
+                    # release-clock upgrade marked is still read once more, or it would keep its month's date and no rating
+                    if apps_only and (f"MSRC-{cve}-{pid}{'-hotpatch' if suffix else ''}", name + suffix) not in marked:
+                        continue
                 else:
                     if suffix or not (mk := msproducts.key_for(names.get(pid, ""), build)):
                         continue  # not an allowlisted Microsoft product (DECISIONS 53)
@@ -519,7 +613,8 @@ def sync_msrc(session: Session, months: int = 12, client=None, month: str | None
                 # merge both tracks for a host that is on a hotpatch build and keep one finding per CVE
                 rec = {"id": f"MSRC-{cve}-{pid}{'-hotpatch' if suffix else ''}", "aliases": [cve], "modified": mod,
                        "summary": (v["Title"]["Value"] + (f" (KB{kb})" if kb else ""))[:500],
-                       "database_specific": {"kb": kb, "hotpatch": bool(suffix), "released": d["InitialReleaseDate"][:10], **context},
+                       "database_specific": {"kb": kb, "hotpatch": bool(suffix), "released": released, **context,
+                                             **({"severity": rating[pid]} if pid in rating else {})},
                        "affected": [{"package": {"ecosystem": eco, "name": name},
                                      "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": build}]}]}]}
                 name += suffix
@@ -531,13 +626,18 @@ def sync_msrc(session: Session, months: int = 12, client=None, month: str | None
                 if (rec["id"], name) not in have:
                     ins.append(row)
                     n["inserted"] += 1
+                elif (rec["id"], name) in marked:  # blanked by the release-clock migration: read once more, whatever the month,
+                    # and by every month of this run that carries it, oldest first, so it ends as the newest says
+                    redated.append(row)
+                    n["updated"] += 1
                 elif have[(rec["id"], name)] != mod and not keep:
                     upd.append(row)
                     n["updated"] += 1
                 else:
                     n["skipped"] += 1
                 have[(rec["id"], name)] = mod
-        _flush(session, ins, upd)
+        _keep_earlier_dates(session, upd)  # Office's CVEs too: office.sync pairs the fix build by this date
+        _flush(session, ins, upd + redated)
         # a month with no app rows stores none, so remember it was read for apps or it downloads again every hour; once
         # read whole, it's forgotten here so the usual stored-month skip applies
         if apps_only or mod in apps_done:
@@ -706,6 +806,16 @@ def update_all(session: Session, client=None) -> dict:
             session.rollback()
             log.warning("CVE List v5 sync skipped: %s", e)
             out["cvelist"] = {"error": str(e)[:200]}
+    # findings resolved before the release-date columns existed are never matched again: filled once after the upgrade, and
+    # only from an update that read every dated feed, so the rows hold what the fill reads (tasks/spec-release-clock-2.md)
+    dated = (*out["osv"].values(), out.get("msrc"), out.get("office"), out.get("apple"))
+    if not any(isinstance(v, dict) and "error" in v for v in dated) and session.get(Advisory, RELEASE_BACKFILL) is not None:
+        def fill():
+            n = backfill_vendor_facts(session)
+            session.delete(session.get(Advisory, RELEASE_BACKFILL))
+            session.commit()
+            return n
+        out["release_backfill"] = guarded("release-date fill", fill)
     out["rescanned"] = 0
     cache: dict = {}  # advisories decoded once per pass: hosts on one release share most packages
     out["external"] = {"scanned": 0, "refused": 0}

@@ -1,0 +1,100 @@
+{
+ "DocumentTitle": {
+  "Value": "May 2026 Security Updates"
+ },
+ "DocumentTracking": {
+  "InitialReleaseDate": "2026-05-12T07:00:00",
+  "CurrentReleaseDate": "2026-12-17T00:43:02"
+ },
+ "ProductTree": {
+  "FullProductName": [
+   {
+    "ProductID": "12390",
+    "CPE": "cpe:2.3:o:microsoft:windows_11_24H2:10.0.26100.8457:*:*:*:*:*:x64:*",
+    "Value": "Windows 11 Version 24H2 for x64-based Systems"
+   }
+  ]
+ },
+ "Vulnerability": [
+  {
+   "Title": {
+    "Value": "Windows BitLocker Security Feature Bypass Vulnerability"
+   },
+   "CVE": "CVE-2026-45585",
+   "Notes": [
+    {
+     "Title": "Windows BitLocker",
+     "Type": 7,
+     "Ordinal": "20",
+     "Value": "Windows BitLocker"
+    }
+   ],
+   "Threats": [
+    {
+     "Description": {
+      "Value": "Important"
+     },
+     "ProductID": [
+      "12390"
+     ],
+     "Type": 3
+    }
+   ],
+   "CVSSScoreSets": [
+    {
+     "BaseScore": 6.8,
+     "TemporalScore": 6.3,
+     "EnvironmentalScore": 0,
+     "Vector": "CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:P/RL:W/RC:C",
+     "ProductID": [
+      "12390"
+     ],
+     "IsTemporalScoreFieldSpecified": false
+    }
+   ],
+   "Remediations": [
+    {
+     "Description": {
+      "Value": "5094126"
+     },
+     "ProductID": [
+      "12390"
+     ],
+     "Type": 2,
+     "SubType": "Security Update",
+     "FixedBuild": "10.0.26100.8655"
+    }
+   ],
+   "RevisionHistory": [
+    {
+     "Number": "1.4",
+     "Date": "2026-05-21T07:00:00"
+    },
+    {
+     "Number": "2.1",
+     "Date": "2026-06-09T07:00:00"
+    },
+    {
+     "Number": "1.0",
+     "Date": "2026-05-19T07:00:00"
+    },
+    {
+     "Number": "1.1",
+     "Date": "2026-05-20T07:00:00"
+    },
+    {
+     "Number": "1.2",
+     "Date": "2026-05-21T07:00:00"
+    },
+    {
+     "Number": "1.3",
+     "Date": "2026-05-21T07:00:00"
+    },
+    {
+     "Number": "2.0",
+     "Date": "2026-06-09T07:00:00"
+    }
+   ]
+  }
+ ]
+}

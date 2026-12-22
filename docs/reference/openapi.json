@@ -1405,6 +1405,37 @@
       "EvidenceFinding": {
         "additionalProperties": false,
         "properties": {
+          "ce_clock": {
+            "anyOf": [
+              {
+                "enum": [
+                  "release",
+                  "fix_seen",
+                  "detection"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ce_scope": {
+            "anyOf": [
+              {
+                "enum": [
+                  "vendor",
+                  "cvss",
+                  "kev",
+                  "unrated"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "cvss": {
             "type": [
               "number",
@@ -1416,6 +1447,12 @@
           },
           "first_seen": {
             "type": "string"
+          },
+          "fix_seen": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "host": {
             "type": "string"
@@ -1429,6 +1466,12 @@
           "priority": {
             "type": "string"
           },
+          "released": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "resolved_at": {
             "type": [
               "string",
@@ -1440,6 +1483,12 @@
           },
           "status": {
             "type": "string"
+          },
+          "vendor_severity": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "vuln_id": {
             "type": "string"
@@ -1458,6 +1507,11 @@
           "cvss",
           "kev",
           "resolved_at",
+          "released",
+          "fix_seen",
+          "vendor_severity",
+          "ce_scope",
+          "ce_clock",
           "days_open",
           "sla_days",
           "within_sla"
@@ -1511,6 +1565,25 @@
           "assets_silent_now": {
             "type": "integer"
           },
+          "ce_auto_update_off": {
+            "type": "integer"
+          },
+          "ce_by_platform": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EvidencePlatformCounts"
+            },
+            "description": "Cyber Essentials' in-scope findings for each platform present, by the date their 14 days ran from.",
+            "type": "object"
+          },
+          "ce_from_detection": {
+            "type": "integer"
+          },
+          "ce_from_fix_seen": {
+            "type": "integer"
+          },
+          "ce_from_release": {
+            "type": "integer"
+          },
           "ce_in_scope_overdue": {
             "type": "integer"
           },
@@ -1520,6 +1593,21 @@
           "ce_in_scope_resolved_in_14d": {
             "type": "integer"
           },
+          "ce_open_no_fix": {
+            "type": "integer"
+          },
+          "ce_unscored": {
+            "type": "integer"
+          },
+          "ce_unsupported_accepted": {
+            "type": "integer"
+          },
+          "ce_unsupported_open": {
+            "type": "integer"
+          },
+          "ce_vendor_rated": {
+            "type": "integer"
+          },
           "changes": {
             "type": "integer"
           },
@@ -1527,6 +1615,15 @@
             "type": "integer"
           },
           "changes_self_approved": {
+            "type": "integer"
+          },
+          "critical_from_detection": {
+            "type": "integer"
+          },
+          "critical_from_fix_seen": {
+            "type": "integer"
+          },
+          "critical_from_release": {
             "type": "integer"
           },
           "critical_overdue_30d": {
@@ -1543,6 +1640,9 @@
               "number",
               "null"
             ]
+          },
+          "network_devices": {
+            "type": "integer"
           },
           "overdue_open": {
             "type": "integer"
@@ -1564,9 +1664,22 @@
           "ce_in_scope_resolved",
           "ce_in_scope_resolved_in_14d",
           "ce_in_scope_overdue",
+          "ce_from_release",
+          "ce_from_fix_seen",
+          "ce_from_detection",
+          "ce_vendor_rated",
+          "ce_unscored",
+          "ce_auto_update_off",
+          "ce_open_no_fix",
+          "ce_unsupported_open",
+          "ce_unsupported_accepted",
           "critical_overdue_30d",
+          "critical_from_release",
+          "critical_from_fix_seen",
+          "critical_from_detection",
           "findings_without_ledger_record",
           "assets",
+          "network_devices",
           "assets_reporting",
           "assets_silent_now",
           "changes",
@@ -1574,7 +1687,8 @@
           "changes_self_approved",
           "forward_only_changes",
           "sla_changes",
-          "mttr_days"
+          "mttr_days",
+          "ce_by_platform"
         ],
         "type": "object"
       },
@@ -1721,6 +1835,30 @@
           "assets",
           "findings",
           "ledger"
+        ],
+        "type": "object"
+      },
+      "EvidencePlatformCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "from_detection": {
+            "type": "integer"
+          },
+          "from_fix_seen": {
+            "type": "integer"
+          },
+          "from_release": {
+            "type": "integer"
+          },
+          "in_scope": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "in_scope",
+          "from_release",
+          "from_fix_seen",
+          "from_detection"
         ],
         "type": "object"
       },
@@ -2120,6 +2258,43 @@
             ],
             "type": "string"
           },
+          "ce_clock": {
+            "enum": [
+              "release",
+              "fix_seen",
+              "detection",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ce_due": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ce_late": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "ce_scope": {
+            "enum": [
+              "vendor",
+              "cvss",
+              "kev",
+              "unrated",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "cvss": {
             "type": [
               "number",
@@ -2220,6 +2395,12 @@
             ]
           },
           "refusal": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "released": {
             "type": [
               "string",
               "null"
@@ -2420,6 +2601,12 @@
               "null"
             ]
           },
+          "vendor_severity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "vuln_id": {
             "type": "string"
           }
@@ -2452,6 +2639,12 @@
           "reasons",
           "score",
           "runtime",
+          "released",
+          "vendor_severity",
+          "ce_due",
+          "ce_scope",
+          "ce_clock",
+          "ce_late",
           "package_fix",
           "rebuild",
           "runs_on",
@@ -2551,6 +2744,43 @@
             ],
             "type": "string"
           },
+          "ce_clock": {
+            "enum": [
+              "release",
+              "fix_seen",
+              "detection",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ce_due": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ce_late": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "ce_scope": {
+            "enum": [
+              "vendor",
+              "cvss",
+              "kev",
+              "unrated",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "cvss": {
             "type": [
               "number",
@@ -2617,6 +2847,12 @@
               "null"
             ]
           },
+          "released": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "resolved_at": {
             "type": [
               "string",
@@ -2654,6 +2890,12 @@
           "summary": {
             "type": "string"
           },
+          "vendor_severity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "vuln_id": {
             "type": "string"
           }
@@ -2685,7 +2927,13 @@
           "advisory_ids",
           "reasons",
           "score",
-          "runtime"
+          "runtime",
+          "released",
+          "vendor_severity",
+          "ce_due",
+          "ce_scope",
+          "ce_clock",
+          "ce_late"
         ],
         "type": "object"
       },
@@ -9908,7 +10156,7 @@
     },
     "/api/findings": {
       "get": {
-        "description": "Return an array of organisation findings matching the query filters.\n\nlimit defaults to 500 (maximum 5000); offset starts at zero. view=list returns a compact\nrow with one reason. Use the count endpoint with the same filters for the matching total.\n\nRequires a user session or a read-only organisation API token. API tokens cannot use write methods.",
+        "description": "Return an array of organisation findings matching the query filters.\n\nlimit defaults to 500 (maximum 5000); offset starts at zero. view=list returns a compact\nrow with one reason. Use the count endpoint with the same filters for the matching total.\nce_late=true keeps the open findings past Cyber Essentials' 14 days, the ones an evidence\npack ending now counts in ce_in_scope_overdue. ce_soon=true keeps the ones not past them\nyet that will be within 7 days. A full row carries released (the vendor's\nrelease date of the fix, or null), vendor_severity, ce_scope (vendor, cvss, kev, unrated,\nor null out of scope), ce_clock (release, fix_seen, detection: the date the 14 days run\nfrom), ce_due (their last day) and ce_late (whether they have passed, by ce_late's own\ntest); the last two are null out of scope, with no fix known, or when not open.\n\nRequires a user session or a read-only organisation API token. API tokens cannot use write methods.",
         "operationId": "list_findings_api_findings_get",
         "parameters": [
           {
@@ -10021,6 +10269,38 @@
                 }
               ],
               "title": "Overdue"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ce_late",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ce Late"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ce_soon",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ce Soon"
             }
           },
           {
@@ -10199,7 +10479,7 @@
     },
     "/api/findings.csv": {
       "get": {
-        "description": "Stream all matching findings as CSV, escaping spreadsheet formula prefixes.\n\nf supplies filters, including overdue=true. No list pagination applies.\nStreams through a separate Session with CSV_COLUMNS in fixed order.\nAdds a leading apostrophe to string cells beginning =, +, -, @, tab or CR.\nShares a 30/hour organisation export quota with baseline CSV and commits\nthat quota attempt. The response is text/csv with an attachment filename.\n\nRequires a user session or a read-only organisation API token. API tokens cannot use write methods.\n\nOperation-specific HTTP errors: 429. See detail in the response.\nAuthentication and request-validation errors also apply where required.",
+        "description": "Stream all matching findings as CSV, escaping spreadsheet formula prefixes.\n\nf supplies filters, including overdue=true and ce_late=true. No list pagination applies.\nStreams through a separate Session with CSV_COLUMNS in fixed order; the last two are\nreleased (the vendor's release date of the fix) and ce_due (the last of Cyber Essentials'\n14 days), each empty where the full row's field is null.\nAdds a leading apostrophe to string cells beginning =, +, -, @, tab or CR.\nShares a 30/hour organisation export quota with baseline CSV and commits\nthat quota attempt. The response is text/csv with an attachment filename.\n\nRequires a user session or a read-only organisation API token. API tokens cannot use write methods.\n\nOperation-specific HTTP errors: 429. See detail in the response.\nAuthentication and request-validation errors also apply where required.",
         "operationId": "export_findings_api_findings_csv_get",
         "parameters": [
           {
@@ -10312,6 +10592,38 @@
                 }
               ],
               "title": "Overdue"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ce_late",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ce Late"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ce_soon",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ce Soon"
             }
           },
           {
@@ -10606,7 +10918,7 @@
     },
     "/api/findings/count": {
       "get": {
-        "description": "Return {total: integer} for the caller's findings matching query filters f.\n\nIncludes the overdue=true predicate without list pagination. Requires a user\nsession or eligible read-only API token. Does not expire accepted findings.",
+        "description": "Return {total: integer} for the caller's findings matching query filters f.\n\nIncludes the overdue=true and ce_late=true predicates without list pagination. Requires a user\nsession or eligible read-only API token. Does not expire accepted findings.",
         "operationId": "count_findings_api_findings_count_get",
         "parameters": [
           {
@@ -10719,6 +11031,38 @@
                 }
               ],
               "title": "Overdue"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ce_late",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ce Late"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ce_soon",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ce Soon"
             }
           },
           {
@@ -10953,6 +11297,38 @@
                 }
               ],
               "title": "Overdue"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ce_late",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ce Late"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ce_soon",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ce Soon"
             }
           },
           {

@@ -572,6 +572,40 @@ it("Findings: a half-typed acceptance doesn't follow you to the next finding, an
   expect(screen.getByRole("button", { name: "Accept risk" })).toBeInTheDocument();
 });
 
+it("Findings: a finding shows the vendor's release date and the day Cyber Essentials' 14 days end, or says no date is held", () => {
+  serve({});
+  vi.useFakeTimers({ now: new Date("2026-11-20T09:00:00Z"), toFake: ["Date"] });
+  const f = { id: "f1", asset_id: "a1", hostname: "pc-1", ecosystem: "Windows", package: "Windows 11", installed_version: "1", fixed_version: "2",
+    vuln_id: "CVE-1", advisory_ids: [], summary: "", cvss: 8.1, epss: null, kev: false, score: 50, priority: "next", reasons: [], status: "open",
+    first_seen: "2026-11-12T00:00:00", last_seen: "2026-11-20T00:00:00", resolved_at: null, due: null, setting_fix: false, rule_evidence: null,
+    released: "2026-11-10", vendor_severity: "important", ce_scope: "vendor", ce_clock: "release", ce_due: "2026-11-24", ce_late: false } as unknown as Finding;
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(meQ.queryKey, ME);
+  const show = (x: Finding) => <QueryClientProvider client={qc}><FindingDetail f={x} /></QueryClientProvider>;
+  // dates read in the reader's own locale, as everywhere on this page: the test must pass on any machine (CI's is en-US)
+  const d = (s: string) => new Date(s + "T00:00:00Z").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const r = render(show(f));
+  expect(document.body).toHaveTextContent(`Released by the vendor on ${d("2026-11-10")}, rated important.`);
+  expect(document.body).toHaveTextContent(`Cyber Essentials' 14 days end on ${d("2026-11-24")}, counted from the vendor's release.`);
+  r.rerender(show({ ...f, ce_due: "2026-11-15", ce_late: true } as Finding));
+  expect(document.body).toHaveTextContent(`Cyber Essentials' 14 days ended on ${d("2026-11-15")}, counted from the vendor's release.`);
+  r.rerender(show({ ...f, released: null, vendor_severity: null, ce_scope: "cvss", ce_clock: "detection", ce_due: "2026-11-26" } as Finding));
+  expect(document.body).toHaveTextContent("No vendor release date is held for this fix.");
+  expect(document.body).toHaveTextContent(`Cyber Essentials' 14 days end on ${d("2026-11-26")}, counted from detection.`);
+  r.rerender(show({ ...f, released: null, ce_scope: "cvss", ce_clock: "fix_seen", ce_due: "2026-11-27" } as Finding));
+  expect(document.body).toHaveTextContent("counted from the day Nimstead first held the fix.");
+  // counted from a moment, the 14 days end partway through their last day: the server says when, and the page follows it
+  r.rerender(show({ ...f, released: null, ce_scope: "cvss", ce_clock: "detection", ce_due: "2026-11-20", ce_late: true } as Finding));
+  expect(document.body).toHaveTextContent(`Cyber Essentials' 14 days ended on ${d("2026-11-20")}, counted from detection.`);
+  r.rerender(show({ ...f, released: null, ce_scope: "cvss", ce_clock: "detection", ce_due: "2026-11-20", ce_late: false } as Finding));
+  expect(document.body).toHaveTextContent(`Cyber Essentials' 14 days end on ${d("2026-11-20")}, counted from detection.`);
+  r.rerender(show({ ...f, ce_scope: null, ce_clock: null, ce_due: null } as Finding));  // out of scope: the date, and no deadline
+  expect(document.body).toHaveTextContent(`Released by the vendor on ${d("2026-11-10")}`);
+  expect(document.body).not.toHaveTextContent("Cyber Essentials");
+  r.rerender(show({ ...f, ecosystem: "WinConfig", released: null, vendor_severity: null, ce_scope: null, ce_clock: null, ce_due: null } as Finding));
+  expect(document.body).not.toHaveTextContent("release date");  // a setting has no vendor release to speak of
+});
+
 it("help: Fix now starts at 75, as the server scores it", () => {
   render(<HelpPanel open onOpenChange={() => {}} />);
   expect(screen.getByRole("dialog", { name: "Help" })).toHaveTextContent("Fix now is 75 or more, or any KEV");
@@ -671,6 +705,52 @@ it("Evidence: the ledger note counts the whole ledger, and says how much of it t
   wrap(<EvidencePage />);
   expect(await screen.findByText(/Latest 50 of 900 entries, newest first\./)).toBeInTheDocument();
   expect(await screen.findByText(/holds all 40 entries of that period/)).toBeInTheDocument();
+});
+
+it("Evidence: Cyber Essentials' count is explained as running from the vendor's release date, and as not the assessor's test", async () => {
+  serve({ "GET /api/evidence/ledger": { problems: [], entries: [], total: 0 },
+    "GET /api/evidence/report": { period: { from: "2026-08-10T00:00:00+00:00", to: "2026-11-08T00:00:00+00:00" },
+      controls: [{ framework: "UK Cyber Essentials", control: "Security update management", requirement: "Updates applied within 14 days of release",
+        status: "not_met", evidence: "0/0 in-scope fixes within 14 days; 2 open past 14 days" }],
+      metrics: { resolved: 40, resolved_within_sla: 40, overdue_open: 0, mttr_days: 2, ce_in_scope_overdue: 2 }, ledger: { head_hash: "x", entries: 0 } },
+    "GET /api/evidence/public-key": { pem: "", fingerprint_sha256: "ab", verifier_sha256: "cd" }, "GET /api/summary": { open_by_priority: {}, hosts_not_reporting: 0 } });
+  wrap(<EvidencePage />);
+  expect(await screen.findByText("0/0 in-scope fixes within 14 days; 2 open past 14 days")).toBeInTheDocument();  // the pack's own sentence, on its card
+  expect(await screen.findByText(/counts 14 days from the vendor's release date where Nimstead holds one/)).toBeInTheDocument();
+  expect(screen.getByText(/in scope when its vendor rates it critical or high, when its CVSS score is 7 or more, or when Nimstead holds neither\. Microsoft's, Ubuntu's, Debian's, AlmaLinux's and Rocky Linux's ratings are read\./)).toBeInTheDocument();
+  expect(screen.getByText(/It is Nimstead's count, not an assessor's test\./)).toBeInTheDocument();
+  expect(screen.queryByText(/whatever the priority, so its number differs\./)).toBeNull();
+});
+
+it("Evidence: a table says, for each platform, which date Cyber Essentials' 14 days ran from", async () => {
+  serve({ "GET /api/evidence/ledger": { problems: [], entries: [], total: 0 },
+    "GET /api/evidence/report": { period: { from: "2026-08-10T00:00:00+00:00", to: "2026-11-08T00:00:00+00:00" },
+      controls: [{ framework: "UK Cyber Essentials", control: "Security update management", requirement: "Updates applied within 14 days of release",
+        status: "not_met", evidence: "0/0 in-scope fixes within 14 days; 2 open past 14 days" }],
+      metrics: { resolved: 40, resolved_within_sla: 40, overdue_open: 0, mttr_days: 2, ce_in_scope_overdue: 2,
+        ce_by_platform: { AlmaLinux: { in_scope: 46, from_release: 0, from_fix_seen: 0, from_detection: 46 },
+          Windows: { in_scope: 723, from_release: 720, from_fix_seen: 2, from_detection: 1 } } }, ledger: { head_hash: "x", entries: 0 } },
+    "GET /api/evidence/public-key": { pem: "", fingerprint_sha256: "ab", verifier_sha256: "cd" }, "GET /api/summary": { open_by_priority: {}, hosts_not_reporting: 0 },
+    "GET /api/findings/count": { total: 3 } });
+  wrap(<EvidencePage />);
+  const table = await screen.findByRole("table", { name: "Cyber Essentials: the date each platform's 14 days ran from" });
+  // and what is about to be late, while there is still time: counted as things stand now, not at the period's end
+  expect(await screen.findByRole("link", { name: "3 more reach them within a week" })).toHaveAttribute("href", expect.stringContaining("ce=soon"));
+  expect(vi.mocked(fetch).mock.calls.map(([u]) => String(u)).find((u) => u.includes("/api/findings/count"))).toContain("ce_soon=true");
+  expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Platform", "In scope", "Vendor's release", "Fix first held", "Detection"]);
+  expect(within(table).getByRole("row", { name: /^AlmaLinux/ })).toHaveTextContent("AlmaLinux460046");
+  expect(within(table).getByRole("row", { name: /^Windows/ })).toHaveTextContent("Windows72372021");
+  expect(screen.getByRole("link", { name: "View 2 findings past the 14 days" })).toHaveAttribute("href", expect.stringContaining("ce=1"));
+});
+
+it("Evidence: with nothing in Cyber Essentials' scope there is no platform table", async () => {
+  serve({ "GET /api/evidence/ledger": { problems: [], entries: [], total: 0 },
+    "GET /api/evidence/report": { period: { from: "2026-08-10T00:00:00+00:00", to: "2026-11-08T00:00:00+00:00" }, controls: [],
+      metrics: { resolved: 40, resolved_within_sla: 40, overdue_open: 0, mttr_days: 2, ce_by_platform: {} }, ledger: { head_hash: "x", entries: 0 } },
+    "GET /api/evidence/public-key": { pem: "", fingerprint_sha256: "ab", verifier_sha256: "cd" }, "GET /api/summary": { open_by_priority: {}, hosts_not_reporting: 0 } });
+  wrap(<EvidencePage />);
+  expect(await screen.findByText("Control status")).toBeInTheDocument();
+  expect(screen.queryByRole("table")).toBeNull();
 });
 
 it("Evidence: the signing key says whether packs are quantum-safe, and why not", async () => {

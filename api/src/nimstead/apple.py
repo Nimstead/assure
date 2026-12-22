@@ -153,6 +153,7 @@ def records(line_list: list[dict], csaf: dict[str, set[str] | None], details: di
                 "id": rid, "aliases": [cve], "modified": rel["date"],
                 "summary": f"{what} (fixed in {ln['package']}, {shown})" if what else f"Fixed in {ln['product']} {shown}",
                 "database_specific": {"advisory": rel["advisory"], "source": rel["source"], "released": rel["date"], "url": rel["url"],
-                                      **({"bsi": [{"version": b["version"], "build": b["build"]} for b in bsis]} if bsis else {})},
+                                      # each BSI's own day: the fix first shipped then, often days before the release that carries it for everyone
+                                      **({"bsi": [{"version": b["version"], "build": b["build"], "date": b["date"]} for b in bsis]} if bsis else {})},
                 "affected": [{"package": {"ecosystem": ECOSYSTEM, "name": ln["package"]}, "ranges": [{"type": "ECOSYSTEM", "events": events}]}]}
     return rows, n

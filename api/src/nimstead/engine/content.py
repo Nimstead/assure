@@ -101,10 +101,15 @@ def load(s: Session, inv: Inventory, cache: dict | None = None) -> Content:
     for eco in queried:
         names = sorted(k for e, k in wanted if e == eco and (e, k) not in cache)
         got: dict[str, list] = {n: [] for n in names}
+        held: dict[str, dict] = {n: {} for n in names}  # advisory id -> when this server first held its fix (scan.fix_held)
         for i in range(0, len(names), 500):  # stay under SQL parameter limits
-            for pkg, rec in s.execute(select(Advisory.package, Advisory.record).where(Advisory.ecosystem == eco, Advisory.package.in_(names[i:i + 500]))):
+            for pkg, rec, at in s.execute(select(Advisory.package, Advisory.record, Advisory.fix_seen)
+                                          .where(Advisory.ecosystem == eco, Advisory.package.in_(names[i:i + 500]))):
                 got[pkg].append(rec)
+                if at is not None:
+                    held[pkg][rec.get("id")] = at
         cache.update(((eco, n), v) for n, v in got.items())  # only once read in full: a failed query must not cache "no advisories" for the pass
+        cache.update((("engine", "held", eco, n), v) for n, v in held.items())  # beside the records, never in them: they are digested
     records: dict[tuple[str, str], list[dict]] = {k: cache[k] if k[0] in queried else [] for k in wanted}  # outside the queried ecosystems: empty, as before
     todo = sorted(k for k in records if ("engine", "kev", *k) not in cache)
     cves_of = {k: cves(records[k]) for k in todo}

@@ -34,10 +34,10 @@ Three containers run:
 | `feeds` | Every hour: refreshes CISA KEV, EPSS, NVD, OSV and MSRC, re-matches every asset, retries failed alerts and writes a signed ledger checkpoint. The first run takes a while. |
 | `db` | PostgreSQL 17, in the `pg` volume. Not exposed outside Compose. |
 
-**Windows and Mac third-party apps** are matched against NVD, which needs a one-off history load (a few minutes per year). A server that loaded it before 0.18.0 loads it once more for Mac apps. Microsoft's own apps (VS Code, PowerShell and the like) also use MSRC, whose last five years load on their own over the first hourly runs:
+**CVSS scores and third-party apps** come from NVD, which needs a one-off history load (a few minutes in all). Load every year: a CVE from a year you leave out has no score, so Cyber Essentials counts its update as one with no severity given, and Windows and Mac third-party apps aren't matched against it. A server set up when this guide loaded 2023 to 2026 only should load the earlier years once (`nvd $(seq 2002 2022)`). A server that loaded it before 0.18.0 loads it once more for Mac apps. Microsoft's own apps (VS Code, PowerShell and the like) also use MSRC, whose last five years load on their own over the first hourly runs:
 
 ```bash
-docker compose exec feeds python -m nimstead.feeds nvd 2023 2024 2025 2026
+docker compose exec feeds python -m nimstead.feeds nvd $(seq 2002 2026)
 ```
 
 ## Confirm the deployment

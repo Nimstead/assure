@@ -1,0 +1,578 @@
+{
+ "Ubuntu:24.04|libssh": [
+  {
+   "id": "UBUNTU-CVE-2026-59843",
+   "upstream": [
+    "CVE-2026-59843"
+   ],
+   "related": [
+    "USN-8699-1"
+   ],
+   "severity": [
+    {
+     "type": "CVSS_V3",
+     "score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:N/I:N/A:H",
+     "source": "CNA"
+    },
+    {
+     "type": "Ubuntu",
+     "score": "medium",
+     "source": "SELF"
+    }
+   ],
+   "modified": "2026-11-24T14:56:11.716907894Z",
+   "published": "2026-07-21T12:18:00Z",
+   "affected": [
+    {
+     "package": {
+      "name": "libssh",
+      "ecosystem": "Ubuntu:24.04:LTS"
+     },
+     "ranges": [
+      {
+       "type": "ECOSYSTEM",
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "0.10.6-2ubuntu0.5"
+        }
+       ]
+      }
+     ],
+     "ecosystem_specific": {
+      "availability": "No subscription required"
+     }
+    }
+   ]
+  },
+  {
+   "id": "UBUNTU-CVE-2026-59846",
+   "upstream": [
+    "CVE-2026-59846"
+   ],
+   "related": [
+    "USN-8699-1",
+    "USN-9187-1"
+   ],
+   "severity": [
+    {
+     "type": "CVSS_V3",
+     "score": "CVSS:3.1/AV:L/AC:L/PR:L/UI:R/S:U/C:L/I:L/A:N",
+     "source": "CNA"
+    },
+    {
+     "type": "Ubuntu",
+     "score": "medium",
+     "source": "SELF"
+    }
+   ],
+   "modified": "2026-11-24T15:00:04.553772214Z",
+   "published": "2026-07-21T13:17:00Z",
+   "affected": [
+    {
+     "package": {
+      "name": "libssh",
+      "ecosystem": "Ubuntu:24.04:LTS"
+     },
+     "ranges": [
+      {
+       "type": "ECOSYSTEM",
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "0.10.6-2ubuntu0.5"
+        }
+       ]
+      }
+     ],
+     "ecosystem_specific": {
+      "availability": "No subscription required"
+     }
+    }
+   ]
+  },
+  {
+   "id": "UBUNTU-CVE-2026-59847",
+   "upstream": [
+    "CVE-2026-59847"
+   ],
+   "related": [
+    "USN-8699-1",
+    "USN-9187-1"
+   ],
+   "severity": [
+    {
+     "type": "CVSS_V3",
+     "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:H/A:N",
+     "source": "CNA"
+    },
+    {
+     "type": "CVSS_V3",
+     "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N",
+     "source": "NVD"
+    },
+    {
+     "type": "Ubuntu",
+     "score": "medium",
+     "source": "SELF"
+    }
+   ],
+   "modified": "2026-11-24T15:00:39.643050904Z",
+   "published": "2026-07-21T14:16:00Z",
+   "affected": [
+    {
+     "package": {
+      "name": "libssh",
+      "ecosystem": "Ubuntu:24.04:LTS"
+     },
+     "ranges": [
+      {
+       "type": "ECOSYSTEM",
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "0.10.6-2ubuntu0.5"
+        }
+       ]
+      }
+     ],
+     "ecosystem_specific": {
+      "availability": "No subscription required"
+     }
+    }
+   ]
+  },
+  {
+   "id": "USN-8699-1",
+   "upstream": [
+    "CVE-2026-15370",
+    "CVE-2026-59843",
+    "CVE-2026-59844",
+    "CVE-2026-59845",
+    "CVE-2026-59846",
+    "CVE-2026-59847",
+    "CVE-2026-59848",
+    "CVE-2026-59849",
+    "CVE-2026-59850",
+    "UBUNTU-CVE-2026-15370",
+    "UBUNTU-CVE-2026-59843",
+    "UBUNTU-CVE-2026-59844",
+    "UBUNTU-CVE-2026-59845",
+    "UBUNTU-CVE-2026-59846",
+    "UBUNTU-CVE-2026-59847",
+    "UBUNTU-CVE-2026-59848",
+    "UBUNTU-CVE-2026-59849",
+    "UBUNTU-CVE-2026-59850"
+   ],
+   "related": [
+    "UBUNTU-CVE-2026-15370",
+    "UBUNTU-CVE-2026-59843",
+    "UBUNTU-CVE-2026-59844",
+    "UBUNTU-CVE-2026-59845",
+    "UBUNTU-CVE-2026-59846",
+    "UBUNTU-CVE-2026-59847",
+    "UBUNTU-CVE-2026-59848",
+    "UBUNTU-CVE-2026-59849",
+    "UBUNTU-CVE-2026-59850"
+   ],
+   "summary": "libssh vulnerabilities",
+   "modified": "2026-11-24T14:52:32.096351578Z",
+   "published": "2026-08-31T11:58:26Z",
+   "affected": [
+    {
+     "package": {
+      "name": "libssh",
+      "ecosystem": "Ubuntu:24.04:LTS"
+     },
+     "ranges": [
+      {
+       "type": "ECOSYSTEM",
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "0.10.6-2ubuntu0.5"
+        }
+       ]
+      }
+     ],
+     "ecosystem_specific": {
+      "availability": "No subscription required"
+     }
+    }
+   ]
+  },
+  {
+   "id": "USN-9187-1",
+   "upstream": [
+    "CVE-2026-59843",
+    "CVE-2026-59846",
+    "CVE-2026-59847",
+    "CVE-2026-59848",
+    "CVE-2026-59850",
+    "UBUNTU-CVE-2026-59843",
+    "UBUNTU-CVE-2026-59846",
+    "UBUNTU-CVE-2026-59847",
+    "UBUNTU-CVE-2026-59848",
+    "UBUNTU-CVE-2026-59850"
+   ],
+   "related": [
+    "UBUNTU-CVE-2026-59843",
+    "UBUNTU-CVE-2026-59846",
+    "UBUNTU-CVE-2026-59847",
+    "UBUNTU-CVE-2026-59848",
+    "UBUNTU-CVE-2026-59850"
+   ],
+   "summary": "libssh vulnerabilities",
+   "modified": "2026-11-24T15:01:44.950462539Z",
+   "published": "2026-11-23T17:32:05Z",
+   "affected": [
+    {
+     "package": {
+      "name": "libssh",
+      "ecosystem": "Ubuntu:24.04:LTS"
+     },
+     "ranges": [
+      {
+       "type": "ECOSYSTEM",
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "0.10.6-2ubuntu0.6"
+        }
+       ]
+      }
+     ],
+     "ecosystem_specific": {
+      "availability": "No subscription required"
+     }
+    }
+   ]
+  }
+ ],
+ "Ubuntu:24.04|icu": [
+  {
+   "id": "UBUNTU-CVE-2025-5222",
+   "upstream": [
+    "CVE-2025-5222"
+   ],
+   "related": [
+    "USN-9210-1",
+    "USN-9584-1"
+   ],
+   "severity": [
+    {
+     "type": "CVSS_V3",
+     "score": "CVSS:3.1/AV:L/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:H",
+     "source": "CNA"
+    },
+    {
+     "type": "Ubuntu",
+     "score": "low",
+     "source": "SELF"
+    }
+   ],
+   "modified": "2026-12-08T17:57:43.756739111Z",
+   "published": "2025-05-27T21:15:00Z",
+   "affected": [
+    {
+     "package": {
+      "name": "icu",
+      "ecosystem": "Ubuntu:24.04:LTS"
+     },
+     "ranges": [
+      {
+       "type": "ECOSYSTEM",
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "74.2-1ubuntu3.2"
+        }
+       ]
+      }
+     ],
+     "ecosystem_specific": {
+      "availability": "No subscription required",
+      "priority_reason": "DoS in a command line tool only"
+     }
+    }
+   ]
+  },
+  {
+   "id": "USN-9210-1",
+   "upstream": [
+    "CVE-2025-5222",
+    "UBUNTU-CVE-2025-5222"
+   ],
+   "related": [
+    "UBUNTU-CVE-2025-5222"
+   ],
+   "summary": "icu vulnerability",
+   "modified": "2026-12-02T02:28:35.722713380Z",
+   "published": "2026-12-01T03:27:57Z",
+   "affected": [
+    {
+     "package": {
+      "name": "icu",
+      "ecosystem": "Ubuntu:24.04:LTS"
+     },
+     "ranges": [
+      {
+       "type": "ECOSYSTEM",
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "74.2-1ubuntu3.2"
+        }
+       ]
+      }
+     ],
+     "ecosystem_specific": {
+      "availability": "No subscription required"
+     }
+    }
+   ]
+  },
+  {
+   "id": "USN-9584-1",
+   "upstream": [
+    "CVE-2025-5222",
+    "UBUNTU-CVE-2025-5222"
+   ],
+   "related": [
+    "UBUNTU-CVE-2025-5222"
+   ],
+   "summary": "icu vulnerability",
+   "modified": "2026-12-08T17:58:51.809173260Z",
+   "published": "2026-12-07T19:47:56Z",
+   "affected": [
+    {
+     "package": {
+      "name": "icu",
+      "ecosystem": "Ubuntu:24.04:LTS"
+     },
+     "ranges": [
+      {
+       "type": "ECOSYSTEM",
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "74.2-1ubuntu3.3"
+        }
+       ]
+      }
+     ],
+     "ecosystem_specific": {
+      "availability": "No subscription required"
+     }
+    }
+   ]
+  }
+ ],
+ "Debian:13|apt": [
+  {
+   "id": "DEBIAN-CVE-2026-109518",
+   "upstream": [
+    "CVE-2026-109518"
+   ],
+   "severity": [
+    {
+     "type": "CVSS_V4",
+     "score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:P/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:X/CR:X/IR:X/AR:X/MAV:X/MAC:X/MAT:X/MPR:X/MUI:X/MVC:X/MVI:X/MVA:X/MSC:X/MSI:X/MSA:X/S:X/AU:X/R:X/V:X/RE:X/U:X"
+    }
+   ],
+   "modified": "2026-12-05T16:48:07.528635927Z",
+   "published": "2026-11-04T16:17:33.010Z",
+   "affected": [
+    {
+     "package": {
+      "name": "apt",
+      "ecosystem": "Debian:13"
+     },
+     "ranges": [
+      {
+       "type": "ECOSYSTEM",
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "3.0.4"
+        }
+       ]
+      }
+     ],
+     "ecosystem_specific": {
+      "urgency": "not yet assigned"
+     }
+    }
+   ]
+  },
+  {
+   "id": "DSA-6607-1",
+   "upstream": [
+    "CVE-2026-109518",
+    "DEBIAN-CVE-2026-109518"
+   ],
+   "summary": "apt - security update",
+   "modified": "2026-11-20T01:28:42.743729804Z",
+   "published": "2026-11-04T00:00:00Z",
+   "affected": [
+    {
+     "package": {
+      "name": "apt",
+      "ecosystem": "Debian:13"
+     },
+     "ranges": [
+      {
+       "type": "ECOSYSTEM",
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "3.0.4"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "Rocky Linux:9|acl": [
+  {
+   "id": "RLSA-2026:42736",
+   "upstream": [
+    "CVE-2026-54369",
+    "CVE-2026-54370"
+   ],
+   "summary": "Important: acl security update",
+   "severity": [
+    {
+     "type": "CVSS_V3",
+     "score": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N"
+    }
+   ],
+   "modified": "2026-07-22T12:30:07.066520967Z",
+   "published": "2026-07-22T12:03:41.844500Z",
+   "affected": [
+    {
+     "package": {
+      "name": "acl",
+      "ecosystem": "Rocky Linux:9"
+     },
+     "ranges": [
+      {
+       "type": "ECOSYSTEM",
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "0:2.4.0-1.el9_8"
+        }
+       ],
+       "database_specific": {
+        "yum_repository": "BaseOS"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "AlmaLinux:9|acl": [
+  {
+   "id": "ALSA-2026:42736",
+   "upstream": [
+    "CVE-2026-54369",
+    "CVE-2026-54370"
+   ],
+   "related": [
+    "CVE-2026-54369",
+    "CVE-2026-54370"
+   ],
+   "summary": "Important: acl security update",
+   "modified": "2026-10-29T11:32:35.820619155Z",
+   "published": "2026-07-21T00:00:00Z",
+   "affected": [
+    {
+     "package": {
+      "name": "acl",
+      "ecosystem": "AlmaLinux:9"
+     },
+     "ranges": [
+      {
+       "type": "ECOSYSTEM",
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "2.4.0-1.el9_8"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "Debian:11|openssl": [
+  {
+   "id": "DLA-4630-1",
+   "upstream": [
+    "CVE-2026-34180",
+    "CVE-2026-42766",
+    "CVE-2026-45447",
+    "CVE-2026-7383",
+    "CVE-2026-9076",
+    "DEBIAN-CVE-2026-34180",
+    "DEBIAN-CVE-2026-42766",
+    "DEBIAN-CVE-2026-45447",
+    "DEBIAN-CVE-2026-7383",
+    "DEBIAN-CVE-2026-9076"
+   ],
+   "summary": "openssl - security update",
+   "modified": "2026-11-20T01:28:37.300285987Z",
+   "published": "2026-06-15T00:00:00Z",
+   "affected": [
+    {
+     "package": {
+      "name": "openssl",
+      "ecosystem": "Debian:11"
+     },
+     "ranges": [
+      {
+       "type": "ECOSYSTEM",
+       "events": [
+        {
+         "introduced": "0"
+        },
+        {
+         "fixed": "1.1.1w-0+deb11u8"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { CircleAlert, CircleCheck, CircleMinus, CircleX, Download, ShieldAlert, ShieldCheck } from "lucide-react";
 import clsx from "clsx";
 import type { ReactNode } from "react";
-import { api, assetsQ, filtersToSearch, jobsQ, humaniseKind, parseFilters, parseUtc, plural, relativeTime, summaryQ, useTitle, type ControlStatus, type EvidenceReport, type LedgerEntry } from "./lib";
+import { api, assetsQ, filtersToApi, filtersToSearch, jobsQ, humaniseKind, parseFilters, parseUtc, plural, relativeTime, summaryQ, useTitle, type ControlStatus, type EvidenceReport, type LedgerEntry } from "./lib";
 import { btnPrimary, CopyBlock, ErrorState, HowJudged, input, Loading } from "./ui";
 
 const LEDGER_SHOWN = 50;
@@ -132,6 +132,7 @@ function ReportView({ r, days }: { r: EvidenceReport; days: number }) {
             );
           })}
         </ul>
+        {m.ce_by_platform && Object.keys(m.ce_by_platform).length > 0 && <CePlatforms by={m.ce_by_platform} late={m.ce_in_scope_overdue ?? 0} />}
       </section>
 
       <section className="flex flex-col items-start gap-2 border border-line bg-surface p-4">
@@ -145,6 +146,37 @@ function ReportView({ r, days }: { r: EvidenceReport; days: number }) {
 }
 
 /** What a "Met" doesn't say: how little it may rest on, and what is wrong right now. */
+/** Where a vendor's date started Cyber Essentials' 14 days and where Nimstead fell back on another, for each platform (ce_by_platform). */
+function CePlatforms({ by, late }: { by: NonNullable<EvidenceReport["metrics"]["ce_by_platform"]>; late: number }) {
+  const soonIs = { ...parseFilters({}), ceSoon: true };
+  const soon = useQuery({ queryKey: ["findings", "count", "ce-soon"], queryFn: () => api<{ total: number }>(`/api/findings/count?${filtersToApi(soonIs, false)}`) }).data?.total ?? 0;
+  const cols = [["In scope", "in_scope"], ["Vendor's release", "from_release"], ["Fix first held", "from_fix_seen"], ["Detection", "from_detection"]] as const;
+  return (
+    <div className="mt-4">
+      <h3 id="ce-platforms" className="font-semibold">Cyber Essentials: the date each platform's 14 days ran from</h3>
+      <p className="mb-2 mt-1 max-w-prose text-sm text-muted">
+        Where Nimstead holds no vendor release date, the count runs from the day Nimstead first held the fix, or from detection.{" "}
+        {late > 0 && <Link to="/findings" search={filtersToSearch({ ...parseFilters({}), ceLate: true })} className="inline-flex tap items-center font-medium text-accent underline">
+          View {plural(late, "finding")} past the 14 days
+        </Link>}{late > 0 && soon > 0 ? " · " : " "}
+        {soon > 0 && <Link to="/findings" search={filtersToSearch(soonIs)} className="inline-flex tap items-center font-medium text-accent underline">
+          {soon.toLocaleString()} more reach them within a week
+        </Link>}
+      </p>
+      <div className="overflow-x-auto border border-line bg-surface">
+        <table aria-labelledby="ce-platforms" className="num w-full text-right text-sm">
+          <thead className="text-xs text-muted"><tr><th scope="col" className="px-3 py-2 text-left font-medium">Platform</th>
+            {cols.map(([label]) => <th key={label} scope="col" className="px-3 py-2 font-medium">{label}</th>)}</tr></thead>
+          <tbody className="divide-y divide-line">
+            {Object.entries(by).map(([name, n]) => <tr key={name}><th scope="row" className="px-3 py-1.5 text-left font-normal">{name}</th>
+              {cols.map(([label, k]) => <td key={label} className="px-3 py-1.5">{n[k].toLocaleString()}</td>)}</tr>)}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function Exceptions({ resolved, overdue, ce }: { resolved: number; overdue: number; ce?: number }) {
   const s = useQuery(summaryQ).data;
   const now = s?.open_by_priority["fix-now"] ?? 0;
@@ -161,7 +193,9 @@ function Exceptions({ resolved, overdue, ce }: { resolved: number; overdue: numb
         {quiet > 0 && <Link to="/assets" search={{ show: "quiet" }} className="font-medium underline">{plural(quiet, "machine")} not reporting</Link>}.</>}</>}>
         {overdue > 0 && <p>A deadline control isn't met while any open finding is past its deadline, however quickly the findings that were resolved went.</p>}
         {/* Cyber Essentials' own 14-day count is said once, on its control's card */}
-        {!!ce && ce !== overdue && <p>Cyber Essentials' card counts by its own 14-day rule, whatever the priority, so its number differs.</p>}
+        {!!ce && <p>Cyber Essentials' card counts 14 days from the vendor's release date where Nimstead holds one, whatever the priority, so its number can differ from Overdue.</p>}
+        {!!ce && <p>An update is in scope when its vendor rates it critical or high, when its CVSS score is 7 or more, or when Nimstead holds neither. Microsoft's, Ubuntu's, Debian's, AlmaLinux's and Rocky Linux's ratings are read.</p>}
+        {!!ce && <p>It covers the machines and software Nimstead reads. It is Nimstead's count, not an assessor's test.</p>}
         {resolved < SMALL_SAMPLE && overdue > 0 && <p>Timeliness controls rest on {plural(resolved, "resolved finding")} in this period, too few to show a trend.</p>}
         <p>Controls are judged on the period, so what's wrong right now may not show in them yet.</p>
       </HowJudged>

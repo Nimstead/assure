@@ -11,7 +11,17 @@ from functools import lru_cache
 from cvss import CVSS3, CVSS4
 
 CRITICALITY = {"low": 0.6, "medium": 0.8, "high": 1.0, "critical": 1.15}
+# Vendors' own rating words, most severe first: Microsoft's and the Red Hat family's (critical, important, moderate, low),
+# Ubuntu's priority (critical, high, medium, low, negligible) and Debian's urgency (unimportant). The words every vendor
+# rated a real feed with on 2026-12-17 (tasks/todo-release-clock-2.md, T1). A word not listed is no rating read.
+VENDOR_WORDS = ("critical", "important", "high", "moderate", "medium", "low", "negligible", "unimportant")
 # ponytail: hand-tuned weights; calibrate against real remediation outcomes once we have them
+
+
+def vendor_word(words) -> str | None:
+    """Return the most severe known vendor rating word among words (any case, None allowed), or None where none is known."""
+    known = {str(w).strip().lower() for w in words if w} & set(VENDOR_WORDS)
+    return min(known, key=VENDOR_WORDS.index, default=None)
 
 
 @dataclass

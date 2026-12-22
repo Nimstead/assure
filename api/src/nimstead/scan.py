@@ -6,15 +6,16 @@ import json
 import logging
 import re
 from collections import defaultdict
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import Text, bindparam, cast, or_, select, tuple_, update
 from sqlalchemy.orm import Session
 
-from nimstead import containers, evidence, lifecycle, linconfig, macapps, msproducts, risk, runtime, winapps, winconfig, windrivers
+from nimstead import apple, containers, evidence, lifecycle, linconfig, macapps, msproducts, risk, runtime, winapps, winconfig, windrivers
 from nimstead.db import Advisory, Asset, AssetAccess, Cvss, Epss, Finding, InstalledPackage, Kev, now
 from nimstead.match import Match, canonical_id
 from nimstead.notify import notify
+from nimstead.versions import comparator_for
 
 log = logging.getLogger(__name__)
 HOTPATCH = " (Hotpatch)"  # advisory package suffix for MSRC hotpatch fixes (DECISIONS 52)
@@ -98,6 +99,164 @@ def cve_ids(m: Match) -> list[str]:
     """Every CVE one match stands for: a distro fix record (RLSA, DSA) names several, and the finding carries the lowest."""
     r = m.record
     return sorted({m.vuln_id, *(i for i in (r.get("id", ""), *r.get("aliases", []), *r.get("upstream", [])) if i.startswith("CVE-"))})
+
+
+# ecosystems whose advisory rows carry the vendor's release date of the fix (feeds.sync_msrc, office.sync, apple.records), each checked
+# against the vendor's own record before it was read (tasks/release-clock-2-source-check.md)
+RELEASE_DATED = ("Windows", msproducts.ECOSYSTEM, apple.ECOSYSTEM)
+RELEASE_BACKFILL = ("RELEASE-BACKFILL", "State", "release-clock")  # left by the migration: old findings are still to be filled
+
+
+# Vendor notices whose own `published` day is the day the fix was released, each checked against the vendor's own record
+# (tasks/release-clock-2-source-check.md). AlmaLinux's (ALSA) aren't here: OSV gives them Red Hat's day, not AlmaLinux's.
+# A CVE record's `published` (UBUNTU-CVE, DEBIAN-CVE, ALPINE-CVE) is the CVE's, never the fix's, and is never read.
+NOTICE_DATED = ("USN-", "DSA-", "DLA-", "RLSA-", "SUSE-SU-")
+# their trackers name a fixed version while it still waits in proposed-updates, where a stable machine can't install it
+# from: a fix this server holds is not yet a fix that is out, so its day is not used for them (DECISIONS 202)
+HELD_BEFORE_OUT = ("Debian", "Ubuntu")
+NOTICE_RATED = ("ALSA-", "RLSA-", "RHSA-")  # Red Hat's family starts a notice's summary with its rating: "Important: ..."
+
+
+def notices(recs: list[dict]) -> dict[str, list[tuple[date, str]]]:
+    """One package's dated vendor notices among its records recs, by each CVE a notice names: [(its day, a version it fixes)].
+
+    recs are the records stored for one package in one release of a distribution, so a notice for another release is
+    not among them. A withdrawn notice, one with no readable date, one that fixes no version of this package and one
+    that isn't shaped as a record give nothing: a bad record upstream must not stop every host that has the package.
+    No I/O; recs is not changed."""
+    out: dict[str, list[tuple[date, str]]] = defaultdict(list)
+    for r in recs:
+        if r.get("withdrawn") or not str(r.get("id", "")).startswith(NOTICE_DATED):
+            continue
+        try:
+            day = date.fromisoformat(str(r.get("published") or "")[:10])
+            fixed = [e["fixed"] for a in r.get("affected") or [] for rg in a.get("ranges") or [] for e in rg.get("events") or []
+                     if isinstance(e.get("fixed"), str)]
+            cves = {i for k in ("aliases", "upstream", "related") for i in r.get(k) or [] if str(i).startswith("CVE-")}
+        except (ValueError, TypeError, AttributeError):
+            continue
+        for cve in cves:
+            out[cve] += [(day, f) for f in fixed]
+    return out
+
+
+def vendor_facts(eco: str, recs: list[dict], named: list[tuple[date, str]] = (), installed: str | None = None) -> tuple[date | None, str | None]:
+    """What the vendor says of one finding's fix: (release date, rating word).
+
+    recs are the advisory records the finding was matched on. named are the vendor notices naming its CVE for this
+    package (notices()) and installed the version the host has: the date is that of the earliest notice whose fix the
+    host still lacks. A notice it has installed says nothing of what it lacks now, which is a later fix. A version that
+    can't be compared dates nothing. For Windows and Microsoft products the date is the one feeds.sync_msrc stored.
+    Several dates give the earliest: the first fix the host could have installed. A missing or malformed date is no
+    date. Never a CVE's publication date or a feed's own timestamps (DECISIONS 188, 197).
+    The rating is the vendor's own word, read where each vendor's records carry it, the most severe where records differ;
+    a word that isn't a known rating ("not yet assigned") is none (risk.vendor_word). Never a third party's: a GitHub
+    advisory's severity is GitHub's reading, not the package's vendor's, and Debian's urgency is read on Debian only.
+    A record that isn't shaped as one says nothing."""
+    released, words = None, []
+    cmp = comparator_for(eco) if named and installed else None
+    for day, fixed in named if cmp else ():
+        try:
+            lacks = cmp(fixed, installed) > 0
+        except (ValueError, TypeError, AttributeError):
+            continue
+        if lacks and (released is None or day < released):
+            released = day
+    for r in recs:
+        try:
+            words += [s.get("score") for s in r.get("severity") or [] if s.get("type") == "Ubuntu"]  # Ubuntu's priority
+            if eco.startswith("Debian"):
+                words += [(a.get("ecosystem_specific") or {}).get("urgency") for a in r.get("affected") or []]  # Debian's urgency
+        except (TypeError, AttributeError):
+            continue
+        if str(r.get("id", "")).startswith(NOTICE_RATED):
+            words.append(str(r.get("summary") or "").partition(":")[0])
+        if eco not in RELEASE_DATED:
+            continue
+        ds = r.get("database_specific") or {}
+        words.append(ds.get("severity"))  # Microsoft's rating of this product (feeds.sync_msrc)
+        # Apple: the release that first carried the fix, or a Background Security Improvement posted before it
+        for day in (ds.get("released"), *(b.get("date") for b in ds.get("bsi") or [])):
+            try:
+                d = date.fromisoformat(str(day))
+            except ValueError:
+                continue
+            released = d if released is None else min(released, d)
+    return released, risk.vendor_word(words)
+
+
+def backfill_vendor_facts(s: Session) -> int:
+    """Fill the vendor's facts for findings that hold none, from the stored advisories. Return how many gained one.
+
+    For findings the re-match will never reach again: those resolved before the columns existed (feeds.update_all runs it
+    once after an upgrade). It reads what the re-match reads: the live records each finding's id list names, stored for
+    its own package (a Windows product's hotpatch rows with it), and the vendor notices stored for that package, against
+    the version it had installed. Never another package's rows under the same id: Debian rates each package apart, and
+    one kernel CVE is stored once per flavour. It works on every finding with no date, and on every Microsoft and Apple
+    one: a re-match between the upgrade and the feeds being read again wrote what the old rows held (for Microsoft the
+    month's date, which the re-match alone would never move later; for a Linux finding a rating and no date), so those
+    are restated from the rows as read again. Thousands of findings share one answer, so each is worked out once.
+    A finding whose id list is no list is left alone. Commits s batch by batch. Database errors propagate."""
+    # in id order, as the re-match's own writes take their row locks: the two can't deadlock on PostgreSQL
+    rows = s.execute(select(Finding.id, Finding.ecosystem, Finding.package, Finding.vuln_id, Finding.installed_version,
+                            cast(Finding.advisory_ids, Text), Finding.released, Finding.vendor_severity)
+                     .where(or_(Finding.released.is_(None), Finding.ecosystem.in_(RELEASE_DATED))).order_by(Finding.id)).all()
+    lists = {raw: ids if isinstance(ids := json.loads(raw), list) else () for raw in {r[5] for r in rows if r[5]}}
+    wanted = sorted({(i, eco, p) for _, eco, pkg, _, _, raw, *_ in rows for i in lists.get(raw, ())
+                     for p in ((pkg, pkg + HOTPATCH) if eco == "Windows" else (pkg,))})
+    recs: dict[tuple, list] = defaultdict(list)
+    for i in range(0, len(wanted), 300):  # stay under SQL parameter limits
+        for aid, eco, pkg, rec in s.execute(select(Advisory.id, Advisory.ecosystem, Advisory.package, Advisory.record)
+                                            .where(tuple_(Advisory.id, Advisory.ecosystem, Advisory.package).in_(wanted[i:i + 300]))):
+            if not rec.get("withdrawn"):
+                recs[aid, eco, pkg.removesuffix(HOTPATCH) if eco == "Windows" else pkg].append(rec)
+    dated: dict[tuple, dict] = {}
+    products = sorted({(eco, pkg) for _, eco, pkg, *_ in rows if eco not in RELEASE_DATED and comparator_for(eco)})
+    is_notice = or_(*(Advisory.id.like(p + "%") for p in NOTICE_DATED))
+    for i in range(0, len(products), 200):
+        by_product = defaultdict(list)
+        for eco, pkg, rec in s.execute(select(Advisory.ecosystem, Advisory.package, Advisory.record)
+                                       .where(tuple_(Advisory.ecosystem, Advisory.package).in_(products[i:i + 200]), is_notice)):
+            by_product[eco, pkg].append(rec)
+        dated.update({k: notices(v) for k, v in by_product.items()})
+    facts: dict[tuple, tuple] = {}
+    found = []
+    for fid, eco, pkg, vuln, installed, raw, *held in rows:
+        key = (eco, pkg, vuln, installed, raw)
+        if key not in facts:
+            facts[key] = vendor_facts(eco, [r for i in lists.get(raw, ()) for r in recs.get((i, eco, pkg), ())],
+                                      dated.get((eco, pkg), {}).get(vuln, ()), installed)
+        released, severity = facts[key]
+        if (released or severity) and [released, severity] != held:
+            found.append({"b_id": fid, "b_was": installed, "b_released": released, "b_severity": severity})
+    # only where the host still has what was read: a report that landed meanwhile wrote the finding's facts itself, for
+    # what is installed now, and this answer is for what was
+    t = Finding.__table__
+    write = (update(t).where(t.c.id == bindparam("b_id"), t.c.installed_version.is_not_distinct_from(bindparam("b_was")))
+             .values(released=bindparam("b_released"), vendor_severity=bindparam("b_severity")))
+    wrote = 0
+    for i in range(0, len(found), 5000):
+        n = s.execute(write, found[i:i + 5000]).rowcount
+        wrote += n if n >= 0 else len(found[i:i + 5000])  # a driver that can't count many statements: every one, as before
+        s.commit()  # batch by batch: PostgreSQL holds each written row's lock until then, and agents' reports write these rows too
+    return wrote
+
+
+def fix_held(recs: list[dict], stamps: dict) -> datetime | None:
+    """The moment by which this server held every fix these records name: the latest of their rows' moments (stamps, by
+    advisory id, from feeds._held). The fix a host lacks is one of them, so it can't have been released after that. None
+    when a record that names a fix has no moment: then nothing is known, and the finding counts from detection."""
+    out = None
+    for r in recs:
+        try:
+            fixed = any(e.get("fixed") for a in r.get("affected") or [] for rg in a.get("ranges") or [] for e in rg.get("events") or [])
+        except (TypeError, AttributeError):
+            return None
+        if fixed:
+            if (at := stamps.get(r.get("id"))) is None:
+                return None
+            out = at if out is None or at > out else out
+    return out
 
 
 def hotpatch_track(hot: list[dict], version: str) -> tuple[set[str], list[dict]] | None:
@@ -207,8 +366,13 @@ def _engine(s: Session, asset: Asset, pkgs: list, matches: list, seen: set, prio
             also[key] = {o.version: o.fixed for o in vs[1:]}
         v = vs[0]
         recs = _live_by_id(c, key[:2]).get(key[2]) or []
+        if (facts := c.memo.get(("scan", "facts", key, v.version))) is None:  # hosts on one version share the answer: read once per pass
+            if (dated := c.memo.get(("scan", "notices", *key[:2]))) is None:
+                dated = c.memo["scan", "notices", *key[:2]] = notices(c.records.get(key[:2], []))
+            facts = c.memo["scan", "facts", key, v.version] = (*vendor_facts(key[0], recs, dated.get(key[2], ()), v.version),
+                                                               fix_held(recs, c.memo.get(("engine", "held", *key[:2]), {})))
         matches.append((key, key[0], key[1], v.version, Match(key[2], sorted(r["id"] for r in recs) or [key[2]], v.fixed, v.summary or "",
-                                                             recs[0] if recs else {})))
+                                                             recs[0] if recs else {}, *facts)))
     return matches, also, verdicts
 
 
@@ -235,6 +399,7 @@ def rescan(s: Session, asset: Asset, inventory_received: bool = True, cache: dic
         for f in s.scalars(select(Finding).where(Finding.asset_id == asset.id))
     }
     prior = [k for k, f in existing.items() if f.status in ("open", "accepted")]  # before this rescan changes them
+    was_open = set(prior)
     rv = runtime.view(s, asset, t)  # what runs (DECISIONS 161): every state unknown for a host that never sent a read
     binaries = defaultdict(list)  # source package -> its installed binaries: findings name sources, the agent's lists binaries
     for p in pkgs:
@@ -313,6 +478,13 @@ def rescan(s: Session, asset: Asset, inventory_received: bool = True, cache: dic
                              listening=next((why for keys, why in listeners if eco in (winapps.ECOSYSTEM, msproducts.ECOSYSTEM) and name.startswith(keys)), None))
         f = existing.get(key)
         was_fix_now = f is not None and f.status == "open" and f.priority == "fix-now"
+        fresh = f is None or f.status == "resolved"  # opened or back now: its first_seen is this moment
+        # first seen now, missing a fix this server has held since an earlier day, with no vendor date to count from: the
+        # fix is no newer than that day, so the 14 days run from it and not from a machine's enrolment (DECISIONS 202).
+        # Not for a finding that came back: that is a new exposure, timed from its return (DECISIONS 137)
+        early = m.fix_held if f is None and m.released is None and m.fix_held and m.fix_held.date() < t.date() else None
+        if eco.startswith(HELD_BEFORE_OUT):
+            early = None
         if f is None:
             f = Finding(org_id=asset.org_id, asset_id=asset.id, ecosystem=eco, package=name, vuln_id=m.vuln_id, first_seen=t)
             s.add(f)
@@ -320,13 +492,34 @@ def rescan(s: Session, asset: Asset, inventory_received: bool = True, cache: dic
         elif f.status == "resolved":  # regression: vulnerable version came back
             # a new exposure, timed (and due) from now, as the evidence pack times it; the ledger keeps the first detection
             f.status, f.resolved_at, f.first_seen = "open", None, t
+            f.released = f.fix_seen = None  # and dated afresh: what it lacks now may be a later fix than the one it installed
             events.append(("finding_reopened", f))
         elif f.status == "accepted" and f.accepted_until and f.accepted_until < t:
             f.status, f.accepted_until = "open", None
             events.append(("acceptance_expired", f))
+        if f.installed_version and f.installed_version != version:  # the host installed something else and is still open
+            if eco not in RELEASE_DATED:
+                f.released = None  # a notice's date is that of the fix the host lacks: read afresh. Microsoft's and Apple's
+                # don't depend on what is installed, and keep to "only ever earlier"
+            if not m.fixed:
+                f.fix_seen = None  # nothing fixes what it has now: watched without a fix again
         f.installed_version = version  # normalised for WinApp (Python: 3.14-64 -> 3.14.5)
         f.advisory_ids = sorted(m.advisory_ids)
+        if f.fix_seen is not None and f.fix_seen.date() < f.first_seen.date() and (m.fix_held is None or m.fix_held > f.fix_seen):
+            # counted from a day before it was seen: right only while every fix its records name had been held by
+            # then. The vendor has since named another, or the day is no longer known: the fix this host lacks may be
+            # newer than that day, so it counts as any finding seen with its fix does, from detection
+            f.fix_seen = m.fix_held if m.fix_held is not None and m.fix_held.date() < f.first_seen.date() else f.first_seen
+        if m.fixed and f.fix_seen is None and (fresh or (key in was_open and not f.fixed_version)):
+            # the moment a fix was first held. At detection for a finding seen with its fix, which reads as no arrival;
+            # later for one watched with nothing to install, whose 14 days then start (DECISIONS 194). Written once: a
+            # fix that drops out of the feed and returns is not a fix arriving (DECISIONS 201)
+            f.fix_seen = early or t
         f.fixed_version = m.fixed
+        # while a finding stays open its release date only ever moves earlier: a feed restating the fix can't buy time
+        if m.released and (f.released is None or m.released < f.released):
+            f.released = m.released
+        f.vendor_severity = m.vendor_severity  # the vendor's current word, as the score beside it is the current score
         locs = (((asset.facts or {}).get("jar_scan") or {}).get("locations") or []) if eco == "Maven" else []
         loc = next((x[2] for x in locs if isinstance(x, list) and len(x) == 3 and x[:2] == [name, version]), None)
         others = [f"{v} (fixed in {fix})" if fix else v for v, fix in also.get(key, {}).items() if v != version]

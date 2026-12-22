@@ -86,7 +86,7 @@ def sync(s: Session, feed, cves: list[dict]) -> int:
     """Rebuild Office advisories in Session s and return the number of CVE/build rows.
 
     feed is the decoded OfficeReleases input accepted by lines(). cves contains dictionaries
-    with cve, released (date), modified (text), channels, title, and optional severity.
+    with cve, released (date), modified (text), channels, title, and optional severity and rating.
     The function deletes prior Office build rows, inserts replacements, updates the oldest
     supported subscription lines, and flushes s without committing.
 
@@ -108,7 +108,7 @@ def sync(s: Session, feed, cves: list[dict]) -> int:
                 continue
             pkg = PREFIX + line
             rec = {"id": f"M365-{c['cve']}-{line.replace(' ', '-')}", "aliases": [c["cve"]], "modified": c["modified"],
-                   "summary": c["title"][:500], "database_specific": {"released": c["released"].isoformat()},
+                   "summary": c["title"][:500], "database_specific": {"released": c["released"].isoformat(), **({"severity": c["rating"]} if c.get("rating") else {})},
                    "affected": [{"package": {"ecosystem": ECOSYSTEM, "name": pkg},
                                  "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "16.0." + line.split(" ")[1] + ".0"}, {"fixed": fixed}]}]}]}
             if c.get("severity"):
@@ -129,12 +129,12 @@ def sync(s: Session, feed, cves: list[dict]) -> int:
 def stored_cves(s: Session) -> list[dict]:
     """Return Office CVE inputs previously stored by sync_msrc in Session s.
 
-    Each dictionary contains cve, released (date), channels (tuple), title, severity, and
-    modified. The query reads records with package "Office CVE" and does not mutate s.
+    Each dictionary contains cve, released (date), channels (tuple), title, severity, rating
+    (Microsoft's own word, or None) and modified. The query reads records with package "Office CVE" and does not mutate s.
     Database errors and malformed stored records, including invalid dates, propagate."""
     out = []
     for rec in s.scalars(select(Advisory.record).where(Advisory.ecosystem == ECOSYSTEM, Advisory.package == "Office CVE")):
         d = rec["database_specific"]
         out.append({"cve": rec["aliases"][0], "released": date.fromisoformat(d["released"]), "channels": tuple(d["channels"]),
-                    "title": rec["summary"], "severity": rec.get("severity"), "modified": rec["modified"]})
+                    "title": rec["summary"], "severity": rec.get("severity"), "rating": d.get("severity"), "modified": rec["modified"]})
     return out

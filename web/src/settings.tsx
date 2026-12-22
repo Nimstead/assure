@@ -189,7 +189,7 @@ export function SettingsPage() {
         <section aria-labelledby="sla" className="flex flex-col items-start gap-3">
           <h3 id="sla" className="text-lg font-semibold">Remediation deadlines</h3>
           <HowJudged lead="Days from first detection to fix, by priority (1 to 365).">
-            <p>Evidence packs measure your SLA against these and show them to auditors. Cyber Essentials' 14 days is checked separately.</p>
+            <p>Evidence packs measure your SLA against these and show them to auditors. Cyber Essentials' 14 days is checked separately, from the vendor's release date where Nimstead holds one.</p>
           </HowJudged>
           <form className="flex flex-wrap items-start gap-3" onSubmit={(e) => { e.preventDefault(); if (slaOk) save.mutate({ sla_days: slaDays }); }}>
             {PRIORITIES.map((p) => (

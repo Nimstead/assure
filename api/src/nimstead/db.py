@@ -7,7 +7,7 @@ Mapped types, defaults and constraints describe storage, not complete input vali
 
 import os
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import JSON, Boolean, Float, ForeignKey, Index, Integer, String, UniqueConstraint, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
@@ -204,6 +204,8 @@ class Advisory(Base):
     package: Mapped[str] = mapped_column(String(255), primary_key=True)
     modified: Mapped[str] = mapped_column(String(40), default="")
     record: Mapped[dict]
+    # when this server first held the fix the row names (feeds._held); None = no fix, or stored before that was kept
+    fix_seen: Mapped[datetime | None] = mapped_column(default=None)
     __table_args__ = (Index("ix_advisory_lookup", "ecosystem", "package"),)
 
 
@@ -300,6 +302,10 @@ class Finding(Base):
     accepted_until: Mapped[datetime | None]
     # what runs (DECISIONS 161): listening | loaded | not_loaded | restart (fixed on disk, a program still runs the old copy); None = unknown
     runtime: Mapped[str | None] = mapped_column(String(12))
+    # the vendor's own facts about the fix (DECISIONS 193), written by scan.rescan from the advisories it matched:
+    released: Mapped[date | None]  # the day the vendor released the fix; None = no vendor date read
+    fix_seen: Mapped[datetime | None]  # when a fix was first held: by the finding, or by this server before the machine was seen
+    vendor_severity: Mapped[str | None] = mapped_column(String(20))  # the vendor's rating word, lower case; None = none read
     __table_args__ = (UniqueConstraint("asset_id", "ecosystem", "package", "vuln_id"),
                       Index("ix_finding_open_actions", "org_id", "status", "ecosystem", "package"),  # home-page summary
                       Index("ix_finding_runtime", "org_id", "runtime"),  # Restart to finish and the Running filter: 0.2 s to 0.1 ms at 537k findings

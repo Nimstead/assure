@@ -141,7 +141,7 @@ def test_security_headers(env, monkeypatch):
     import nimstead.app as appmod
     monkeypatch.setattr(appmod, "SECURE_COOKIES", True)
     h = TestClient(create_app(env)).get("/api/health").headers
-    assert h["x-content-type-options"] == "nosniff" and h["x-frame-options"] == "DENY" and h["referrer-policy"] == "no-referrer"
+    assert h["x-content-type-options"] == "nosniff" and h["x-frame-options"] == "DENY" and h["referrer-policy"] == "same-origin"
     assert "frame-ancestors 'none'" in h["content-security-policy"] and "max-age=" in h["strict-transport-security"]
     assert TestClient(create_app(env)).get("/api/docs").status_code == 404  # Swagger UI runs CDN scripts: opt-in
     assert TestClient(create_app(env)).get("/api/openapi.json").status_code == 200

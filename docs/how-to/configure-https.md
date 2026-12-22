@@ -18,6 +18,8 @@ NIMSTEAD_PUBLIC_URL=https://assure.example.com
 
 and run `docker compose up -d` again. You can now sign in at that address. A page on any other address can't make changes.
 
+Before other people use the server, also do [the next section](#tell-assure-the-proxys-address): until then, anyone's wrong passwords can block everyone's sign-in.
+
 The first account you create sets the server up and is its admin. Later sign-ups create another organisation through an emailed link. Configure [SMTP](../configuration.md#alerts) if you need these sign-ups. Colleagues in your organisation join through single sign-on.
 
 ## Tell Assure the proxy's address
@@ -87,4 +89,4 @@ Open the configured HTTPS URL and sign in. Confirm that your browser trusts the 
 
 If sign-in returns to the login screen, check that the browser's address starts with `https://`: the session cookie only travels over HTTPS. Do not disable secure cookies for a production deployment.
 
-If signing in or saving fails with "Cross-origin request refused", `NIMSTEAD_PUBLIC_URL` isn't exactly the address in the browser: check the host name, the port and that it starts with `https://`, then run `docker compose up -d`.
+If signing in or saving fails with "Cross-origin request refused", `NIMSTEAD_PUBLIC_URL` isn't exactly the address in the browser: check the host name, the port and that it starts with `https://`, then run `docker compose up -d`. Write an international name in its `xn--` form. An IPv6 address, or a host name with an underscore, only works once Assure [trusts the proxy](#tell-assure-the-proxys-address) and it sends `X-Forwarded-Proto`; the app's log says so when it starts.

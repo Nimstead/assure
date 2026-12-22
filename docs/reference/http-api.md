@@ -22,7 +22,7 @@ For response branches, account recovery and token/SSO effects, see [authenticati
 | `Bearer nma_…` | Agent routes; its own asset's SBOM upload | Bound to one asset |
 | `Bearer nmu_…` | Its own asset's SBOM upload | Does not authorise inventory reports, job polling, or general API reads |
 
-Sessions expire after 14 days or 12 hours of inactivity. Activity timestamps update at bounded intervals. Cross-origin writes are refused unless their origin matches the request host, an `https` `NIMSTEAD_PUBLIC_URL` or `NIMSTEAD_ALLOWED_ORIGINS`.
+Sessions expire after 14 days or 12 hours of inactivity. Activity timestamps update at bounded intervals. Cross-origin writes are refused unless their origin matches the request host, an `https` `NIMSTEAD_PUBLIC_URL` or `NIMSTEAD_ALLOWED_ORIGINS`. The `http` form of an accepted `https` origin is always refused.
 
 ## Main resources
 

@@ -186,6 +186,17 @@ test("sign up, enrol a sandbox host, plan and approve a fix, see evidence", asyn
   await page.context().storageState({ path: STATE });
 });
 
+test("a plain form on a page this server sent is taken as its own (SSO sign-in, invitations, password reset)", async ({ page }) => {
+  // on the API's own port: Vite serves the pages here without the server's headers, and Referrer-Policy decides a form's Origin
+  await page.goto(`http://127.0.0.1:${process.env.NIMSTEAD_API_PORT ?? "8000"}/api/health`);
+  const answer = page.waitForResponse((r) => r.url().endsWith("/api/auth/sso/start"));
+  await page.evaluate(() => {
+    document.body.innerHTML = '<form method="post" action="/api/auth/sso/start"><input name="email" value="a@example.com"></form>';
+    document.querySelector("form")!.submit();
+  });
+  expect((await answer).status()).toBe(303);
+});
+
 test("admins sign in with their code, manage people and API tokens", async ({ browser }) => {
   const context = await browser.newContext();
   const page = await context.newPage();

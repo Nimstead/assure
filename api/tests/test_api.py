@@ -297,6 +297,7 @@ def test_ipv6_clients_are_throttled_by_their_64():
     ("https://assure.example.com", None, "http://assure.example.com"),
     ("http://localhost:8000", None, "http://localhost:8000"),  # Compose's default opens nothing
     ("http://assure.example.com", None, "http://assure.example.com"),
+    ("http://assure.example.com", None, "https://assure.example.com"),
     ("https://assure.example.com@evil.example", None, "https://evil.example"),
     ("https://evil.example\\@assure.example.com", None, "https://evil.example"),
     (" https://evil.example", None, "https://evil.example"),
@@ -315,6 +316,19 @@ def test_writes_are_accepted_from_the_public_https_address_and_no_other(env, mon
     assert write("http://app.internal") == 204  # its own, as before
     if accepted:
         assert write(accepted) == 204
+
+
+def test_the_http_twin_of_the_public_https_address_is_another_site(env, monkeypatch, caplog):
+    """A proxy that keeps Host and isn't trusted makes http://<the public host> look like the server's own origin: anyone on
+    the visitor's network can serve a page there."""
+    monkeypatch.setenv("NIMSTEAD_PUBLIC_URL", "https://assure.example.com")
+    c = TestClient(create_app(env), base_url="http://assure.example.com")
+    write = lambda origin: c.post("/api/auth/logout", headers={"Origin": origin}).status_code  # noqa: E731
+    assert write("http://assure.example.com") == 403 and write("https://assure.example.com") == 204
+    assert "NIMSTEAD_PUBLIC_URL" not in caplog.text
+    monkeypatch.setenv("NIMSTEAD_PUBLIC_URL", "https://my_host.lan")  # not a form this reads: said once, at the start
+    create_app(env)
+    assert "NIMSTEAD_PUBLIC_URL" in caplog.text
 
 
 def test_account_links_never_come_from_the_host_header(env, monkeypatch):

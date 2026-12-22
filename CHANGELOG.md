@@ -19,6 +19,8 @@ Agent 0.17.0. No database migration.
 - **A finding closes only when every installed copy was checked**, and closes when a corrected advisory no longer names the package.
 - **Machines that allow fixes report everything every 6 hours**, containers and network checks included, not only their package list.
 - **Windows fixes no longer ask for restart after restart** when other software holds Windows' restart flag, and a checked update is no longer rolled back because reporting it failed.
+- **Single sign-on, invitations and password resets work in the browser again.** Chrome was refused with "Cross-origin request refused".
+- **HTTPS behind a proxy works with one setting**, `NIMSTEAD_PUBLIC_URL`.
 - **Lists that show what they say.** Opening a package or CVE lists exactly that one, Overdue works in every view, and Remediation never hides a fix in progress.
 
 ### Added
@@ -34,6 +36,8 @@ Agent 0.17.0. No database migration.
 - The CVE List feed reads each day's complete file and looks back about four days. It read about ten hours, so a server that was off longer missed changes. Python's own version numbers are read too.
 
 ### Fixed
+- The sign-in page's single sign-on form, and the pages opened from invitation, sign-up, password reset and alert confirmation emails, were refused as coming from another site. A privacy header made browsers leave their address out. It is now `Referrer-Policy: same-origin`; other sites still get nothing.
+- Behind an HTTPS proxy that Assure doesn't trust, every change made in the browser was refused. The `https` address in `NIMSTEAD_PUBLIC_URL` is now accepted, and its `http` form never is. The HTTPS guide says how to find the proxy's address for `FORWARDED_ALLOW_IPS`, which sign-in limits still need.
 - One fixed copy of a package closed its finding even when another copy couldn't be read. It now stays open and says why.
 - An advisory corrected upstream kept its finding open for a package it no longer names.
 - One organisation's unreadable webhook address made other organisations' failed alerts repeat every hour, or never be retried.

@@ -362,8 +362,11 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
     app = FastAPI(title="Nimstead", docs_url="/api/docs" if docs else None, redoc_url=None, openapi_url="/api/openapi.json", max_body_size=MAX_BODY)
     allowed_origins = {o for o in os.environ.get("NIMSTEAD_ALLOWED_ORIGINS", "").split(",") if o}
     # The public https address, as a browser writes an origin: behind a proxy uvicorn doesn't trust, the request itself says http
-    if m := re.fullmatch(r"(?ai)https://([a-z0-9.\-]+)(?::(\d{1,5}))?(?:/.*)?", os.environ.get("NIMSTEAD_PUBLIC_URL", "")):
+    public = os.environ.get("NIMSTEAD_PUBLIC_URL", "")
+    if m := re.fullmatch(r"(?ai)https://([a-z0-9.\-]+)(?::(\d{1,5}))?(?:/.*)?", public):
         allowed_origins.add(f"https://{m[1].lower()}" + (f":{int(m[2])}" if m[2] and int(m[2]) != 443 else ""))
+    elif public and not public.startswith("http://"):
+        log.warning("NIMSTEAD_PUBLIC_URL isn't a plain https://host[:port] address: behind a proxy, changes made from it may be refused")
     policy = csp(WEB_DIST / "index.html")
     # findings lists and the JS bundle shrink 5-10x; event streams are skipped by Starlette. BREACH needs a private value
     # reflected next to attacker-chosen text in one response, which these JSON bodies don't carry (no CSRF tokens in bodies)
@@ -375,19 +378,22 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
 
         request/call_next are the middleware inputs. An Origin-bearing unsafe method
         needs an exact match with the request origin, the https NIMSTEAD_PUBLIC_URL's
-        origin or the configured allowlist. Refusal returns
+        origin or the configured allowlist; the http twin of an allowed https
+        origin never matches. Refusal returns
         JSON 403 before downstream/header decoration. Otherwise use setdefault for
         headers, with CSP omitted on opted-in docs paths. Handler errors propagate.
         This is not authentication or independent proxy-origin verification."""
         origin = request.headers.get("origin")
         if request.method not in ("GET", "HEAD", "OPTIONS") and origin:
-            same = origin == f"{request.url.scheme}://{request.headers.get('host', '')}"
+            # behind a proxy the request says http, so the http twin of an https address looks like its own: it's another site
+            twin = origin.startswith("http://") and f"https://{origin[7:]}" in allowed_origins
+            same = origin == f"{request.url.scheme}://{request.headers.get('host', '')}" and not twin
             if not same and origin not in allowed_origins:  # CSRF defence beyond SameSite (e.g. sibling subdomains)
                 return JSONResponse({"detail": "Cross-origin request refused"}, status_code=403)
         resp = await call_next(request)
         h = resp.headers
         h.setdefault("X-Content-Type-Options", "nosniff")
-        h.setdefault("Referrer-Policy", "no-referrer")
+        h.setdefault("Referrer-Policy", "same-origin")  # not no-referrer: a plain form (SSO, invitations) would send Origin: null, refused above
         h.setdefault("X-Frame-Options", "DENY")
         if not (docs and request.url.path.startswith("/api/docs")):  # opted-in Swagger UI loads from a CDN
             h.setdefault("Content-Security-Policy", policy)

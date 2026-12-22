@@ -560,6 +560,8 @@ def _flag_stays_set(h):
 
 
 def _poll(tmp_path, h, monkeypatch, run):
+    if agent.os.name != "nt":
+        pytest.skip("Windows resume path")
     real = agent.WinJob
     monkeypatch.setattr(agent, "WinJob", lambda **kw: real(build=lambda: h.build, booted=lambda: h.boot, retry_wait=0, **kw))
     sent = {}
@@ -570,9 +572,6 @@ def _poll(tmp_path, h, monkeypatch, run):
 
 
 def test_a_job_whose_restart_was_put_off_is_not_judged_early(tmp_path, monkeypatch):
-    import os
-    if os.name != "nt":
-        pytest.skip("Windows resume path")
     h = FakeWin()
     make(tmp_path, h).advance()
     (problems, reboot), report = _poll(tmp_path, h, monkeypatch, _flag_stays_set(h))
@@ -582,9 +581,6 @@ def test_a_job_whose_restart_was_put_off_is_not_judged_early(tmp_path, monkeypat
 @pytest.mark.parametrize("breaks, outcome", [(False, "applied"), (True, "rolled_back")])
 def test_a_restart_flag_still_set_after_the_restart_asks_for_no_other(tmp_path, monkeypatch, breaks, outcome):
     """Audit: something else can hold Windows' restart flag. The job asked for a restart at every poll, for ever."""
-    import os
-    if os.name != "nt":
-        pytest.skip("Windows resume path")
     h = FakeWin(service_breaks_on_new=breaks)
     make(tmp_path, h).advance()
     h.reboot()
@@ -656,8 +652,7 @@ def test_a_verified_update_is_not_rolled_back_when_only_the_report_fails(tmp_pat
 
 def test_a_power_cut_while_servicing_is_busy_waits_for_the_next_poll_instead_of_restarting(tmp_path):
     """DISM often fails for minutes after a boot: restarting for that would restart the machine on every boot."""
-    import os
-    if os.name != "nt":
+    if agent.os.name != "nt":
         pytest.skip("Windows resume path")
     h = FakeWin()
     w = make(tmp_path, h)

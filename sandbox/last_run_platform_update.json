@@ -22,7 +22,7 @@
         "db": "ok",
         "migrations": "head"
       },
-      "seconds": 65
+      "seconds": 58
     },
     {
       "step": "real agent installed and reporting",
@@ -43,7 +43,7 @@
     {
       "step": "beta channel: dry run picks the newest beta release and verifies it",
       "output": [
-        "Update 0.21.0 -> 0.21.3 (beta release, beta channel): signature, commit b4c83dcf01071bd1f913b129881398a7e5590e4d and agent verified.",
+        "Update 0.21.0 -> 0.21.3 (beta release, beta channel): signature, commit 2e33a571532c999bd6fabf768ddb9dec75ae3527 and agent verified.",
         "Dry run: would back up the database, check out v0.21.3, rebuild, and roll back to 0.21.0 if it isn't healthy."
       ]
     },
@@ -93,7 +93,7 @@
         "template0",
         "nimstead"
       ],
-      "error": "the rollback from 0.21.2 hadn't finished; what agents sent 0.21.2 is kept in /app/backups/nimstead-0.21.0-20261222T123918Z-after-failed-update-20261222T124048Z.dump"
+      "error": "the rollback from 0.21.2 hadn't finished; what agents sent 0.21.2 is kept in /app/backups/nimstead-0.21.0-20261222T145546Z-after-failed-update-20261222T145805Z.dump"
     },
     {
       "step": "killed after alter database: the next run put the old version and its database back",
@@ -108,7 +108,7 @@
     },
     {
       "step": "the restore failed once: the next run finished the rollback",
-      "output": "Rolled back to 0.21.0 with the database from backups/nimstead-0.21.0-20261222T124255Z.dump."
+      "output": "Rolled back to 0.21.0 with the database from backups/nimstead-0.21.0-20261222T150055Z.dump."
     },
     {
       "step": "the restore failed; restored by hand as documented, then the old version stopped: the next run left that database alone",
@@ -127,24 +127,24 @@
       "broken_table": "absent",
       "assets": 3,
       "backups": [
-        "before-restore-by-hand-1797943513.dump",
-        "nimstead-0.21.0-20261222T123654Z-after-failed-update-20261222T123854Z.dump",
-        "nimstead-0.21.0-20261222T123654Z.dump",
-        "nimstead-0.21.0-20261222T123918Z-after-failed-update-20261222T124009Z.dump",
-        "nimstead-0.21.0-20261222T123918Z-after-failed-update-20261222T124048Z.dump",
-        "nimstead-0.21.0-20261222T123918Z.dump",
-        "nimstead-0.21.0-20261222T124111Z-after-failed-update-20261222T124201Z.dump",
-        "nimstead-0.21.0-20261222T124111Z.dump",
-        "nimstead-0.21.0-20261222T124255Z-after-failed-update-20261222T124357Z.dump",
-        "nimstead-0.21.0-20261222T124255Z.dump",
-        "nimstead-0.21.0-20261222T124418Z.dump",
-        "nimstead-0.21.0-20261222T124554Z-after-failed-update-20261222T124821Z.dump",
-        "nimstead-0.21.0-20261222T124554Z.dump"
+        "before-restore-by-hand-1797951842.dump",
+        "nimstead-0.21.0-20261222T145230Z-after-failed-update-20261222T145528Z.dump",
+        "nimstead-0.21.0-20261222T145230Z.dump",
+        "nimstead-0.21.0-20261222T145546Z-after-failed-update-20261222T145636Z.dump",
+        "nimstead-0.21.0-20261222T145546Z-after-failed-update-20261222T145805Z.dump",
+        "nimstead-0.21.0-20261222T145546Z.dump",
+        "nimstead-0.21.0-20261222T145823Z-after-failed-update-20261222T145913Z.dump",
+        "nimstead-0.21.0-20261222T145823Z.dump",
+        "nimstead-0.21.0-20261222T150055Z-after-failed-update-20261222T150250Z.dump",
+        "nimstead-0.21.0-20261222T150055Z.dump",
+        "nimstead-0.21.0-20261222T150309Z.dump",
+        "nimstead-0.21.0-20261222T150538Z-after-failed-update-20261222T150805Z.dump",
+        "nimstead-0.21.0-20261222T150538Z.dump"
       ]
     },
     {
       "step": "a branch named like the tag was ignored: the verified commit was built",
-      "head": "b4c83dcf01071bd1f913b129881398a7e5590e4d"
+      "head": "2e33a571532c999bd6fabf768ddb9dec75ae3527"
     },
     {
       "step": "good release installed and healthy",
@@ -159,7 +159,7 @@
         "from": "0.21.0",
         "to": "0.21.3",
         "error": null,
-        "at": "2026-12-22T12:49:13"
+        "at": "2026-12-22T15:08:52"
       }
     },
     {
@@ -201,7 +201,7 @@
         "from": "0.21.3",
         "to": "0.21.4",
         "error": null,
-        "at": "2026-12-22T12:50:51"
+        "at": "2026-12-22T15:10:29"
       }
     }
   ]

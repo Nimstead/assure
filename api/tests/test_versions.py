@@ -7,6 +7,7 @@ from nimstead.versions import (
     composer_cmp,
     dpkg_cmp,
     gem_cmp,
+    highest,
     maven_cmp,
     nuget_cmp,
     pep440_cmp,
@@ -277,3 +278,9 @@ def test_reference_names_every_dispatched_ecosystem():
 
     reference = (Path(__file__).resolve().parents[2] / "docs/reference/version-comparison.md").read_text()
     assert all(f"`{name}`" in reference for name in _BY_PREFIX)
+
+
+def test_the_highest_fix_follows_the_ecosystems_own_order():
+    assert highest("Debian:12", {"1.9", "1.10", "1.10~rc1"}) == "1.10"
+    assert highest("Conda", {"1.9", "1.10"}) == "1.9"  # no comparator: text order
+    assert highest("Pub", ["1.0.0+2", "1.0.0+1"]) == highest("Pub", ["1.0.0+1", "1.0.0+2"])  # equal versions: the same one whatever the order

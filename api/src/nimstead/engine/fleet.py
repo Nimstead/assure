@@ -73,7 +73,6 @@ def _refine(ways: list[dict], base: str, fa: dict, fb: dict) -> list[dict]:
 
 
 # ---- SSH key edges (tasks/spec-paths.md Module 4, DECISIONS 168) ----------------------------------------------------
-KEY_EDGES_MAX = 50_000  # computed and walked in full; the response lists at most MAX_EDGES of them
 ROOT_EQUIVALENT = ("docker", "lxd", "incus-admin", "disk")
 _IPISH = re.compile(r"[0-9.*?]+|[0-9A-Fa-f:*?]*:[0-9A-Fa-f:*?]*")
 

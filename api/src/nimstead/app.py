@@ -90,7 +90,7 @@ from nimstead.engine.collection import valid_document
 from nimstead.netguard import check_public_url
 from nimstead.scan import app_coverage, rescan
 from nimstead.slhdsa import slh_verify
-from nimstead.versions import comparator_for
+from nimstead.versions import highest
 from nimstead.winapps_evidence import EVIDENCE as WINAPP_EVIDENCE
 
 
@@ -2161,13 +2161,11 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             .group_by(k, *([] if by == "vuln" else [sub.c.ecosystem]))
             .order_by(rank, func.max(sub.c.score).desc(), func.count().desc()).limit(500)).all()
         names = {n: p for p, n in PRIORITY_RANK.items()}
-        highest: dict = {}  # (key, ecosystem) -> the fix that clears every finding in it, as Home picks
+        fixes: dict = defaultdict(set)  # (key, ecosystem) -> the fixes of the findings in it
         for key, eco, v in s.execute(select(k, sub.c.ecosystem, sub.c.fixed_version).where(sub.c.fixed_version.is_not(None)).distinct()):
-            cmp = comparator_for(eco)
-            cur = highest.get((key, eco))
-            highest[(key, eco)] = v if cur is None or (cmp(v, cur) > 0 if cmp else v > cur) else cur
+            fixes[key, eco].add(v)
         return [{"key": r[0], "findings": r[1], "hosts": r[2], "score": r[3], "kev": bool(r[4]), "priority": names.get(r[5], "low"),
-                 "fixed_version": highest.get((r[0], r[10])) if r[11] == 1 else None, "packages": r[6], "package": r[7], "vuln_id": r[8], "vulns": r[9],
+                 "fixed_version": highest(r[10], fixes[r[0], r[10]]) if r[11] == 1 and (r[0], r[10]) in fixes else None, "packages": r[6], "package": r[7], "vuln_id": r[8], "vulns": r[9],
                  "ecosystem": r[10] if r[11] == 1 else None} for r in rows]  # one distro's rows, or (by vulnerability) several
 
     CSV_COLUMNS = ["hostname", "package", "installed_version", "fixed_version", "vuln_id", "priority", "score", "cvss", "epss",
@@ -2286,10 +2284,8 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
                                               .where(Container.image_asset_id == a.id)))) if image else None
         fixes = s.scalars(select(Finding.fixed_version).where(Finding.asset_id == f.asset_id, Finding.ecosystem == f.ecosystem,
                                                               Finding.package == f.package, Finding.status == "open")).all()
-        cmp = comparator_for(f.ecosystem)
         known = [v for v in fixes if v]
-        # the highest fix clears them all, as on Home
-        out["package_fix"] = {"version": max(known, key=functools.cmp_to_key(cmp)) if cmp else sorted(known)[-1], "open": len(fixes)} if known else None
+        out["package_fix"] = {"version": highest(f.ecosystem, known), "open": len(fixes)} if known else None
         # where an application package sits (its own metadata's location: a jar inside a jar, a venv, a binary), from the
         # asset's package rows; an image's are what its rebuild must change (DECISIONS 155)
         out["running"] = finding_runtime(s, a, f)
@@ -3525,10 +3521,6 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
                 if fixed:
                     fixes[eco, pkg].add(fixed)
                 prio = min(prio, p, key=lambda x: PRIORITY_RANK.get(x, 9))
-
-            def highest(eco: str, versions: set) -> str:  # the highest fix clears them all, as on Home, by that ecosystem's own order
-                cmp = comparator_for(eco)
-                return max(versions, key=functools.cmp_to_key(cmp)) if cmp else sorted(versions)[-1]
             hosts = sorted(set(s.scalars(select(Asset.hostname).join(Container, Container.asset_id == Asset.id).where(Container.image_asset_id == aid))))
             out.append({"asset_id": aid, "name": a.hostname, "os_name": a.os_name, "ecosystem": a.ecosystem, "kev": bool(kev), "max_score": max_score,
                         "findings": n, "priority": prio, "hosts": hosts, "ticket": tickets.ticket_for(idx, a.owner, tickets.action_of("image", aid, "", "")),
@@ -3573,9 +3565,8 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             rows = s.execute(select(Finding.fixed_version, Finding.vuln_id, Asset.hostname, Asset.id, Finding.summary, Finding.runtime).join(Asset, Asset.id == Finding.asset_id)
                              .where(*is_open, Finding.ecosystem == eco, Finding.package == pkg, fixable, not_image)).all()
             rows = [r for r in rows if r[5] != "restart"]
-            cmp = comparator_for(eco)
             fixes = {r[0] for r in rows if r[0]}
-            fixed = None if not fixes else max(fixes, key=functools.cmp_to_key(cmp)) if cmp else sorted(fixes)[-1]  # highest fix clears them all
+            fixed = highest(eco, fixes) if fixes else None
             asset_ids = sorted({r[3] for r in rows})
             # A fix already in flight for this package: Home links to it instead of offering "Plan fix", which the API refuses
             # while one is active. Failed ones are listed under "needs a look" and can be planned again.

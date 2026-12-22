@@ -600,6 +600,18 @@ def comparator_for(ecosystem: str) -> Cmp | None:
     return _BY_PREFIX.get(ecosystem.split(":", 1)[0])
 
 
+def highest(ecosystem: str, versions) -> str:
+    """Return the highest of versions (not empty) in ecosystem's own order: as a fix, the one that clears every finding of
+    its package. Plain text order for an ecosystem with no comparator; comparator errors propagate.
+
+    >>> highest('Debian:12', {'1.9', '1.10', '1.10~rc1'})
+    '1.10'
+    >>> highest('Conda', ['1.9', '1.10'])
+    '1.9'"""
+    cmp = comparator_for(ecosystem)
+    return max(sorted(versions), key=cmp and cmp_to_key(cmp))  # sorted: versions that compare equal always give the same one
+
+
 def sort_key(cmp: Cmp):
     """Return a sorting-key wrapper for cmp, a two-string comparison callable.
 

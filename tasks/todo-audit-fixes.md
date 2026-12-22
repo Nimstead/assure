@@ -200,7 +200,7 @@ M three to five.
 
 ## Phase 5: tidy, prove, release
 
-- [ ] **T22 One rule for the highest fix** (S; F20). `highest()` in `versions.py`, used in all five places; `KEY_EDGES_MAX`
+- [x] **T22 One rule for the highest fix** (S; F20). `highest()` in `versions.py`, used in all five places; `KEY_EDGES_MAX`
   deleted.
   - Acceptance: the five copies are gone, results unchanged, fewer lines than before.
   - Verify: `test_versions.py` plus the full suite. Files: `versions.py`, `app.py`, `tickets.py`, `engine/fleet.py`, test.

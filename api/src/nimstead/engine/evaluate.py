@@ -122,7 +122,7 @@ def _product_key(i: Install, c: Content) -> str:
 
 
 def _records(i: Install, key: str, c: Content) -> list[dict]:
-    recs = c.records.get((i.ecosystem, key)) or []
+    recs = c.of(i.ecosystem, key, i.names)
     if i.ecosystem == "Windows" and (hot := hotpatch_track(c.records.get((i.ecosystem, key + HOTPATCH)) or [], i.version)):
         recs = [r for r in recs if not set(r["aliases"]) & hot[0]] + hot[1]
     return [r for r in recs if not r.get("withdrawn")]
@@ -262,7 +262,8 @@ def _carry_forward(verdicts: list[Verdict], prior, inv: Inventory | None = None,
     if not unanswered:
         return []
     gone = {(v.ecosystem, v.product) for v in verdicts if v.outcome == Outcome.NOT_APPLICABLE}
-    held, full = None, {}  # each built only when needed: most scans answer every finding, and an old agent's sources are never read in full
+    held: dict | None = None  # installed product -> the binaries its notices may name (Install.names)
+    full: dict[str, bool] = {}  # each built only when needed: most scans answer every finding, and an old agent's sources are never read in full
     out = []
     for eco, product, vuln in unanswered:
         if (eco in ("Windows", msproducts.ECOSYSTEM, winapps.ECOSYSTEM, apple.ECOSYSTEM, macapps.ECOSYSTEM, *sbom.ECOSYSTEMS) or linux(eco)) and (eco, product) not in gone:
@@ -271,9 +272,12 @@ def _carry_forward(verdicts: list[Verdict], prior, inv: Inventory | None = None,
             if inv and eco not in full:
                 full[eco] = _read_in_full(inv, eco)
             if full.get(eco) and held is None:
-                held = {(i.ecosystem, k) for i in (*installs(inv), *app_installs(inv)) for k in i.keys}
+                held = defaultdict(tuple)
+                for i in (*installs(inv), *app_installs(inv)):
+                    for k in i.keys:
+                        held[i.ecosystem, k] += i.names
             os_known = eco != "Windows" or any(e == "Windows" for e, _ in held or ())  # an OS name MSRC doesn't map isn't an upgrade
-            recs = c.records.get((eco, product), []) if c else []
+            recs = c.of(eco, product, held.get((eco, product), ()) if held else ()) if c else []
             if full.get(eco) and (eco, product) not in held and os_known:
                 out.append(Verdict(f"{vuln}/{product}", family, eco, product, Outcome.NOT_APPLICABLE, vuln_id=vuln, reason="removed"))
             elif full.get(eco) and recs and not any(canonical_id(r) == vuln and not r.get("withdrawn") for r in recs):
@@ -372,11 +376,11 @@ def _evaluate_linux(inv: Inventory, c: Content, prior) -> list[Verdict]:
     else:
         found = installs(inv) if db.state == "ok" else []
         for i in found:
-            if c.records.get((eco, i.keys[0])):  # a package no advisory names isn't a check, just inventory
+            if any(c.records.get((eco, n)) for n in (i.keys[0], *i.names)):  # a package no advisory names isn't a check, just inventory
                 out += _judge(inv, i, c)
         if db.state == "ok":
             out = _kernels(inv, found, out, eco)
-        held = {i.keys[0] for i in found}
+        held = {n for i in found for n in (i.keys[0], *i.names)}
         out += [v for k in sorted(c.universe) if (v := _absent_or_blocked(k, "distro", eco, k, k in held, db))]
     if eol := _end_of_life(inv, c, eco):
         if eol.outcome == Outcome.VULNERABLE:

@@ -40,7 +40,8 @@ def _vector(rec: dict) -> dict[str, str]:
 
 
 def _vectors(content: Content) -> dict[tuple[str, str, str], dict]:
-    return {(e, k, canonical_id(r)): _vector(r) for (e, k), recs in content.records.items() for r in recs}
+    out = {(e, k, canonical_id(r)): _vector(r) for (e, k), recs in content.records.items() for r in recs}
+    return out | {(e, k, canonical_id(r)): _vector(r) for (e, k, _), names in content.names.items() for r in content.of(e, k, names)}
 
 
 def _stage(v: Verdict, vec: dict) -> tuple[str, str] | None:

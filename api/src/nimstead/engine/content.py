@@ -16,6 +16,7 @@ from nimstead.db import Advisory, Cvss, Kev
 from nimstead.engine.collection import Inventory, app_installs, installs, linux
 from nimstead.match import normalize_ecosystem
 from nimstead.scan import HOTPATCH
+from nimstead.versions import comparator_for, sort_key
 
 ECOSYSTEMS = ("Windows", msproducts.ECOSYSTEM, winapps.ECOSYSTEM)
 
@@ -36,10 +37,33 @@ class Content:
     # Linux only: NVD's CVSS vectors, for an attack path's stage when the distro's advisory carries none (Debian's rarely do).
     # Windows content leaves it empty, so its versions and reports don't move (DECISIONS 167)
     vectors: dict[str, str] = field(default_factory=dict, compare=False, repr=False)
+    names: dict[tuple[str, str, str], tuple[str, ...]] = field(default_factory=dict, compare=False, repr=False)  # (ecosystem, source, version) -> Install.names
+
+    def of(self, eco: str, key: str, names: tuple[str, ...] = ()) -> list[dict]:
+        """The records that bear on product `key` as installed: its own and, where the distro names binaries, those of the
+        installed ones (Install.names), read as the product's. Each notice once, by the installed binary's entry, whose
+        version is what's installed (perl builds perl-Errno 1.30); the latest fix where two binaries' entries differ."""
+        own = self.records.get((eco, key)) or []
+        if not any(self.records.get((eco, n)) for n in names if n != key):
+            return own
+        if (out := self.memo.get(("engine", "of", eco, key, names))) is None:
+            order = sort_key(comparator_for(eco))
+
+            def fixes(r):
+                return sorted((order(e["fixed"]) for a in r["affected"] for g in a.get("ranges", []) for e in g.get("events", []) if "fixed" in e), reverse=True)
+            best: dict[str, tuple] = {}
+            for binary, recs in ((False, own), *((True, self.records.get((eco, n)) or []) for n in names)):
+                for r in recs:
+                    rank = (not r.get("withdrawn"), binary, fixes(r))  # a live entry before one a correction dropped
+                    if r["id"] not in best or rank > best[r["id"]][0]:
+                        best[r["id"]] = (rank, r)
+            out = self.memo["engine", "of", eco, key, names] = [
+                r | {"affected": [a | {"package": a["package"] | {"name": key}} for a in r["affected"]]} for _, (_, r) in sorted(best.items())]
+        return out
 
     @classmethod
     def make(cls, records: dict, kev=(), cvss: dict | None = None, feeds=None, universe=(), eol: dict | None = None,
-             memo: dict | None = None, vectors: dict | None = None, vector_eco: str | None = None) -> Content:
+             memo: dict | None = None, vectors: dict | None = None, vector_eco: str | None = None, names: dict | None = None) -> Content:
         """Return a sorted Content snapshot with a hash-derived version.
 
         records maps (ecosystem, product) tuples to OSV dictionaries with id keys. kev and universe
@@ -68,7 +92,7 @@ class Content:
             u = memo["engine", "udigest", universe] = hashlib.sha256(json.dumps(sorted(universe)).encode()).hexdigest()
         body = json.dumps({"app": updates.current_version(), "records": digests, "feeds": sorted(feeds),
                            "universe": u if universe else None, "eol": eol}, sort_keys=True, default=str)
-        return cls(out, kev, cvss, feeds, f"{newest or 'none'}.{hashlib.sha256(body.encode()).hexdigest()[:12]}", universe, eol, memo, vectors or {})
+        return cls(out, kev, cvss, feeds, f"{newest or 'none'}.{hashlib.sha256(body.encode()).hexdigest()[:12]}", universe, eol, memo, vectors or {}, names or {})
 
 
 def cves(records: list[dict]) -> set[str]:
@@ -90,7 +114,8 @@ def load(s: Session, inv: Inventory, cache: dict | None = None) -> Content:
     those read here are added; engine-only entries use 3-tuple `("engine", ...)` keys so they can't collide with rescan's.
     Return Content with feed-coverage and lifecycle metadata. Does not write; database errors propagate."""
     cache = {} if cache is None else cache
-    wanted = {(i.ecosystem, k) for i in installs(inv) for k in i.keys}
+    found = installs(inv)
+    wanted = {(i.ecosystem, k) for i in found for k in (*i.keys, *i.names)}
     wanted |= {(e, k + HOTPATCH) for e, k in wanted if e == "Windows"}
     apps = {(i.ecosystem, i.keys[0]) for i in app_installs(inv)}
     wanted |= apps
@@ -140,4 +165,4 @@ def load(s: Session, inv: Inventory, cache: dict | None = None) -> Content:
     eol = _once(cache, ("engine", "eol", distro), lambda: s.scalar(select(Advisory.record).where(Advisory.ecosystem == "EOL", Advisory.package == cycle[0])) if cycle else None)
     vectors = {c: v for k in records if k[0] == distro for c, v in cache.get(("engine", "vec", *k), {}).items()}
     return Content.make(records, kev, cvss, loaded | ({distro} if universe else set()), universe, (eol or {}).get("cycles"), memo=cache,
-                        vectors=vectors, vector_eco=distro)
+                        vectors=vectors, vector_eco=distro, names={(i.ecosystem, i.keys[0], i.version): i.names for i in found if i.names})

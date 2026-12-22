@@ -107,6 +107,7 @@ class Install:
     read_directly: bool = False
     comparable: bool = True  # False: recognised, with a version or track we refuse to compare
     kernel: str | None = None  # a kernel install: "running" or "not-running"; "" when the running kernel isn't known (R7.7)
+    names: tuple[str, ...] = ()  # the installed binaries, where the distro's advisories may name those (BY_BINARY)
 
 
 @dataclass
@@ -302,14 +303,19 @@ def _runs(mgr: str, name: str, version: str, release: str) -> bool:
     return bool(m) and name == f"linux-{m[3]}" and version == f"{m[1]}-r{m[2]}"
 
 
+BY_BINARY = ("AlmaLinux:", "Rocky Linux:")  # their notices name the binary package, for some sources never the source (DECISIONS 204)
+
+
 def linux_installs(inv: Inventory) -> list[Install]:
     """One install per source package and version: binaries built together are judged once, a half-finished upgrade twice (T19).
     Matched by source name and version, as distro advisories are (DECISIONS 3, 84); without a source version, the binary's own.
+    On AlmaLinux and Rocky also by the names of the binaries installed at that version (DECISIONS 204).
     inv supplies packages, ecosystem and kernel facts. This maps rows without checking
     collection status. Does not modify inv. Malformed package rows can raise KeyError or TypeError."""
     eco, mgr, running = normalize_ecosystem(inv.ecosystem), manager(inv.ecosystem), inv.facts.get("kernel_release")
     sbom_doc = inv.kind == "application"  # an image's SBOM: what was built, graded as SBOM evidence, not a reading (DECISIONS 142)
     groups: dict[tuple[str, str], list[str]] = {}
+    binaries: dict[tuple[str, str], set[str]] = {}
     kernels, live = set(), set()
     for p in inv.packages:
         if p.get("ecosystem") != inv.ecosystem:  # jars found on disk are another ecosystem, judged by rescan
@@ -317,6 +323,8 @@ def linux_installs(inv: Inventory) -> list[Install]:
         sv = p.get("source_version")
         key = (p.get("source") or p["name"], sv or p["version"])
         groups.setdefault(key, []).append(f"{p['name']} {p['version']}" if sv else p["name"])  # the binary's own version, shown
+        if eco.startswith(BY_BINARY):
+            binaries.setdefault(key, set()).add(p["name"])
         if _KERNEL[mgr].fullmatch(p["name"]):
             kernels.add(key)
             if isinstance(running, str) and _runs(mgr, p["name"], p["version"], running):
@@ -326,12 +334,13 @@ def linux_installs(inv: Inventory) -> list[Install]:
         state = None
         if (src, ver) in kernels:
             state = "running" if (src, ver) in live else "not-running" if isinstance(running, str) else ""
+        bins = tuple(sorted(binaries.get((src, ver), ())))
         shown = ", ".join(sorted(names)[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
         if sbom_doc:
             when = f", received {inv.sbom['received'][:10]}" if inv.sbom and inv.sbom.get("received") else ""
-            out.append(Install("distro", eco, (src,), ver, f"{src} {ver}", f"SBOM components{when}: {shown}", "sbom", kernel=state))
+            out.append(Install("distro", eco, (src,), ver, f"{src} {ver}", f"SBOM components{when}: {shown}", "sbom", kernel=state, names=bins))
         else:
-            out.append(Install("distro", eco, (src,), ver, f"{src} {ver}", f"{mgr} database: {shown}", "package_db", True, kernel=state))
+            out.append(Install("distro", eco, (src,), ver, f"{src} {ver}", f"{mgr} database: {shown}", "package_db", True, kernel=state, names=bins))
     return out
 
 

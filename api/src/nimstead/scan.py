@@ -339,11 +339,12 @@ def _held_open(key: tuple, index: tuple[dict, set] | None, asset: Asset) -> str 
     return REASONS[reason][0]
 
 
-def _live_by_id(c, product: tuple) -> dict:
-    """A product's live advisory records by canonical id, built once per feed pass (`c.memo`), not once per finding per host."""
-    if (out := c.memo.get(("scan", "by_id", *product))) is None:
-        out = c.memo["scan", "by_id", *product] = defaultdict(list)
-        for r in c.records.get(product, []):
+def _live_by_id(c, product: tuple, names: tuple = ()) -> dict:
+    """A product's live advisory records by canonical id, built once per feed pass (`c.memo`), not once per finding per host.
+    `names`: the installed binaries its notices may name (Content.of)."""
+    if (out := c.memo.get(("scan", "by_id", *product, names))) is None:
+        out = c.memo["scan", "by_id", *product, names] = defaultdict(list)
+        for r in c.of(*product, names):
             if not r.get("withdrawn"):
                 out[canonical_id(r)].append(r)
     return out
@@ -383,12 +384,13 @@ def _engine(s: Session, asset: Asset, pkgs: list, matches: list, seen: set, prio
             vs = sorted(vs, key=lambda v: winapps.appver_parts(v.version))
             also[key] = {o.version: o.fixed for o in vs[1:]}
         v = vs[0]
-        recs = _live_by_id(c, key[:2]).get(key[2]) or []
-        if (facts := c.memo.get(("scan", "facts", key, v.version))) is None:  # hosts on one version share the answer: read once per pass
-            if (dated := c.memo.get(("scan", "notices", *key[:2]))) is None:
-                dated = c.memo["scan", "notices", *key[:2]] = notices(c.records.get(key[:2], []))
-            facts = c.memo["scan", "facts", key, v.version] = (*vendor_facts(key[0], recs, dated.get(key[2], ()), v.version),
-                                                               fix_held(recs, c.memo.get(("engine", "held", *key[:2]), {})))
+        names = c.names.get((*key[:2], v.version), ())
+        recs = _live_by_id(c, key[:2], names).get(key[2]) or []
+        if (facts := c.memo.get(("scan", "facts", key, v.version, names))) is None:  # hosts on one version share the answer: read once per pass
+            if (dated := c.memo.get(("scan", "notices", *key[:2], names))) is None:
+                dated = c.memo["scan", "notices", *key[:2], names] = notices(c.of(*key[:2], names))
+            held = {i: at for n in (key[1], *names) for i, at in c.memo.get(("engine", "held", key[0], n), {}).items()}
+            facts = c.memo["scan", "facts", key, v.version, names] = (*vendor_facts(key[0], recs, dated.get(key[2], ()), v.version), fix_held(recs, held))
         matches.append((key, key[0], key[1], v.version, Match(key[2], sorted(r["id"] for r in recs) or [key[2]], v.fixed, v.summary or "",
                                                              recs[0] if recs else {}, *facts)))
     return matches, also, verdicts

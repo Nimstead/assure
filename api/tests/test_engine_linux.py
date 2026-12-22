@@ -7,7 +7,7 @@ from sqlalchemy import select
 from test_api import user
 from test_engine import one
 
-from nimstead import engine
+from nimstead import engine, remediate
 from nimstead.db import Advisory, Asset, Finding, InstalledPackage, make_sessionmaker
 from nimstead.engine import parity, report
 from nimstead.engine.collection import Inventory, valid_document
@@ -87,6 +87,59 @@ def test_t11_rpm_backport_and_t19_a_half_finished_upgrade_is_two_installs():
                                                                                   ("openssl 1:3.0.7-28.el9", Outcome.NOT_VULNERABLE)}
     assert all(v.outcome == Outcome.NOT_VULNERABLE for v in vs if v.vuln_id == "CVE-2026-2")
     assert one(vs, vuln_id="CVE-2026-1", outcome=Outcome.VULNERABLE).source == "AlmaLinux"
+
+
+# ---- DECISIONS 204: AlmaLinux and Rocky often name the binary package. Names, versions and fixes below are from their real notices.
+
+def rlsa(nid, cve, fixes, eco=ALMA, **more):
+    """One notice as it is stored: a record per package it names."""
+    return [{"id": nid, "upstream": [cve], "modified": "2026-10-20T00:00:00Z", "summary": "Important: x security update", **more,
+             "affected": [{"package": {"ecosystem": eco, "name": n}, "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": f}]}]}]}
+            for n, f in fixes.items()]
+
+
+KRB = [pkg("krb5-libs", "0:1.19.1-15.el9_0", "krb5"), pkg("krb5-workstation", "0:1.19.1-15.el9_0", "krb5")]
+KRB_FIX = rlsa("ALSA-2022:8637", "CVE-2022-42898", {n: "1.19.1-24.el9_1" for n in ("krb5-devel", "krb5-libs", "krb5-server", "krb5-workstation")})
+
+
+def test_a_notice_that_names_only_installed_binaries_is_judged_once_under_their_source():
+    vs = run(ldoc(*KRB, eco=ALMA), lcontent(*KRB_FIX, eco=ALMA))
+    v = one(vs, vuln_id="CVE-2022-42898")
+    assert (v.product, v.outcome, v.fixed, v.instance) == ("krb5", Outcome.VULNERABLE, "1.19.1-24.el9_1", "krb5 0:1.19.1-15.el9_0")
+    assert {v.product for v in vs if v.outcome == Outcome.NOT_APPLICABLE} == {"krb5-devel", "krb5-server"}  # what is installed isn't called absent
+    fixed = [dict(p, version="0:1.19.1-24.el9_1") for p in KRB]
+    assert one(run(ldoc(*fixed, eco=ALMA), lcontent(*KRB_FIX, eco=ALMA)), vuln_id="CVE-2022-42898").outcome == Outcome.NOT_VULNERABLE
+
+
+def test_a_binary_with_its_own_version_is_judged_by_its_own_entry():
+    """perl 5.32.1 builds perl-Errno as 1.30, and a notice gives each its own fix: 1.30 is never compared with 5.32."""
+    c = lcontent(*rlsa("ALSA-2024:2228", "CVE-2023-47038", {"perl": "4:5.32.1-481.el9", "perl-Errno": "1.30-481.el9", "perl-interpreter": "4:5.32.1-481.el9"}), eco=ALMA)
+    new = (pkg("perl-Errno", "0:1.30-481.el9", "perl"), pkg("perl-interpreter", "4:5.32.1-481.el9", "perl"))
+    assert {v.outcome for v in run(ldoc(*new, eco=ALMA), c) if v.vuln_id} == {Outcome.NOT_VULNERABLE}
+    old = run(ldoc(pkg("perl-Errno", "0:1.30-480.el9", "perl"), new[1], eco=ALMA), c)
+    assert {(v.instance, v.outcome, v.fixed) for v in old if v.ecosystem == ALMA and v.vuln_id} == {("perl 0:1.30-480.el9", Outcome.VULNERABLE, "1.30-481.el9"),
+                                                                            ("perl 4:5.32.1-481.el9", Outcome.NOT_VULNERABLE, "4:5.32.1-481.el9")}
+
+
+def test_two_binaries_of_one_source_with_different_fixes_take_the_later():
+    c = lcontent(*rlsa("ALSA-1", "CVE-2026-1", {"krb5-libs": "1.19.1-20.el9", "krb5-workstation": "1.19.1-24.el9"}), eco=ALMA)
+    assert one(run(ldoc(*KRB, eco=ALMA), c), vuln_id="CVE-2026-1").fixed == "1.19.1-24.el9"
+
+
+def test_an_entry_dropped_from_a_notice_never_hides_a_live_one():
+    """A correction can withdraw a notice for one package and keep it for another (feeds.sync_osv)."""
+    libs, tools = rlsa("ALSA-1", "CVE-2026-1", {"krb5-libs": "1.19.1-24.el9", "krb5-workstation": "1.19.1-24.el9"})
+    source = rlsa("ALSA-1", "CVE-2026-1", {"krb5": "1.19.1-24.el9"})[0]
+    gone = {"withdrawn": "2026-12-01T00:00:00Z"}
+    for recs in ((libs | gone, tools), (libs, tools | gone), (libs | gone, tools | gone, source)):
+        assert one(run(ldoc(*KRB, eco=ALMA), lcontent(*recs, eco=ALMA)), vuln_id="CVE-2026-1").outcome == Outcome.VULNERABLE
+    assert not [v for v in run(ldoc(*KRB, eco=ALMA), lcontent(libs | gone, tools | gone, eco=ALMA)) if v.vuln_id == "CVE-2026-1"]
+
+
+def test_only_almalinux_and_rocky_match_by_binary_name():
+    """Debian's advisories name sources: a record that happens to carry a binary's name is another package's."""
+    vs = run(ldoc(*SSL), lcontent(deb("CVE-2026-1", "libssl3t64", "9.9-1")))
+    assert not [v for v in vs if v.vuln_id == "CVE-2026-1"]
 
 
 # Debian 13, from the first real run: util-linux 2.41-5 builds bsdutils as 1:2.41-5 and login as 1:4.16.0-2+really2.41-5
@@ -424,6 +477,46 @@ def test_each_products_advisory_ids_are_its_own_within_one_feed_pass():
     c = Content.make({ssl: [{"id": "DSA-1", "aliases": ["CVE-2026-1"]}], curl: [{"id": "DSA-2", "aliases": ["CVE-2026-1"]}]})
     assert [r["id"] for r in _live_by_id(c, ssl)["CVE-2026-1"]] == ["DSA-1"]
     assert [r["id"] for r in _live_by_id(c, curl)["CVE-2026-1"]] == ["DSA-2"]  # one CVE, two packages: never the first one's records
+
+
+def _rpm_host(c, name, *pkgs, eco=ALMA):
+    token = c.post("/api/enroll-tokens").json()["token"]
+    r = c.post("/api/agent/enroll", json={"token": token, "hostname": name, "ecosystem": eco}).json()
+    h = {"Authorization": f"Bearer {r['agent_key']}"}
+    d = ldoc(*pkgs, eco=eco) | {"hostname": name}
+    assert c.post("/api/agent/inventory", headers=h, json=d).status_code == 200
+    return r["asset_id"], h
+
+
+def test_findings_from_binary_named_notices_open_once_with_their_facts_and_close_when_fixed(env):
+    """Two hosts in one feed pass, each with other binaries of one source: neither gets the other's answer."""
+    rocky = "Rocky Linux:9"
+    s = make_sessionmaker(env)()
+    for r in (*rlsa("RLSA-2022:8637", "CVE-2022-42898", {"krb5-libs": "0:1.19.1-24.el9_1", "krb5-server": "0:1.19.1-24.el9_1"}, rocky, published="2022-11-28T00:00:00Z"),
+              *rlsa("RLSA-2024:1", "CVE-2024-1", {"krb5-server": "0:1.19.1-30.el9"}, rocky)):
+        s.add(Advisory(id=r["id"], ecosystem=rocky, package=r["affected"][0]["package"]["name"], modified=r["modified"], record=r))
+    s.commit()
+    c = user(env)
+    libs, h = _rpm_host(c, "libs", KRB[0], eco=rocky)
+    server, _ = _rpm_host(c, "server", KRB[0], pkg("krb5-server", "0:1.19.1-15.el9_0", "krb5"), eco=rocky)
+    from nimstead.scan import rescan
+    cache = {}
+    for aid in (libs, server, libs):
+        rescan(s, s.get(Asset, aid), inventory_received=False, cache=cache)
+
+    def found(aid, status="open"):
+        s.expire_all()
+        return {f.vuln_id: (f.package, f.fixed_version, f.advisory_ids, str(f.released), f.vendor_severity)
+                for f in s.scalars(select(Finding).where(Finding.asset_id == aid, Finding.status == status))}
+    krb = ("krb5", "0:1.19.1-24.el9_1", ["RLSA-2022:8637"], "2022-11-28", "important")
+    assert found(libs) == {"CVE-2022-42898": krb}
+    assert found(server) == {"CVE-2022-42898": krb, "CVE-2024-1": ("krb5", "0:1.19.1-30.el9", ["RLSA-2024:1"], "None", "important")}
+    job = remediate.plan(s, s.get(Asset, server), rocky, "krb5", "a@example.com")  # the whole source, as before
+    assert {p["name"] for p in job.packages} == {"krb5-libs", "krb5-server"} and job.summary.startswith("Upgrade krb5 to 0:1.19.1-30.el9 ")
+    assert remediate._needed(s, job, remediate.comparator_for(rocky)) == ("0:1.19.1-30.el9", {"krb5-libs", "krb5-server"})  # what a canary must reach
+    s.rollback()
+    _post(c, h, ldoc(dict(KRB[0], version="0:1.19.1-24.el9_1"), eco=rocky) | {"hostname": "libs"})
+    assert found(libs) == {} and set(found(libs, "resolved")) == {"CVE-2022-42898"}
 
 
 # ---- phase 4 of tasks/plan-engine-findings.md: a finding closes only on evidence

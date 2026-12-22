@@ -30,7 +30,7 @@ M three to five.
   - Verify: `test_match.py`, `test_lifecycle.py`, `test_feeds.py`; T1's script again, counts written here.
   - Files: `api/src/nimstead/match.py`, `api/tests/test_match.py`, `api/tests/test_feeds.py`. Depends on: T1.
 
-- [ ] **T3 AlmaLinux and Rocky match by installed binary name too** (M; F2). `Install` carries the installed binaries;
+- [x] **T3 AlmaLinux and Rocky match by installed binary name too** (M; F2). `Install` carries the installed binaries;
   `content.load` reads their records; one helper gives a source's records for this host, used by judging, carry-forward
   and `scan._engine`.
   - Acceptance: `krb5-libs` and `python3-libs` below their fix open findings under `krb5` and `python3.9`, each CVE once,
@@ -226,6 +226,8 @@ that day's OSV data. The images are older builds, so there is something to find;
 
 - Both SLES hosts report the names the plan folds, so nothing to ask.
 - **After T2:** SLES 15 SP7 0 -> 115 findings. SLES 16.0: the newest image is fully patched (0 of 1,243 notices), so the
-  script now reads its oldest build, 16.0-6.20: see `last_run_rpm_names.json`.
+  script now reads its oldest build, 16.0-6.20: 0 -> 81.
+- **After T3:** AlmaLinux 9.2 147 -> 194 (the other 15 missed notices are for CVEs it already had, or fixes it has),
+  Rocky 9.2 159 -> 164. No finding was lost, and both SLES hosts are identical.
 - T2 also folds "High Availability Extension 16.x": its 36 notices name packages (pacemaker) no other SLES 16 name covers.
 - No notice gives two binaries of one source different fixes (plan check 2), on AlmaLinux or Rocky.

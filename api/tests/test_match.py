@@ -94,6 +94,9 @@ def test_advisory_text_is_cut_at_a_word_with_an_ellipsis():
     assert len(out) <= 201 and out.endswith("word…") and "  " not in out
 
 
+SOURCE = {"krb5-libs": "krb5", "python3": "python3.9"}  # AlmaLinux names the binary, a host reports its source too (DECISIONS 204)
+
+
 @pytest.mark.parametrize("d,version,want", list(_cases()))
 def test_the_engine_agrees_with_osv_oracle(d, version, want):
     """The same outside answer, through the engine's own path (installs, product keys, grouping by CVE), not only match_package.
@@ -104,7 +107,7 @@ def test_the_engine_agrees_with_osv_oracle(d, version, want):
     from nimstead.engine.model import Outcome
     from nimstead.match import normalize_ecosystem
     eco, name = d["ecosystem"], d["name"]
-    pkg = {"ecosystem": eco, "name": name, "version": version, "source": name if linux(eco) else None}
+    pkg = {"ecosystem": eco, "name": name, "version": version, "source": SOURCE.get(name, name) if linux(eco) else None}
     if linux(eco):
         inv = Inventory.from_doc({"hostname": "oracle", "ecosystem": eco, "agent_version": "0.6.7", "collected_at": "2026-11-09T00:00:00Z", "packages": [pkg],
                                   "collection": {"v": 1, "sources": {"os_release": {"state": "ok", "count": 1}, "package_db": {"state": "ok", "count": 1, "exit": 0}}}})

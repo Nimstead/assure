@@ -368,7 +368,7 @@ def test_update_sh_remembers_a_rolled_back_release_through_a_later_refusal(tmp_p
 # Docker, faked: $SIM/app and $SIM/feeds name the version each container runs, $SIM/db is the database. 0.9.2 migrates it, which
 # 0.9.1 can't start on, and $SIM/oid its id. KILL="before|after TEXT": kill update.sh with $SIG at the first command with TEXT in it.
 # DOWN=1: no Docker daemon ("compose version" works without one). FAIL=TEXT: commands with TEXT in them fail and do nothing.
-# $SIM/slow: how many more health checks go unanswered while the app starts.
+# $SIM/slow: how many more health checks go unanswered while the app starts. $SIM/restarting: how many "exec app true" fail first.
 FAKE_DOCKER = r"""#!/bin/sh
 [ "$*" != "compose version" ] || exit 0
 [ -z "$DOWN" ] || { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
@@ -394,6 +394,10 @@ act() {
       [ -f "$SIM/app" ] && [ "$(cat "$SIM/app")" != "$BROKEN" ] || exit 1
       case "$(cat "$SIM/app")" in 0.9.1) ! grep -q migrated "$SIM/db" || exit 1 ;; esac
       case "$*" in *"'$(cat "$SIM/app")'"*) ;; *) exit 1 ;; esac ;;
+    *" exec -T app true")
+      N=$(cat "$SIM/restarting" 2>/dev/null || echo 0)
+      [ "$N" = 0 ] || { echo $((N - 1)) > "$SIM/restarting"; exit 1; }
+      [ -f "$SIM/app" ] ;;
     *" exec -T app "*) [ -f "$SIM/app" ] ;;
   esac
 }
@@ -468,7 +472,7 @@ def host(tmp_path):
             f.write(row + "\n")
 
     return SimpleNamespace(run=run, state=state, gathers=gathers, sim=sim, repo=repo, git=git, marker=repo / "deploy" / ".update-state",
-                           last=lambda: json.loads((repo / "deploy" / "last-update.json").read_text()))
+                           last=lambda: json.loads(f.read_text()) if (f := repo / "deploy" / "last-update.json").exists() else {"outcome": None})
 
 
 @needs_sh
@@ -603,14 +607,16 @@ def test_update_sh_keeps_a_new_version_someone_started_after_a_failed_rollback(h
 
 
 @needs_sh
-@pytest.mark.parametrize("phase, slow", [("rollback", 1), ("started", 4)])
-def test_update_sh_gives_a_new_version_time_to_start_before_it_rolls_back(host, phase, slow):
-    """After a reboot the database answers before the app does: one unanswered check then is no verdict on weeks of data."""
+@pytest.mark.parametrize("phase, slow, restarting", [("rollback", 1, 0), ("rollback", 0, 3), ("started", 4, 0)])
+def test_update_sh_gives_a_new_version_time_to_start_before_it_rolls_back(host, phase, slow, restarting):
+    """After a reboot the database answers before the app does, which stops and is restarted until then: one unanswered check
+    is no verdict on weeks of data."""
     r = host.run(broken="0.9.2", fail="pg_restore") if phase == "rollback" else host.run(kill="after up -d app")
     assert r.returncode != 0 and host.marker.read_text().startswith(phase + " ")
     (host.sim / "app").write_text("0.9.2\n", newline="\n")
     host.gathers("weeks-of-inventories")
     (host.sim / "slow").write_text(f"{slow}\n", newline="\n")
+    (host.sim / "restarting").write_text(f"{restarting}\n", newline="\n")
     r = host.run()
     assert r.returncode == 0 and host.state() == UPDATED | {"db": ["data", "migrated", "weeks-of-inventories"]}, r.stdout + r.stderr
 

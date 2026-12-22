@@ -159,6 +159,14 @@ unchanged() {  # unchanged WHY: the new version never ran. The old one goes on w
   refuse "$TARGET" "$1; $CUR is running again, unchanged"
 }
 
+runs() {  # the app's container runs; for a minute, as Docker waits that long before it restarts one that stopped (no database yet)
+  i=0
+  until $DC exec -T app true >/dev/null 2>&1; do
+    i=$((i + 1))
+    [ "$i" -lt 12 ] || return 1
+    sleep 5
+  done
+}
 healthy() {  # healthy VERSION [TRIES]: /api/health answers ok for exactly that version
   i=0
   while [ "$i" -lt "${2:-$HEALTH_TRIES}" ]; do
@@ -293,7 +301,7 @@ if [ -e "$STATE" ]; then
   RECOVER=1
   ERR="the rollback from $NEW hadn't finished"
   # A version that runs and answers keeps its database, as it may have added to it for weeks. After a reboot that takes a while
-  if [ "$PHASE" = rollback ] && $DC exec -T app true >/dev/null 2>&1; then
+  if [ "$PHASE" = rollback ] && runs; then
     n=0  # not i: healthy counts with that one
     while [ "$PHASE" = rollback ] && [ "$n" -lt "$HEALTH_TRIES" ]; do
       n=$((n + 1))
@@ -311,7 +319,7 @@ if [ -e "$STATE" ]; then
     stopping)
       old_again || die "couldn't start $CUR again"
       # its containers are the new version's if that one did run and someone has checked this one out by hand since
-      healthy "$CUR" || die "$CUR was started, but doesn't answer as $CUR. If $NEW runs, check that out (git checkout --force $COMMIT)"
+      healthy "$CUR" || die "$CUR was started, but doesn't answer as $CUR. If $NEW runs, check that out (git checkout --force $COMMIT); to go back to $CUR and the backup, see docs/how-to/upgrade-server.md"
       [ "$(last outcome)" = rolled_back ] || status refused "$NEW" "the update was cut short before $NEW started; $CUR is running again, unchanged"
       unmark
       echo "$CUR is running again, unchanged." ;;

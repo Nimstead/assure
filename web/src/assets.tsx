@@ -8,6 +8,7 @@ import { Alert, btnPrimary, btnQuiet, chip, ConfirmDialog, CopyBlock, dialogBox,
 import clsx from "clsx";
 import { ExternalTargets } from "./targets";
 import { AttackPathsSummary, MachinePaths } from "./paths";
+import { hostList } from "./planfix";
 
 type AssetPatch = Partial<Pick<Asset, "criticality" | "internet_facing" | "directory_source" | "ring" | "health_units">> & { owner?: string };  // owner "" = none
 const LEVELS: Criticality[] = ["low", "medium", "high", "critical"];
@@ -87,7 +88,8 @@ export function AssetsPage() {
           <MachineList assets={q.data.filter((a) => MACHINE_KINDS.includes(a.kind))} saved={patch.isPending ? "" : saved} failed={failed}
             reranked={!patch.variables || Object.keys(patch.variables).some((k) => k !== "id" && k !== "owner")}
             undo={last ? () => { const { id, p } = last; setLast(null); patch.mutate({ id, ...p }); } : undefined}
-            onPatch={(id, p) => { setSaved(""); setFailed(null); patch.mutate({ id, ...p }); }} onDelete={(a) => { del.reset(); setTarget(a); }} />
+            onPatch={(id, p) => { setSaved(""); setFailed(null); patch.mutate({ id, ...p }); }}
+            onPatchAll={(cs) => { setSaved(""); setFailed(null); return Promise.allSettled(cs.map(({ a, p }) => patch.mutateAsync({ id: a.id, ...p }))); }} onDelete={(a) => { del.reset(); setTarget(a); }} />
         )}
       </>}
       {view === "internet" && q.data && <ExternalTargets targets={q.data.filter((a) => a.kind === "external")} onDelete={(a) => { del.reset(); setTarget(a); }} />}
@@ -596,9 +598,11 @@ export function filterAssets(assets: Asset[], text: string, on: Filter[], crit: 
     : sort === "seen" ? (x, y) => x.last_seen.localeCompare(y.last_seen) : (x, y) => urgency(y) - urgency(x) || x.hostname.localeCompare(y.hostname));
 }
 
+type Change = { a: Asset; p: AssetPatch };
+
 /** The fleet as one line per machine; editing happens in a drawer, or for several at once through the bulk bar. */
-function MachineList({ assets, saved, failed, onPatch, onDelete, undo, reranked }: {
-  assets: Asset[]; saved: string; failed: { id: string; message: string } | null; onPatch: (id: string, p: AssetPatch) => void; onDelete: (a: Asset) => void; undo?: () => void;
+function MachineList({ assets, saved, failed, onPatch, onPatchAll, onDelete, undo, reranked }: {
+  assets: Asset[]; saved: string; failed: { id: string; message: string } | null; onPatch: (id: string, p: AssetPatch) => void; onPatchAll: (cs: Change[]) => Promise<PromiseSettledResult<unknown>[]>; onDelete: (a: Asset) => void; undo?: () => void;
   reranked?: boolean;  // false after an owner-only change: no score reads the owner
 }) {
   const admin = useIsAdmin();
@@ -641,17 +645,27 @@ function MachineList({ assets, saved, failed, onPatch, onDelete, undo, reranked 
   const apps = pickedRows.filter((a) => a.kind !== "host").length;
   const allPicked = rows.length > 0 && rows.every((a) => picked.has(a.id));
   const [staged, setStaged] = useState<AssetPatch>({});
-  const [applied, setApplied] = useState<{ text: string; undo: { id: string; p: AssetPatch }[] } | null>(null);
+  const [applying, setApplying] = useState(false);
+  const [applied, setApplied] = useState<{ text: string; failed: string; undo: Change[] } | null>(null);
   const describe = (p: AssetPatch) => [p.owner && `owner ${p.owner}`, p.criticality && `criticality ${p.criticality}`, p.ring !== undefined && `ring ${p.ring === 0 ? "canary" : "broad"}`,
     p.internet_facing !== undefined && (p.internet_facing ? "internet-facing" : "not internet-facing")].filter(Boolean).join(", ");
-  const apply = () => {
-    // what each machine had before, so the whole change can be undone
-    const undo = pickedRows.map((a) => ({ id: a.id, p: before(a, staged) }));
+  /** Sends every change, waits for every answer, then says how many went through and names the machines that refused. */
+  const send = async (what: string, changes: Change[], undoAfter: (ok: Change[], refused: Change[]) => Change[]) => {
+    setApplying(true);
+    setApplied(null);
+    const answers = await onPatchAll(changes);
+    const ok = changes.filter((_, i) => answers[i]!.status === "fulfilled"), refused = changes.filter((c) => !ok.includes(c));
+    const why = [...new Set(answers.flatMap((r) => (r.status === "rejected" ? [(r.reason as Error).message] : [])))].join(" ");
+    setApplied({ text: ok.length ? `${what} on ${refused.length ? `${ok.length} of ` : ""}${plural(changes.length, "machine")}.` : "",
+      failed: refused.length ? `Not changed: ${hostList(refused.map((c) => c.a.hostname))}. ${why}` : "", undo: undoAfter(ok, refused) });
+    setApplying(false);
+    return !refused.length;
+  };
+  const apply = async () => {
     // ring and health units mean nothing for an application (no agent runs fixes there)
-    const forRow = (a: Asset) => (a.kind === "host" ? staged : { ...staged, ring: undefined });
-    pickedRows.forEach((a) => { const p = forRow(a); if (describe(p)) onPatch(a.id, p); });
-    setApplied({ text: `Set ${describe(staged)} on ${plural(pickedRows.length, "machine")}.`, undo });
-    setStaged({});
+    const changes = pickedRows.map((a) => ({ a, p: a.kind === "host" ? staged : { ...staged, ring: undefined } })).filter((c) => describe(c.p));
+    // c.a is each machine as it was before, so what changed can be undone
+    if (await send(`Set ${describe(staged)}`, changes, (ok) => ok.map(({ a, p }) => ({ a, p: before(a, p) })))) setStaged({});
   };
   const current = assets.find((a) => a.id === editing) ?? null;
   const bar = useRef<HTMLDivElement>(null);
@@ -743,14 +757,16 @@ function MachineList({ assets, saved, failed, onPatch, onDelete, undo, reranked 
             </select></label>
           <div className="ml-auto flex gap-2">
             <button className={btnQuiet} onClick={() => { setPicked(new Set()); setStaged({}); }}>Clear selection</button>
-            <button className={btnPrimary} disabled={!describe(staged)} onClick={apply}>Apply to {plural(picked.size, apps ? "asset" : "machine")}</button>
+            <button className={btnPrimary} disabled={applying || !describe(staged)} onClick={() => void apply()}>{applying ? "Applying…" : `Apply to ${plural(picked.size, apps ? "asset" : "machine")}`}</button>
           </div>
         </div>
       )}
       {applied && (
         <div className="flex flex-wrap items-center gap-3">
-          <Done className="text-muted">{applied.text}</Done>
-          <button className={btnQuiet} onClick={() => { applied.undo.forEach((u) => onPatch(u.id, u.p)); setApplied(null); }}>Undo</button>
+          {applied.text && <Done className="text-muted">{applied.text}</Done>}
+          <Alert error={applied.failed} />
+          {/* after an Undo, what's left to undo is what it didn't reach */}
+          {applied.undo.length > 0 && <button className={btnQuiet} onClick={() => void send("Undone", applied.undo, (_, refused) => refused)}>Undo</button>}
         </div>
       )}
       {rows.length === 0 ? (

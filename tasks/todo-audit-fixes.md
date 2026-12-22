@@ -173,7 +173,7 @@ M three to five.
   - Verify: `test_remediation_contracts.py`, `ux.test.tsx`, SQLite and PostgreSQL. Files: `app.py`, `remediation.tsx`, tests.
   - Depends on: T17 (same files).
 
-- [ ] **T19 Bulk edits say what really happened** (S; F11). `assets.tsx` waits for every answer.
+- [x] **T19 Bulk edits say what really happened** (S; F11). `assets.tsx` waits for every answer.
   - Acceptance: with one of two changes refused, the page says 1 of 2 and names the machine that failed; Undo covers only the
     ones that changed, and reports the same way.
   - Verify: `ux.test.tsx`. Files: `assets.tsx`, `ux.test.tsx`. Depends on: none.

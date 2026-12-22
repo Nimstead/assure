@@ -629,6 +629,45 @@ it("Findings: a deadline a few hours gone is overdue, and one later today is due
   expect(container).toHaveTextContent(/\(in 1 day\)$/);
 });
 
+it("Assets: a bulk edit waits for every answer, says which machine it failed on, and Undo covers the ones that changed", async () => {
+  const hosts = [{ ...HOST, id: "h1", hostname: "web-1", criticality: "medium" }, { ...HOST, id: "h2", hostname: "db-1", criticality: "medium" }];
+  const sent: [string, unknown][] = [], refused = new Set(["h2"]);
+  let answer = () => {};
+  const held = new Promise<void>((r) => { answer = r; });
+  serve({ "GET /api/assets": hosts, "GET /api/settings": {} });
+  const read = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    if (init?.method !== "PATCH") return read(url, init);
+    const id = String(url).split("/").at(-1)!;
+    sent.push([id, JSON.parse(String(init.body))]);
+    await held;
+    return refused.has(id) ? new Response(JSON.stringify({ detail: "The server is busy" }), { status: 503 }) : new Response("{}", { status: 200 });
+  });
+  wrap(<AssetsPage />);
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Select web-1" }));
+  await userEvent.click(screen.getByRole("checkbox", { name: "Select db-1" }));
+  const bar = screen.getByRole("region", { name: "Change selected machines" });
+  await userEvent.selectOptions(within(bar).getByRole("combobox", { name: "Criticality" }), "high");
+  await userEvent.click(within(bar).getByRole("button", { name: "Apply to 2 machines" }));
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(screen.queryByText(/^Set criticality high/)).toBeNull();  // nothing is claimed before the answers
+  expect(within(bar).getByRole("button", { name: "Applying…" })).toBeDisabled();
+  answer();
+  expect(await screen.findByText("Set criticality high on 1 of 2 machines.")).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("Not changed: db-1. The server is busy");
+
+  sent.length = 0;
+  refused.add("h1");
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Not changed: web-1. The server is busy"));
+  expect(screen.queryByText(/^Undone/)).toBeNull();
+  refused.clear();
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));  // the one it didn't reach can be tried again
+  expect(await screen.findByText("Undone on 1 machine.")).toBeInTheDocument();
+  expect(sent).toEqual([["h1", { criticality: "medium" }], ["h1", { criticality: "medium" }]]);  // never the machine that hadn't changed
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+});
+
 it("Assets: Undo puts back exactly what the change set, Directory source included", () => {
   const a = { ...HOST, directory_source: false, owner: null } as unknown as Asset;
   expect(before(a, { directory_source: true })).toEqual({ directory_source: false });

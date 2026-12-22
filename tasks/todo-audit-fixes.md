@@ -60,7 +60,7 @@ M three to five.
   - Files: `api/src/nimstead/feeds.py`, `api/tests/test_feeds.py`. Depends on: T3.
 
 ### Checkpoint A
-- [ ] Full API suite on SQLite and PostgreSQL; the live OSV comparison (`oracle.yml`'s commands) passes
+- [x] Full API suite on SQLite and PostgreSQL; the live OSV comparison (`oracle.yml`'s commands) passes
 - [x] AlmaLinux 9 findings compared with `dnf updateinfo list` on a real host, every difference explained
   - AlmaLinux 9.2, 2026-12-22: `dnf` lists 211 notices naming 443 CVEs; every one is covered by a finding (a notice's CVEs
     are one finding). One of ours isn't in its list: CVE-2026-41411 in vim, from a notice OSV carries.
@@ -199,7 +199,8 @@ M three to five.
   - Depends on: T20 (same file).
 
 ### Checkpoint D
-- [ ] Full API suite on SQLite and PostgreSQL; web tests, build and e2e
+- [x] Full API suite on SQLite and PostgreSQL; web tests, build and e2e
+  - 2026-12-22: 3,367 passed on SQLite and 3,342 on PostgreSQL 17 (before the last `update.sh` tests), 168 web tests, 25 e2e
 - [x] In a real browser on the 44,000-finding demo: Overdue, opening a group, a bulk edit, the Remediation page
   - 2026-12-22, on a copy: Overdue 199 in the list and in the groups; a group opens exactly its findings; no accessibility
     or layout problem at 1440 and 375. A bulk edit of 204 machines failed on 31: all were sent at once, and SQLite doesn't queue
@@ -213,7 +214,7 @@ M three to five.
   - Verify: `test_versions.py` plus the full suite. Files: `versions.py`, `app.py`, `tickets.py`, `engine/fleet.py`, test.
   - Depends on: phase 4.
 
-- [ ] **T23 Docs and notes** (S). CHANGELOG with the upgrade notes from the plan first, DECISIONS 204 to 206, STATUS, the
+- [x] **T23 Docs and notes** (S). CHANGELOG with the upgrade notes from the plan first, DECISIONS 204 to 206, STATUS, the
   agent, matching and API reference pages, and the public docs.
   - Verify: `python scripts/check_docs.py`, `scripts/check_pins.py`, `scripts/export_api_docs.py --check`. Depends on: T1 to T22.
 
@@ -221,9 +222,11 @@ M three to five.
   - Needs the owner's go-ahead for the push, the merge, the tag and the release gate.
 
 ### Checkpoint: complete
-- [ ] Every row of the plan's Coverage table is ticked or explained
-- [ ] A code review and a security review of the whole change, by reviewers who haven't seen each other's findings
-- [ ] What wasn't proven on a real host is listed in STATUS
+- [x] Every row of the plan's Coverage table is ticked or explained
+  - All 28 are built. Only T9's proof on a real Windows machine is missing (Checkpoint B)
+- [x] A code review and a security review of the whole change, by reviewers who haven't seen each other's findings
+  - 2026-12-22: what they found in this change is fixed; what is older is in STATUS under "Known"
+- [x] What wasn't proven on a real host is listed in STATUS
 
 ## T1 findings
 2026-12-22, `sandbox/rpm_names.py`: official base images run as disposable hosts, their own `rpm` and `/etc/os-release`,

@@ -65,16 +65,20 @@ All four evidence packs verified, with 6/6 controls met. On Alpine, the dry run 
   - Real AlmaLinux 9.2, Rocky Linux 9.2, SLES 15 SP7 and SLES 16.0 package lists against the live feed (`sandbox/last_run_rpm_names.json`). All 211 notices AlmaLinux's own `dnf` listed are covered; on Rocky 176 of 200, and OSV doesn't hold the other 24. The live OSV comparison passes (148).
   - `sandbox/sbx.py` on AlmaLinux 9 and Debian, rollback included, and the 6-hourly report from real systemd timers with fixes allowed.
   - The agent's tests on AlmaLinux 9's Python 3.9, except those that load the server's own modules.
+  - `deploy/update.sh` on real Compose (`sandbox/platform_update.py`): killed during the build, after the stop, after a broken release started and in the rollback; a failed restore; the documented restore by hand; the Docker daemon down.
+  - Full API suite: 3,367 passed on SQLite, 3,342 on PostgreSQL 17 (before the last tests of `update.sh` were added). 168 web tests, 25 Playwright e2e.
   - Overdue on 100,000 findings on PostgreSQL: 0.04 s. Pages in a real browser on the 44,000-finding demo at 1440 and 375, no accessibility problem.
   - Independent reviews: a code review and a security review of the whole change, each without sight of the other, and one each for the interrupted update and the proxy change. Each fault fixed has a test that failed first.
 - **Not proven yet:**
   - The Windows changes (restart flag, clock step, outcome text) on a real Windows machine: unit tests only, as this PC had no Windows image.
   - A complete single sign-on with a real provider in a browser since the header change, and Firefox and Safari.
+  - `deploy/update.sh` through a real power cut or reboot: kills and a stopped daemon only.
   - `sandbox/perf.py` on PostgreSQL and with 1,000 machines. On SQLite with 200, every page was faster than 0.21.0 and the hourly pass cost the same.
 - **Known, older, not fixed here:**
   - One machine's key can use a lot of server memory by reporting very many versions of one package (about 1.6 MB a version with the kernel's advisories).
   - A new server with no account yet accepts a sign-up from any host name that points at it, so DNS rebinding could claim it before the owner does.
-  - Agent: a power cut while a fix is rolled back can report `rollback_failed`; a finished Windows result is lost if saving it fails; a Windows restart that never finishes waits for ever.
+  - When the one binary a notice names is removed and others of its source stay, the finding stays open as not reassessed.
+  - Agent: the size check of a scanned folder can be raced; a Python bundle isn't flushed to disk before use; a power cut while a fix is rolled back can report `rollback_failed`; a finished Windows result is lost if saving it fails; a Windows restart that never finishes waits for ever.
 
 ## 0.21.0 (agent 0.16.0, DECISIONS 203)
 - **What:**

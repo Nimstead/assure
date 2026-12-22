@@ -72,7 +72,7 @@ NVD input removes existing NVD WinApp rows for every supplied CVE. Rejected or u
 
 CVE List input skips a CVE when any NVD WinApp row exists. Otherwise it replaces the CVE's fallback rows, including with an empty result. These rules operate per CVE, not per product. See [Windows application mapping](windows-apps.md).
 
-The delta reader inspects one GitHub releases page with ten entries. First use processes only the newest matching filename. Later uses process available newer names in order. It does not retrieve missing history through pagination.
+The delta reader inspects one GitHub releases page with 100 entries, about four days. It reads the hourly files and each day's `end_of_day` file, and leaves out the `0000Z` file, which is always empty. First use processes only the newest matching filename. Later uses process available newer names in order. It does not retrieve missing history through pagination.
 
 Archive URLs must start with the configured CVEProject release prefix. The compressed limit is 200 MiB. Uncompressed ZIP content has no aggregate size limit. Records commit before the progress marker, so a later failure can cause repeat processing.
 

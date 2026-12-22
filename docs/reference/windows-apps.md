@@ -65,7 +65,7 @@ The application parser accepts dotted numeric forms with its optional prefix/bui
 
 If platforms exist, at least one string must match `windows|all|x64|x86|arm64`, case-insensitively. This is a substring regex search, not a platform allowlist or exact operating-system comparison.
 
-Version entries require status `affected`. Supported `versionType` values are absent, `custom`, `semver`, and `dotted`. These names do not select different comparators. Readable bounds use the application numeric parser.
+Version entries require status `affected`. Supported `versionType` values are absent, `custom`, `semver`, `dotted`, and `python`. These names do not select different comparators. Readable bounds use the application numeric parser.
 
 `lessThan` emits `fixed`. `lessThanOrEqual` emits `last_affected`. A missing, empty, `*`, or `0` lower bound becomes `0`. A lower bound numerically at or above the upper bound also resets to `0`. Branch products replace that zero with the upper bound's major `.0`. Without an upper bound, only a readable nonzero exact version produces events.
 

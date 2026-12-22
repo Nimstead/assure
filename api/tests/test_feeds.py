@@ -253,3 +253,33 @@ def test_the_day_a_fix_was_first_held_passes_from_the_cve_list_row_to_nvds():
                                                          "versionEndExcluding": "138.0.7204.96"}]}]}]}
     sync_winapps(s, [nvd])
     assert held() == {"CVE-2025-6554": long_ago}  # NVD's row takes the CVE List row's place, and its day: the same fix
+
+
+def test_cvelist_reads_each_days_last_file_and_never_skips_one():
+    """The release page as GitHub answered on 2026-12-22 (100 releases, names and URLs only), against a server that last ran
+    two days before. end_of_day is the day's complete file; it's published within minutes of the next day's 0000Z file,
+    sometimes after it, and that one is always empty, so it must not move the marker past end_of_day."""
+    from pathlib import Path
+
+    from nimstead.feeds import sync_cvelist
+    page = json.loads((Path(__file__).parent / "fixtures" / "cvelist" / "releases.json").read_text())
+    s, read = make_sessionmaker("sqlite://")(), []
+    s.add(Advisory(id="CVELIST-STATE", ecosystem="State", package="cvelist", modified="", record={"last": "2026-12-20_delta_CVEs_at_2200Z.zip"}))
+    s.commit()
+
+    def run(releases):
+        def answer(req):
+            if req.url.host == "api.github.com":
+                assert req.url.params["per_page"] == "100"
+                return httpx.Response(200, json=releases)
+            read.append(req.url.path.rsplit("/", 1)[-1])
+            return httpx.Response(200, content=zip_of())
+        read.clear()
+        sync_cvelist(s, httpx.Client(transport=httpx.MockTransport(answer)))
+        return [f.removesuffix(".zip").replace("_delta_CVEs_at_", " ") for f in read]
+
+    late = next(i for i, r in enumerate(page) if r["tag_name"] == "cve_2026-12-21_at_end_of_day")
+    hours = [f"{h:02}00Z" for h in range(1, 24)]
+    assert run(page[late - 1:late] + page[late + 1:]) == ["2026-12-20 end_of_day", *(f"2026-12-21 {h}" for h in hours)]  # 0000Z is out, end_of_day isn't
+    assert run(page) == ["2026-12-21 end_of_day", *(f"2026-12-22 {h}" for h in hours[:10])]
+    assert run(page) == []

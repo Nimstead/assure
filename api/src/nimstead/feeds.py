@@ -303,7 +303,7 @@ def sync_epss(session: Session, client=None) -> int:
     return len(rows)
 
 
-CVELIST_RELEASES = "https://api.github.com/repos/CVEProject/cvelistV5/releases?per_page=10"
+CVELIST_RELEASES = "https://api.github.com/repos/CVEProject/cvelistV5/releases?per_page=100"  # about four days: one an hour and one at each day's end
 
 
 def cvelist_records(session: Session, records: list[dict]) -> int:
@@ -333,7 +333,7 @@ def cvelist_records(session: Session, records: list[dict]) -> int:
 def sync_cvelist(session: Session, client=None) -> dict:
     """Return deltas/rows counts after available CVE List delta archives reach session.
 
-    client optionally supplies HTTP. Inspect one release-list page with ten entries.
+    client optionally supplies HTTP. Inspect one release-list page with 100 entries.
     First use takes only the newest matching filename. Later uses process filenames
     newer than State/cvelist's last marker in ascending order. No pagination fills gaps.
     Archive URLs require the configured GitHub prefix. A 200 MiB compressed limit
@@ -344,8 +344,10 @@ def sync_cvelist(session: Session, client=None) -> dict:
     state = session.get(Advisory, ("CVELIST-STATE", "State", "cvelist"))
     last = (state.record if state else {}).get("last", "")
     rels = http.get(CVELIST_RELEASES, headers={"Accept": "application/vnd.github+json"}).raise_for_status().json()
+    # By name, a day's end_of_day file (its complete one) comes after its hourly ones. 0000Z is always empty and can appear
+    # before the previous day's end_of_day: reading it would move the marker past that one.
     assets = sorted((a["name"], a["browser_download_url"]) for r in rels for a in r.get("assets", [])
-                    if re.fullmatch(r"\d{4}-\d{2}-\d{2}_delta_CVEs_at_\d{4}Z\.zip", a.get("name", "")))
+                    if re.fullmatch(r"\d{4}-\d{2}-\d{2}_delta_CVEs_at_((?!0000)\d{4}Z|end_of_day)\.zip", a.get("name", "")))
     todo = [a for a in assets if a[0] > last] if last else assets[-1:]
     n = 0
     for name, url in todo:

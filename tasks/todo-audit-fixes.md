@@ -131,7 +131,7 @@ M three to five.
   - Acceptance: rows are committed as retried before anything is sent.
   - Verify: `test_notify.py`, SQLite and PostgreSQL. Files: `notify.py`, `test_notify.py`. Depends on: none.
 
-- [ ] **T14 The CVE List feed reads the whole day** (S; F14, S8). `feeds.sync_cvelist`, `winapps._v5_events`.
+- [x] **T14 The CVE List feed reads the whole day** (S; F14, S8). `feeds.sync_cvelist`, `winapps._v5_events`.
   - Acceptance: the `end_of_day` file is read, after that day's hourly files and before the next day's; 100 releases are
     asked for instead of 10.
   - Acceptance: the three real CPython records (`versionType: "python"`) give rows; pre-release ranges are still refused.

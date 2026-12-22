@@ -392,6 +392,7 @@ def test_powershell_output_keeps_non_ascii_names():
     b"this is not HTTP\r\n\r\n",
     b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n",
     b"HTTP/1.1 502 Bad Gateway\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n",
+    b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" + b"[" * 200_000,
 ])
 def test_a_garbled_reply_is_an_error_not_a_traceback(reply):
     """Audit: http.client's own errors are neither OSError nor ValueError, so a broken proxy crashed the run."""

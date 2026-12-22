@@ -11,9 +11,9 @@ from test_sbom import maven_env  # noqa: F401 - fixture: the real log4j-core OSV
 POM = "META-INF/maven/org.apache.logging.log4j/log4j-core/pom.properties"
 
 
-def jar(entries: dict) -> bytes:
+def jar(entries: dict, method=zipfile.ZIP_STORED) -> bytes:
     b = io.BytesIO()
-    with zipfile.ZipFile(b, "w") as z:
+    with zipfile.ZipFile(b, "w", method) as z:
         for n, data in entries.items():
             z.writestr(n, data)
     return b.getvalue()
@@ -199,3 +199,39 @@ def test_an_inventory_too_big_for_the_server_drops_application_rows_and_says_so(
     src = out["collection"]["sources"]
     assert src["java_archives"]["state"] == "partial" and "10 MB" in src["java_archives"]["error"] and src["npm_packages"]["state"] == "ok"
     assert agent.fit_inventory({"packages": [row("Maven", 1)]}, limit=100_000)["packages"]  # one that fits is untouched
+
+
+def test_one_jar_full_of_packages_stops_the_scan_at_the_package_limit(tmp_path, monkeypatch):
+    """Security review: the limit was checked after each whole file, so one small jar of jars could name millions."""
+    monkeypatch.setattr(agent, "APP_MAX_PACKAGES", 50)
+    inner = jar({f"META-INF/maven/g/a{i}/pom.properties": f"groupId=g\nartifactId=a{i}\nversion=1\n" for i in range(40)})
+    (tmp_path / "app.jar").write_bytes(jar({f"lib/{i}.jar": inner for i in range(10)}))
+    pkgs, summary = agent.scan_jars([str(tmp_path)], mounts=[])
+    assert len(pkgs) == 51 and not summary["complete"] and "stopped at 50 jar packages" in summary["partial"]
+
+
+def test_a_corrupt_or_encrypted_entry_hides_nothing_after_it(tmp_path):
+    """Security review: zlib.error and RuntimeError ended the archive's reading, and the scan still said complete."""
+    props = "groupId=g\nartifactId=a\nversion={}\n"
+    for kind in ("corrupt", "encrypted"):
+        data = bytearray(jar({POM: props.format("1") * 50, POM.replace("log4j-core", "other"): props.format("2"), "lib/b.jar": jar({POM: props.format("3")})}, zipfile.ZIP_DEFLATED))
+        if kind == "corrupt":
+            start = data.index(POM.encode()) + len(POM)
+            data[start:start + 8] = b"\xff" * 8
+        else:
+            data[6] |= 1
+            data[int.from_bytes(data[-6:-2], "little") + 8] |= 1  # the same flag in the central directory's first record
+        (tmp_path / "app.jar").write_bytes(data)
+        assert [p["version"] for p in agent.scan_jars([str(tmp_path)], mounts=[])[0]] == ["2", "3"], kind
+
+
+def test_nested_archives_are_held_once(tmp_path):
+    blob = bytes(range(256)) * 4096 * 20  # 20 MB
+    (tmp_path / "app.jar").write_bytes(jar({"lib/a.jar": jar({"x.bin": blob}, zipfile.ZIP_STORED)}))
+    tracemalloc.start()
+    try:
+        agent.scan_jars([str(tmp_path)], mounts=[])
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 1.5 * len(blob)

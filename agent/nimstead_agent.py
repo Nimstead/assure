@@ -1398,7 +1398,7 @@ JAR_NESTING = 2  # archives inside an archive: a war's jars, and a war's Jenkins
 def _jar_tree(z, where, out, budget, depth=0):
     """pom.properties in an open archive and in the archives nested in it, JAR_NESTING levels deep, each nested one at most
     MAX_NESTED bytes and its central directory checked first; one nested archive that can't be read is skipped."""
-    _poms(z, where, out, budget.late)
+    _poms(z, where, out, budget)
     if depth >= JAR_NESTING:
         return
     for inner in z.infolist():
@@ -1407,7 +1407,7 @@ def _jar_tree(z, where, out, budget, depth=0):
                 if (got := _zip_read(z, inner, MAX_NESTED)) is None:
                     continue
                 data = io.BytesIO(got)
-                if not _zip_too_big(data, len(data.getbuffer())):
+                if not _zip_too_big(data, len(got)):  # not getbuffer(), which copies all of it
                     with zipfile.ZipFile(data) as zz:
                         _jar_tree(zz, f"{where}!/{inner.filename}", out, budget, depth + 1)
             except Exception:  # noqa: BLE001, S112 — a crafted nested archive is that archive unread, not its parent
@@ -5692,6 +5692,9 @@ def run_jobs(server, key, insecure_http, run=sh, outcome_dir=None, win_state=Non
             problems += 1
         else:
             # whether its restart happened is read from the boot, not Windows' restart flag, which something else can keep set
+            if w.not_yet():
+                w.pending()
+                return problems, True
             res = w.advance()
             if res["outcome"] == "pending_reboot":  # put off, or still "start": servicing was busy, look again next poll without a restart
                 return problems, w.s["phase"] != "start"
@@ -6059,6 +6062,7 @@ class WinJob:
                 and (s.get("alt") is None or (isinstance(s["alt"], dict) and SAFE_KB.match(str(s["alt"].get("kb", "")))
                                               and SAFE_BUILD.match(str(s["alt"].get("to") or ""))))
                 and (s.get("reboot_by") is None or re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", str(s["reboot_by"])))
+                and s.get("asked_again") in (None, "verify", "rolled_back_pending")
                 and (s.get("changed_at") is None or (isinstance(s["changed_at"], int) and not isinstance(s["changed_at"], bool)))
                 and isinstance(s.get("cluster", False), bool) and isinstance(s.get("notified_at", 0), (int, float))
                 and isinstance(s.get("late_removal", False), bool) and isinstance(s.get("installing", False), bool)
@@ -6125,6 +6129,21 @@ class WinJob:
         Absent saved boot also returns True. booted supplies an epoch estimate.
         This heuristic can miss smaller differences or accept clock changes."""
         return self.s.get("boot") is None or abs(self.booted() - self.s["boot"]) > 120
+
+    def not_yet(self):
+        """True, once for each phase, when the boot time says the restart happened but Windows' flag is still set and the build
+        hasn't moved: a clock step reads like a restart (a time sync, a resumed VM), and judging then would undo a good update."""
+        phase = self.s["phase"]
+        if phase == "start" or self.s.get("asked_again") == phase or not self.restarted():
+            return False
+        rc, flag = ps(self.run, PS_REBOOT_PENDING)
+        try:
+            if rc != 0 or flag.strip().lower() != "true" or (self.build() == self.s["from"]) != (phase == "verify"):
+                return False
+        except Exception:  # noqa: BLE001 — a build that can't be read: advance() reads it again and handles the failure
+            return False
+        self.s["asked_again"] = phase
+        return True
 
     def rollups(self):
         """Return relevant Windows or .NET rollup package names mapped to DISM states.
@@ -6685,7 +6704,7 @@ def post(server, path, body, insecure_http, key=None, raw=False, limit=MAX_AGENT
                 return data if raw else json.loads(data or b"{}")
         except urllib.error.HTTPError as e:  # inside the other: reading its body can fail too
             raise AgentError("server returned {}: {}".format(e.code, e.read(300).decode(errors="replace")))
-    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException, RecursionError) as e:  # RecursionError: JSON nested without end
         raise AgentError(f"request to {server} failed: {e}")
 
 
@@ -6980,7 +6999,7 @@ def self_update(cfg, insecure_http, path=None, keys=None, smoke=None, memo=None,
         if not channel_ok(rel, cfg):  # the channel is signed: a server can't hand a stable host a preview build
             return None, f"skipping agent {rel['agent_version']}: signed for {release_channel(rel)}, this host takes {cfg.get('channel', 'preview')}"
         failed = _failed_releases(memo)
-        if time.time() - failed.get(rel["agent_sha256"], 0) < FAILED_RETRY_SECONDS:  # don't redo a failing self-test every poll
+        if 0 <= time.time() - failed.get(rel["agent_sha256"], 0) < FAILED_RETRY_SECONDS:  # don't redo a failing self-test every poll
             return None, f"skipping agent {rel['agent_version']}: it failed its self-test on this host in the last 24 hours"
         body = post(cfg["server"], "/agent/nimstead_agent.py", None, insecure_http, raw=True)
         if hashlib.sha256(body).hexdigest() != rel["agent_sha256"]:
@@ -7055,7 +7074,7 @@ def runtime_update(cfg, rel, insecure_http, memo, run=None, root=None, executabl
     bundled = os.path.normcase(os.path.dirname(os.path.dirname(exe))) == os.path.normcase(root)
     if bundled and version_tuple(want["version"]) < version_tuple(platform.python_version()):
         return f"skipping runtime {want['version']}: older than the Python {platform.python_version()} this agent runs on"
-    if time.time() - _failed_releases(memo).get(want["sha256"], 0) < FAILED_RETRY_SECONDS:  # don't download it again every poll
+    if 0 <= time.time() - _failed_releases(memo).get(want["sha256"], 0) < FAILED_RETRY_SECONDS:  # don't download it again every poll
         return f"skipping runtime {want['version']}: it failed its self-test on this host in the last 24 hours"
     tmp = target + ".new"
     try:
@@ -7151,7 +7170,7 @@ def runtime_update_mac(cfg, rel, insecure_http, memo, run=None, root=None, execu
         return None
     if running and version_tuple(want["version"]) < version_tuple(platform.python_version()):
         return f"skipping runtime {want['version']}: older than the Python {platform.python_version()} this agent runs on"
-    if time.time() - _failed_releases(memo).get(want["sha256"], 0) < FAILED_RETRY_SECONDS:  # don't download it again every poll
+    if 0 <= time.time() - _failed_releases(memo).get(want["sha256"], 0) < FAILED_RETRY_SECONDS:  # don't download it again every poll
         return f"skipping runtime {want['version']}: it failed its self-test on this host in the last 24 hours"
     tmp = target + ".new"
     new_exe = os.path.join(target, "python", "bin", "python3")
@@ -7790,23 +7809,25 @@ def local_roots():
     return [f"{d}:\\" for d in "CDEFGHIJKLMNOPQRSTUVWXYZ" if ctypes.windll.kernel32.GetDriveTypeW(f"{d}:\\") == 3]  # DRIVE_FIXED
 
 
-def _poms(z, where, out, late):
+def _poms(z, where, out, budget):
     """Add validated Maven coordinate/version/location tuples from ZipFile z to out.
 
     where is the location label. Read matching pom.properties entries with declared size at
-    most 64KiB. Later duplicate properties win. Skip listed read/ZIP/key errors. Other failures
-    can propagate. No extraction or package execution occurs. late() is asked before
-    each entry is read and stops the reading when true (the walk's budget).
+    most 64KiB. Later duplicate properties win. An entry that can't be read is skipped alone.
+    No extraction or package execution occurs. budget, the walk's, is asked before each entry
+    is read, and stopped once out holds more than APP_MAX_PACKAGES.
     """
     for n in z.namelist():
-        if POM.search(n) and late():
-            return
         if m := POM.search(n):
+            if len(out) > APP_MAX_PACKAGES:  # here, not per file: one small jar of jars can name millions
+                budget.stopped = budget.stopped or f"stopped at {APP_MAX_PACKAGES} jar packages (budget)"
+            if budget.late():
+                return
             try:
                 if (data := _zip_read(z, z.getinfo(n), 64 * 1024)) is None:
                     continue
                 props = dict(ln.split("=", 1) for ln in data.decode("utf-8", "replace").splitlines() if "=" in ln and not ln.startswith("#"))
-            except (OSError, zipfile.BadZipFile, KeyError):
+            except Exception:  # noqa: BLE001, S112 — a corrupt or encrypted entry (zlib.error, RuntimeError) is that entry unread, not its jar
                 continue
             g, a, v = props.get("groupId", m[1]).strip(), props.get("artifactId", m[2]).strip(), props.get("version", "").strip()
             # bounded so one planted jar can't make the server refuse the whole inventory (names <= 255)
@@ -8642,7 +8663,7 @@ def _main(argv):
                     print(msg)
                     log_event(msg)
                     return 0
-                if ran and a.if_jobs:  # server verifies the fix
+                if ran:  # server verifies the fix; at once, because the full report below can meet a poll holding the lock
                     post(cfg["server"], "/api/agent/inventory", with_link(inventory(cfg), cfg["server"], a.insecure_http), a.insecure_http,
                          cfg["agent_key"])
             if problems:

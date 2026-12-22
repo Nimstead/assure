@@ -779,3 +779,35 @@ def test_the_service_check_reads_a_running_service_and_gives_up_on_a_missing_one
     assert rc != 0
     rc, out = agent.ps(agent.sh, agent.PS_CRASHES.replace("%SVC%", "EventLog").replace("%SINCE%", "0"), timeout=60)
     assert rc == 0, out  # from the last boot, not 1970: runs, and finds nothing for a service that hasn't crashed
+
+
+def test_a_clock_step_while_a_restart_is_put_off_judges_nothing(tmp_path, monkeypatch):
+    """Security review: a time sync moves the estimated boot time, which read as a restart and removed a good update."""
+    h = FakeWin()
+    make(tmp_path, h).advance()
+    h.boot += 600
+    (problems, reboot), report = _poll(tmp_path, h, monkeypatch, _flag_stays_set(h))
+    assert reboot and report is None and h.pending_remove == []
+    h.reboot()
+    assert _poll(tmp_path, h, monkeypatch, _flag_stays_set(h))[1]["outcome"] == "applied"
+
+
+def test_a_clock_step_while_a_rollback_waits_for_its_restart_judges_nothing(tmp_path, monkeypatch):
+    h = FakeWin(service_breaks_on_new=True)
+    make(tmp_path, h).advance()
+    h.reboot()
+    assert resume(tmp_path, h)["outcome"] == "pending_reboot"
+    h.boot += 600
+    assert _poll(tmp_path, h, monkeypatch, _flag_stays_set(h)) == ((0, True), None)
+    h.reboot()
+    assert _poll(tmp_path, h, monkeypatch, _flag_stays_set(h))[1]["outcome"] == "rolled_back"
+
+
+def test_a_build_that_never_moves_costs_one_more_restart_at_most(tmp_path, monkeypatch):
+    h = FakeWin()
+    make(tmp_path, h).advance()
+    for asks in (True, False):  # the flag is held by something else, and the update never lands
+        h.boot += 3600
+        (problems, reboot), report = _poll(tmp_path, h, monkeypatch, _flag_stays_set(h))
+        waits = json.loads((tmp_path / "state.json").read_text())["phase"] if (tmp_path / "state.json").exists() else None
+        assert (waits == "verify") is asks

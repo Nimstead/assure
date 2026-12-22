@@ -134,3 +134,10 @@ def test_a_replayed_older_release_never_changes_the_runtime(monkeypatch):
     monkeypatch.setattr(agent, "verify_release", lambda m, s, keys=None, *rest: old)
     assert agent.self_update({"server": "https://s", "agent_key": "k", "channel": "stable"}, False) == (None, None)
     assert not calls
+
+
+def test_a_failure_noted_while_the_clock_was_ahead_blocks_nothing(host, tmp_path):
+    go, state, root, old, rel = host
+    sha = rel["runtimes"]["amd64"]["sha256"]
+    (tmp_path / "failed-updates.json").write_text(__import__("json").dumps({sha: agent.time.time() + 10 * 365 * 86400}))
+    assert go() is None and state["scheduled"]

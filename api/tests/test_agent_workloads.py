@@ -580,11 +580,12 @@ def test_a_jars_pom_entries_stop_at_the_budget():
             z.writestr(f"META-INF/maven/g/a{i}/pom.properties", f"groupId=g\nartifactId=a{i}\nversion=1\n")
     out, asked = {}, []
 
-    def late():
-        asked.append(1)
-        return len(asked) > 3
+    class Budget(agent._Budget):
+        def late(self):
+            asked.append(1)
+            return len(asked) > 3
     with zipfile.ZipFile(buf) as z:
-        agent._poms(z, "/app.jar", out, late)
+        agent._poms(z, "/app.jar", out, Budget(60, 1000))
     assert len(out) == 3  # asked before each entry; the fourth is past the budget
 
 

@@ -153,6 +153,16 @@ def test_the_6_hourly_run_reports_what_report_does(cfgfile, monkeypatch, os_name
     problems[0] = 1
     assert agent.main(["--no-self-update", "remediate"]) == 2 and posted == sent["report"]  # a failed job is still said
 
+    # a job ran: what it changed is sent at once, under the same lock, whatever happens to the full report after it
+    def one_job(*args, ran=None, **k):
+        ran.append("j1")
+        return 0, False
+    posted.clear()
+    with monkeypatch.context() as m:
+        m.setattr(agent, "run_jobs", one_job)
+        assert agent.main(["--no-self-update", "remediate"]) == 0
+    assert [p for p, _ in posted].count("/api/agent/inventory") == 2 and posted[0][0] == "/api/agent/inventory"
+
     def refused():
         raise agent.AgentError("no domain controller")
     monkeypatch.setattr(agent, "ad_computers", refused)

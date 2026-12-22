@@ -577,7 +577,7 @@ export function FindingDetail({ f }: { f: Finding }) {
             : f.fixed_version && f.plannable === false && <p className="mb-3 text-sm text-muted">{f.refusal ?? "Nimstead can't plan this one: update it with its own updater or by policy."}</p>}
           {refused && f.plannable !== false && <p className="mb-3 text-sm text-muted">This is a production machine, and production remediation is off on this server, so a fix can't be planned here yet. <Link to="/settings" hash="remediation" className="font-medium text-ink underline">How to turn it on</Link></p>}
           <div className="flex flex-wrap items-start gap-2">
-            {(f.fixed_version || f.setting_fix) && !job && f.plannable !== false && !refused && <span data-act="plan"><PlanFixButton ecosystem={f.ecosystem} pkg={f.package} assetIds={[f.asset_id]} /></span>}
+            {(f.fixed_version || f.setting_fix) && !job && f.plannable !== false && !refused && <span data-act="plan"><PlanFixButton key={f.id} ecosystem={f.ecosystem} pkg={f.package} assetIds={[f.asset_id]} /></span>}
             <span data-act="accept" className="contents"><AcceptRisk key={f.id} f={f} /></span>
           </div>
         </>

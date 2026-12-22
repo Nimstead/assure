@@ -12,7 +12,7 @@ import { foldRuns } from "./evidence";
 import { ApproveDialog, byPackage, PackageList, RemediationPage, RolloutCard, ringFailures, sections } from "./remediation";
 import { AgentUpdateSummary, AssetRow, AssetsPage, Baselines, before, baselineSummary, filterAssets, NotAssessed, UnmanagedDevices } from "./assets";
 import { AttackPathsPage, AttackPathsSummary, CRITICALITY, layoutFlow, linkName, pointText, splitAction, viaLabel, type ChokePoint } from "./paths";
-import { cmdGroup, HelpPanel, Palette } from "./shell";
+import { cmdGroup, HelpPanel, Palette, Shell } from "./shell";
 import { Done, errorLead } from "./ui";
 import { Onboarding, TROUBLESHOOT_AFTER_MS } from "./onboarding";
 import { ApiTokensSection, MfaEnrol, QrCode, UsersSection } from "./people";
@@ -30,6 +30,8 @@ vi.mock("@tanstack/react-router", () => ({
     return <a href={`${to}${qs ? `?${qs}` : ""}${hash ? `#${hash}` : ""}`} className={className}>{children}</a>;
   },
   useNavigate: () => navigate,
+  Navigate: () => null,
+  Outlet: () => null,
   useRouter: () => ({ latestLocation: { pathname: "/" } }),
   useSearch: () => ({}),
   useRouterState: ({ select }: { select: (r: { location: { pathname: string } }) => unknown }) => select({ location: { pathname: "/" } }),
@@ -183,6 +185,62 @@ it("onboarding shows troubleshooting when no report arrives", async () => {
   expect(screen.getAllByText("doctor").length).toBeGreaterThan(0);
   expect(screen.getByText("/var/lib/nimstead/agent.log")).toBeInTheDocument();
   expect(screen.getByText("C:\\ProgramData\\Nimstead\\agent.log")).toBeInTheDocument();
+});
+
+it("onboarding names the machine that just connected, not the last in the list, and not a device", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const zeta = { id: "h9", kind: "host", hostname: "zeta" }, lamp = { id: "d1", kind: "device", hostname: "192.0.2.7" }, alpha = { id: "h1", kind: "host", hostname: "alpha" };
+  const routes: Record<string, unknown> = { "GET /api/assets": [zeta], "POST /api/enroll-tokens": { token: "nme_t" } };
+  serve(routes);
+  wrap(<Onboarding />);
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  await user.click(await screen.findByRole("radio", { name: /Test machines/ }));
+  await user.click(screen.getByRole("button", { name: "Create install command" }));
+  await screen.findByText(/Waiting for the first report/);
+  routes["GET /api/assets"] = [lamp, zeta];  // a network check found a device meanwhile: not the machine being added
+  await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+  expect(screen.queryByText(/is connected/)).toBeNull();
+  routes["GET /api/assets"] = [alpha, lamp, zeta];  // sorted by name, as the server answers
+  await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+  expect(await screen.findByRole("heading", { name: "alpha is connected" })).toBeInTheDocument();
+});
+
+it("a failed sign-out says so and stays on the page; one that works goes to sign in", async () => {
+  const routes: Record<string, unknown> = { "GET /api/assets": [] };
+  serve(routes);
+  navigate.mockClear();
+  wrap(<Shell />);
+  await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(await screen.findByText(/Couldn't sign you out/)).toHaveAttribute("role", "alert");
+  expect(navigate).not.toHaveBeenCalled();
+  expect(screen.getByText(ME.email)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(screen.queryByText(/Couldn't sign you out/)).toBeNull();
+  routes["POST /api/auth/logout"] = {};
+  await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/signin" }));
+});
+
+it("Settings says where a machine's own maintenance window really is", async () => {
+  serve(SETTINGS_API);
+  wrap(<SettingsPage />);
+  const section = (await screen.findByRole("heading", { name: "Maintenance window" })).closest("section")!;
+  expect(section).toHaveTextContent("A machine can have its own window, which overrides this one. It is set through the API: no page here changes it.");
+  expect(section).not.toHaveTextContent("Assets page");
+});
+
+it("Findings: a refused plan's error goes when another finding opens", async () => {
+  serve({ "POST /api/remediation/jobs/batch": { jobs: [], errors: [{ asset_id: "a1", error: "Not on this machine" }] } });
+  const f = { id: "f1", asset_id: "a1", asset_kind: "host", hostname: "web-1", ecosystem: "Debian:12", package: "openssl", installed_version: "1", fixed_version: "2",
+    vuln_id: "CVE-1", advisory_ids: [], summary: "", cvss: null, epss: null, kev: false, score: 50, priority: "next", reasons: [], status: "open",
+    first_seen: "2026-11-01T00:00:00", last_seen: "2026-11-08T00:00:00", resolved_at: null, due: null, setting_fix: false, rule_evidence: null } as unknown as Finding;
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(meQ.queryKey, ME);
+  const r = render(<QueryClientProvider client={qc}><FindingDetail f={f} /></QueryClientProvider>);
+  await userEvent.click(screen.getByRole("button", { name: /Plan fix/ }));
+  expect(await screen.findByText("Not on this machine")).toBeInTheDocument();
+  r.rerender(<QueryClientProvider client={qc}><FindingDetail f={{ ...f, id: "f2", hostname: "db-1", asset_id: "a2" }} /></QueryClientProvider>);
+  expect(screen.queryByText("Not on this machine")).toBeNull();
 });
 
 it("TOTP setup draws a QR code of the otpauth URI, dark on white in any theme", () => {

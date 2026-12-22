@@ -183,7 +183,7 @@ M three to five.
     accepted and keeps the rest selected.
   - Verify: `ux.test.tsx`. Files: `findings.tsx`, `ux.test.tsx`. Depends on: T17 (same file).
 
-- [ ] **T21 Four small page fixes** (S; S1 to S4).
+- [x] **T21 Four small page fixes** (S; S1 to S4).
   - Acceptance: "Add a machine" names the machine that just connected; a refused plan's error goes when another finding opens;
     Settings no longer names a control that isn't there; a failed sign-out says so and stays on the page.
   - Verify: one test each in `ux.test.tsx`. Files: `onboarding.tsx`, `findings.tsx`, `settings.tsx`, `shell.tsx`, tests.

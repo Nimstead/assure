@@ -26,7 +26,7 @@ Admin checks inspect stored MFA configuration. They do not independently require
 
 | Operation/branch | Response and effects |
 | --- | --- |
-| POST /api/auth/signup, first account | HTTP 201: email, org, next=signin. Create organisation/admin. No session |
+| POST /api/auth/signup, first account | HTTP 201: email, org, next=signin. Create organisation/admin. No session. HTTP 403 unless the Origin is the `https` `NIMSTEAD_PUBLIC_URL` or in `NIMSTEAD_ALLOWED_ORIGINS`, or the Host is `localhost`, an IP address or the host of `NIMSTEAD_PUBLIC_URL`. That refusal does not use the sign-up limit |
 | Signup with open-signup development mode | HTTP 201: email and org. Create organisation/admin and a session |
 | Later production signup | HTTP 202: status=check_email and email. SMTP and `NIMSTEAD_PUBLIC_URL` required. Mail can be suppressed or fail |
 | POST /api/auth/login, existing authenticator without code | HTTP 200: mfa=required. No new session |

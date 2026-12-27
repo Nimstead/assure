@@ -588,6 +588,20 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         from it would carry its token to their site. The value is not URL-validated here."""
         return (os.environ.get("NIMSTEAD_PUBLIC_URL") or "").rstrip("/") or None
 
+    def own_address(request: Request) -> bool:
+        """Return whether the browser reached this server by an address no other site can hold.
+
+        That is an allowed Origin (the https NIMSTEAD_PUBLIC_URL, NIMSTEAD_ALLOWED_ORIGINS), or a Host that is
+        NIMSTEAD_PUBLIC_URL's, localhost or an IP address. Any other name may be an attacker's, pointed here by
+        DNS rebinding: its Origin and Host then agree, so the guard's comparison lets it through. Unreadable is False."""
+        if request.headers.get("origin") in allowed_origins:  # a proxy may send its own name for the server as Host
+            return True
+        try:
+            host = request.url.hostname or ""
+            return host == "localhost" or host == urlsplit(public_base() or "").hostname or bool(ipaddress.ip_address(host))
+        except ValueError:
+            return False
+
     def links_by_mail() -> bool:
         """Return whether account and confirmation links can be emailed: SMTP and NIMSTEAD_PUBLIC_URL are both set."""
         return notify.smtp_configured() and public_base() is not None
@@ -617,7 +631,8 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
 
         body supplies email, organisation name and optional password. Enforce the
         client signup quota before branch selection. First-user bootstrap requires
-        a password and returns email/org/next=signin with 201, without a session.
+        one of the server's own addresses (own_address, else 403 without using the
+        quota) and a password, and returns email/org/next=signin with 201, without a session.
         Open-signup mode returns email/org with 201 and a new session.
 
         Later production signup requires SMTP configuration. Return 202 with
@@ -625,10 +640,14 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         suppress mail. New pending links replace earlier matching links. Quota and
         link writes commit before delivery. HTTP 403/409/422/429 refusals and storage,
         hashing or evidence failures can occur. Acknowledgement is not delivery."""
+        first = not s.scalar(select(func.count()).select_from(User))
+        if first and not open_signup() and not own_address(request):  # before the quota: the page in the owner's browser shares it
+            raise HTTPException(403, "This server has no account yet, and doesn't know the address in your browser. Set NIMSTEAD_PUBLIC_URL "
+                                     "to that address and restart the server, or open it as localhost on the machine it runs on.")
         if over_limit(s, "signup:" + client_key(request), SIGNUP_MAX_PER_HOUR):
             raise HTTPException(429, "Too many sign-ups from this address; try again in an hour")
         email = body.email.lower()
-        if open_signup() or not s.scalar(select(func.count()).select_from(User)):  # the first account sets the server up
+        if open_signup() or first:  # the first account sets the server up
             if not body.password:
                 raise HTTPException(422, "Choose a password of at least 12 characters")
             if s.scalar(select(User).where(User.email == email)):

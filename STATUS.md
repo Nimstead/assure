@@ -55,17 +55,19 @@ All four evidence packs verified, with 6/6 controls met. On Alpine, the dry run 
 **Last runs (security round 3, agent 0.1.3, 2026-10-28):** API 608 passed on SQLite and 608 on PostgreSQL 17 (`sandbox/pg.py`) · ruff clean · web 21 unit + 4 Playwright e2e (axe clean) and build · **Windows 11 VM local attack PASS** (`sandbox/winlocal.py`, `last_run_windows_local.json`): a standard user pre-created `ProgramData\Nimstead`, owned it with a full-control ACE and planted a junction to another user's files; after the real elevated install.ps1 the user couldn't read agent.json or write in the folder, only SYSTEM + Administrators remained (Administrators owning it), the junction was removed and the other user's file was untouched · external scan with address proof PASS on real services (`last_run_extscan.json`: refused until a real HTTP server at the address served the value) · real-service integrations PASS (Keycloak SSO by POST, SMTP recipient confirmation, webhook) · Docker Compose install PASS (migration e7a2c94b1d05 on PostgreSQL, token by environment, agent 0.1.3).
 **Last runs (final code, agent 0.1.2):** API 589 passed on SQLite and 589 on PostgreSQL 17 (locally) · ruff clean · web 20 unit + 4 Playwright e2e (axe clean in light and dark) · real-host demo PASS on five distros with agent 0.1.1 · real-host E2E PASS on Debian 13, Ubuntu 24.04, AlmaLinux 9, Alpine 3.21, openSUSE Leap 16.0 (snapper), Windows Server 2025 and Windows 11 (agent 0.1.2) · Docker Compose install PASS · real-service integrations PASS (Keycloak, DNS, SMTP, webhook).
 
-## 0.22.0 (agent 0.17.0, not released; tasks/plan-audit-fixes.md, tasks/todo-audit-fixes.md, DECISIONS 204-207)
+## 0.22.0 (agent 0.17.0, not released; tasks/plan-audit-fixes.md, tasks/todo-audit-fixes.md, DECISIONS 204-208)
 - **What:** the 28 findings of the whole-repository audit of 2026-12-22, T1 to T23. No migration.
   - Matching: SUSE Linux Enterprise's module advisories, binary-named notices on AlmaLinux and Rocky Linux, a finding closes only when every copy was checked, corrected notices are withdrawn.
   - Agent: the whole report from machines that allow fixes, bounded archive reading, no endless Windows restart request.
   - Server: an interrupted update is finished or undone by the next run, alerts and the CVE List feed fixed, browser changes accepted behind an HTTPS proxy, single sign-on and emailed links working in browsers again.
+  - A new server takes its first account only at `localhost`, its IP address or `NIMSTEAD_PUBLIC_URL`, so DNS rebinding can't claim it before the owner does (DECISIONS 208). Added after the audit work, on its own branch.
   - Pages: exact package and CVE lists, Overdue in every view, Remediation never hides a waiting fix, bulk edits say what happened.
 - **Proven:**
   - Real AlmaLinux 9.2, Rocky Linux 9.2, SLES 15 SP7 and SLES 16.0 package lists against the live feed (`sandbox/last_run_rpm_names.json`). All 211 notices AlmaLinux's own `dnf` listed are covered; on Rocky 176 of 200, and OSV doesn't hold the other 24. The live OSV comparison passes (148).
   - `sandbox/sbx.py` on AlmaLinux 9 and Debian, rollback included, and the 6-hourly report from real systemd timers with fixes allowed.
   - The agent's tests on AlmaLinux 9's Python 3.9, except those that load the server's own modules.
   - `deploy/update.sh` on real Compose (`sandbox/platform_update.py`): killed during the build, after the stop, after a broken release started and in the rollback; a failed restore; the documented restore by hand; the Docker daemon down.
+  - The first account on real Compose with Caddy in front (`sandbox/compose.py`, `last_run_compose.json`): refused to a rebound name, created at `localhost` and at `NIMSTEAD_PUBLIC_URL`.
   - Full API suite: 3,367 passed on SQLite, 3,342 on PostgreSQL 17 (before the last tests of `update.sh` were added). 168 web tests, 25 Playwright e2e.
   - Overdue on 100,000 findings on PostgreSQL: 0.04 s. Pages in a real browser on the 44,000-finding demo at 1440 and 375, no accessibility problem.
   - Independent reviews: a code review and a security review of the whole change, each without sight of the other, and one each for the interrupted update and the proxy change. Each fault fixed has a test that failed first.
@@ -76,7 +78,6 @@ All four evidence packs verified, with 6/6 controls met. On Alpine, the dry run 
   - `sandbox/perf.py` on PostgreSQL and with 1,000 machines. On SQLite with 200, every page was faster than 0.21.0 and the hourly pass cost the same.
 - **Known, older, not fixed here:**
   - One machine's key can use a lot of server memory by reporting very many versions of one package (about 1.6 MB a version with the kernel's advisories).
-  - A new server with no account yet accepts a sign-up from any host name that points at it, so DNS rebinding could claim it before the owner does.
   - When the one binary a notice names is removed and others of its source stay, the finding stays open as not reassessed.
   - Agent: the size check of a scanned folder can be raced; a Python bundle isn't flushed to disk before use; a power cut while a fix is rolled back can report `rollback_failed`; a finished Windows result is lost if saving it fails; a Windows restart that never finishes waits for ever.
 

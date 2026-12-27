@@ -61,6 +61,7 @@ All four evidence packs verified, with 6/6 controls met. On Alpine, the dry run 
   - Agent: the whole report from machines that allow fixes, bounded archive reading, no endless Windows restart request.
   - Server: an interrupted update is finished or undone by the next run, alerts and the CVE List feed fixed, browser changes accepted behind an HTTPS proxy, single sign-on and emailed links working in browsers again.
   - A new server takes its first account only at `localhost`, its IP address or `NIMSTEAD_PUBLIC_URL`, so DNS rebinding can't claim it before the owner does (DECISIONS 208). Added after the audit work, on its own branch.
+  - One machine's report can't make the server hold gigabytes of memory (DECISIONS 209). Added the same way.
   - Pages: exact package and CVE lists, Overdue in every view, Remediation never hides a waiting fix, bulk edits say what happened.
 - **Proven:**
   - Real AlmaLinux 9.2, Rocky Linux 9.2, SLES 15 SP7 and SLES 16.0 package lists against the live feed (`sandbox/last_run_rpm_names.json`). All 211 notices AlmaLinux's own `dnf` listed are covered; on Rocky 176 of 200, and OSV doesn't hold the other 24. The live OSV comparison passes (148).

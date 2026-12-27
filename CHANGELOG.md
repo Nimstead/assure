@@ -4,6 +4,8 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-27 (preview)
+
 Agent 0.17.0. No database migration.
 
 ### Upgrade notes
@@ -1169,7 +1171,8 @@ The first early-access release. Everything listed is proven by tests and, for an
 
 Licensed under FSL-1.1-ALv2: this release becomes available under Apache 2.0 on 2028-10-27.
 
-[Unreleased]: https://github.com/Nimstead/assure/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/Nimstead/assure/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/Nimstead/assure/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/Nimstead/assure/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/Nimstead/assure/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/Nimstead/assure/compare/v0.18.1...v0.19.0

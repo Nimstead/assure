@@ -46,20 +46,26 @@ class Content:
         own = self.records.get((eco, key)) or []
         if not any(self.records.get((eco, n)) for n in names if n != key):
             return own
-        if (out := self.memo.get(("engine", "of", eco, key, names))) is None:
+        best: dict[str, tuple] = {}
+        for binary in (None, *names):
+            for rank, r in self._read_as(eco, key, binary):
+                if r["id"] not in best or rank > best[r["id"]][0]:
+                    best[r["id"]] = (rank, r)
+        return [r for _, (_, r) in sorted(best.items())]
+
+    def _read_as(self, eco: str, key: str, binary: str | None) -> list[tuple]:
+        """(rank, record) for each record of `binary` (None: the source's own entry), read as product `key`'s. Made once a pass
+        and shared: a copy for every set of binaries cost megabytes for each version one machine reports (DECISIONS 209)."""
+        if (out := self.memo.get(("engine", "as", eco, key, binary))) is None:
             order = sort_key(comparator_for(eco))
 
             def fixes(r):
                 return sorted((order(e["fixed"]) for a in r["affected"] for g in a.get("ranges") or [] for e in g.get("events") or []
                                if isinstance(e.get("fixed"), str)), reverse=True)
-            best: dict[str, tuple] = {}
-            for binary, recs in ((False, own), *((True, self.records.get((eco, n)) or []) for n in names)):
-                for r in recs:
-                    rank = (not r.get("withdrawn"), binary, fixes(r))  # a live entry before one a correction dropped
-                    if r["id"] not in best or rank > best[r["id"]][0]:
-                        best[r["id"]] = (rank, r)
-            out = self.memo["engine", "of", eco, key, names] = [
-                r | {"affected": [a | {"package": a["package"] | {"name": key}} for a in r["affected"]]} for _, (_, r) in sorted(best.items())]
+            out = self.memo["engine", "as", eco, key, binary] = [
+                ((not r.get("withdrawn"), binary is not None, fixes(r)),  # a live entry before one a correction dropped
+                 r | {"affected": [a | {"package": a["package"] | {"name": key}} for a in r["affected"]]})
+                for r in self.records.get((eco, binary or key)) or []]
         return out
 
     @classmethod

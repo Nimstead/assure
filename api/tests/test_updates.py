@@ -417,6 +417,7 @@ def host(tmp_path):
     import hashlib
     import os
     import shutil
+    import signal
     import subprocess
     from pathlib import Path
     from types import SimpleNamespace
@@ -457,12 +458,15 @@ def host(tmp_path):
     for f, text in {"app": "0.9.1", "feeds": "0.9.1", "db": "data", "oid": "16384", "feeds.log": ""}.items():
         (sim / f).write_text(text + "\n", newline="\n")
 
+    # a shell's background job (CI's shards) ignores Ctrl+C, and sh can't trap a signal that was ignored when it started
+    ctrl_c = None if os.name == "nt" else lambda: signal.signal(signal.SIGINT, signal.SIG_DFL)
+
     def run(*args, kill="never never", broken="", sig="9", down="", fail="", gitfail=""):
         env = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "SIM": sim.as_posix(), "KILL": kill, "BROKEN": broken,
                "SIG": sig, "DOWN": down, "FAIL": fail, "GITFAIL": gitfail,
                "NIMSTEAD_HEALTH_TRIES": "2"}
         return subprocess.run(["sh", "-c", 'echo $$ > "$SIM/pid"; exec sh deploy/update.sh "$@"', "sh", *args], cwd=repo, env=env,
-                              capture_output=True, text=True, timeout=120)
+                              capture_output=True, text=True, timeout=120, preexec_fn=ctrl_c)
 
     def state():
         return {f: (sim / f).read_text().split() if (sim / f).exists() else None for f in ("app", "feeds", "db")}

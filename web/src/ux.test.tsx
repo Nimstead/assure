@@ -670,7 +670,7 @@ it("Findings: accepting more than 1,000 sends them in parts, and a part that fai
   await selectAll();
   expect(await screen.findByText("1,500 findings accepted for 90 days.")).toBeInTheDocument();
   expect(parts.map((p) => p.length)).toEqual([1000, 500]);
-});
+}, 30_000);  // draws 1,500 rows twice: 3 s on a PC, over the default 5 s on a busy CI runner
 
 it("Findings: a half-typed acceptance doesn't follow you to the next finding, and the help says Fix now starts at 75", async () => {
   serve({});

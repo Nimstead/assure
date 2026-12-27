@@ -1,19 +1,21 @@
 """The engine on Linux (spec section 7): the distro's own fix against the distro's own package database, T-numbers from section 12."""
 
 import copy
+import tracemalloc
 from collections import defaultdict
 
 from sqlalchemy import select
 from test_api import user
 from test_engine import one
 
-from nimstead import engine
-from nimstead.db import Advisory, Asset, Finding, InstalledPackage, make_sessionmaker
+from nimstead import engine, remediate
+from nimstead.db import Advisory, Asset, Finding, InstalledPackage, ScanRecord, make_sessionmaker
 from nimstead.engine import parity, report
-from nimstead.engine.collection import Inventory, valid_document
+from nimstead.engine.collection import Inventory, installs, valid_document
 from nimstead.engine.content import Content
 from nimstead.engine.evaluate import evaluate
 from nimstead.engine.model import Grade, Outcome
+from nimstead.engine.paths import _vectors
 
 DEB, ALMA = "Debian:13", "AlmaLinux:9"
 CYCLES = {"debian": {"13": "2030-06-30", "11": "2026-08-31"}, "almalinux": {"9": "2032-05-31"}}
@@ -87,6 +89,67 @@ def test_t11_rpm_backport_and_t19_a_half_finished_upgrade_is_two_installs():
                                                                                   ("openssl 1:3.0.7-28.el9", Outcome.NOT_VULNERABLE)}
     assert all(v.outcome == Outcome.NOT_VULNERABLE for v in vs if v.vuln_id == "CVE-2026-2")
     assert one(vs, vuln_id="CVE-2026-1", outcome=Outcome.VULNERABLE).source == "AlmaLinux"
+
+
+# ---- DECISIONS 204: AlmaLinux and Rocky often name the binary package. Names, versions and fixes below are from their real notices.
+
+def rlsa(nid, cve, fixes, eco=ALMA, **more):
+    """One notice as it is stored: a record per package it names."""
+    return [{"id": nid, "upstream": [cve], "modified": "2026-10-20T00:00:00Z", "summary": "Important: x security update", **more,
+             "affected": [{"package": {"ecosystem": eco, "name": n}, "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": f}]}]}]}
+            for n, f in fixes.items()]
+
+
+KRB = [pkg("krb5-libs", "0:1.19.1-15.el9_0", "krb5"), pkg("krb5-workstation", "0:1.19.1-15.el9_0", "krb5")]
+KRB_FIX = rlsa("ALSA-2022:8637", "CVE-2022-42898", {n: "1.19.1-24.el9_1" for n in ("krb5-devel", "krb5-libs", "krb5-server", "krb5-workstation")})
+
+
+def test_a_notice_that_names_only_installed_binaries_is_judged_once_under_their_source():
+    vs = run(ldoc(*KRB, eco=ALMA), lcontent(*KRB_FIX, eco=ALMA))
+    v = one(vs, vuln_id="CVE-2022-42898")
+    assert (v.product, v.outcome, v.fixed, v.instance) == ("krb5", Outcome.VULNERABLE, "1.19.1-24.el9_1", "krb5 0:1.19.1-15.el9_0")
+    assert {v.product for v in vs if v.outcome == Outcome.NOT_APPLICABLE} == {"krb5-devel", "krb5-server"}  # what is installed isn't called absent
+    fixed = [dict(p, version="0:1.19.1-24.el9_1") for p in KRB]
+    assert one(run(ldoc(*fixed, eco=ALMA), lcontent(*KRB_FIX, eco=ALMA)), vuln_id="CVE-2022-42898").outcome == Outcome.NOT_VULNERABLE
+
+
+def test_a_binary_with_its_own_version_is_judged_by_its_own_entry():
+    """perl 5.32.1 builds perl-Errno as 1.30, and a notice gives each its own fix: 1.30 is never compared with 5.32."""
+    c = lcontent(*rlsa("ALSA-2024:2228", "CVE-2023-47038", {"perl": "4:5.32.1-481.el9", "perl-Errno": "1.30-481.el9", "perl-interpreter": "4:5.32.1-481.el9"}), eco=ALMA)
+    new = (pkg("perl-Errno", "0:1.30-481.el9", "perl"), pkg("perl-interpreter", "4:5.32.1-481.el9", "perl"))
+    assert {v.outcome for v in run(ldoc(*new, eco=ALMA), c) if v.vuln_id} == {Outcome.NOT_VULNERABLE}
+    old = run(ldoc(pkg("perl-Errno", "0:1.30-480.el9", "perl"), new[1], eco=ALMA), c)
+    assert {(v.instance, v.outcome, v.fixed) for v in old if v.ecosystem == ALMA and v.vuln_id} == {("perl 0:1.30-480.el9", Outcome.VULNERABLE, "1.30-481.el9"),
+                                                                            ("perl 4:5.32.1-481.el9", Outcome.NOT_VULNERABLE, "4:5.32.1-481.el9")}
+
+
+def test_two_binaries_of_one_source_with_different_fixes_take_the_later():
+    c = lcontent(*rlsa("ALSA-1", "CVE-2026-1", {"krb5-libs": "1.19.1-20.el9", "krb5-workstation": "1.19.1-24.el9"}), eco=ALMA)
+    assert one(run(ldoc(*KRB, eco=ALMA), c), vuln_id="CVE-2026-1").fixed == "1.19.1-24.el9"
+
+
+def test_an_entry_dropped_from_a_notice_never_hides_a_live_one():
+    """A correction can withdraw a notice for one package and keep it for another (feeds.sync_osv)."""
+    libs, tools = rlsa("ALSA-1", "CVE-2026-1", {"krb5-libs": "1.19.1-24.el9", "krb5-workstation": "1.19.1-24.el9"})
+    source = rlsa("ALSA-1", "CVE-2026-1", {"krb5": "1.19.1-24.el9"})[0]
+    gone = {"withdrawn": "2026-12-01T00:00:00Z"}
+    for recs in ((libs | gone, tools), (libs, tools | gone), (libs | gone, tools | gone, source)):
+        assert one(run(ldoc(*KRB, eco=ALMA), lcontent(*recs, eco=ALMA)), vuln_id="CVE-2026-1").outcome == Outcome.VULNERABLE
+    assert not [v for v in run(ldoc(*KRB, eco=ALMA), lcontent(libs | gone, tools | gone, eco=ALMA)) if v.vuln_id == "CVE-2026-1"]
+
+
+def test_a_malformed_notice_for_one_binary_doesnt_stop_the_others_being_judged():
+    good = rlsa("ALSA-1", "CVE-2026-1", {"krb5-workstation": "1.19.1-24.el9"})
+    for ranges in (None, [{"type": "ECOSYSTEM", "events": None}], [{"type": "ECOSYSTEM", "events": [{"fixed": None}]}], [{"type": "ECOSYSTEM", "events": [{"fixed": 5}]}]):
+        bad = rlsa("ALSA-1", "CVE-2026-1", {"krb5-libs": "1"})[0]
+        bad["affected"][0]["ranges"] = ranges
+        assert one(run(ldoc(*KRB, eco=ALMA), lcontent(bad, *good, eco=ALMA)), vuln_id="CVE-2026-1", outcome=Outcome.VULNERABLE), ranges
+
+
+def test_only_almalinux_and_rocky_match_by_binary_name():
+    """Debian's advisories name sources: a record that happens to carry a binary's name is another package's."""
+    vs = run(ldoc(*SSL), lcontent(deb("CVE-2026-1", "libssl3t64", "9.9-1")))
+    assert not [v for v in vs if v.vuln_id == "CVE-2026-1"]
 
 
 # Debian 13, from the first real run: util-linux 2.41-5 builds bsdutils as 1:2.41-5 and login as 1:4.16.0-2+really2.41-5
@@ -426,6 +489,46 @@ def test_each_products_advisory_ids_are_its_own_within_one_feed_pass():
     assert [r["id"] for r in _live_by_id(c, curl)["CVE-2026-1"]] == ["DSA-2"]  # one CVE, two packages: never the first one's records
 
 
+def _rpm_host(c, name, *pkgs, eco=ALMA):
+    token = c.post("/api/enroll-tokens").json()["token"]
+    r = c.post("/api/agent/enroll", json={"token": token, "hostname": name, "ecosystem": eco}).json()
+    h = {"Authorization": f"Bearer {r['agent_key']}"}
+    d = ldoc(*pkgs, eco=eco) | {"hostname": name}
+    assert c.post("/api/agent/inventory", headers=h, json=d).status_code == 200
+    return r["asset_id"], h
+
+
+def test_findings_from_binary_named_notices_open_once_with_their_facts_and_close_when_fixed(env):
+    """Two hosts in one feed pass, each with other binaries of one source: neither gets the other's answer."""
+    rocky = "Rocky Linux:9"
+    s = make_sessionmaker(env)()
+    for r in (*rlsa("RLSA-2022:8637", "CVE-2022-42898", {"krb5-libs": "0:1.19.1-24.el9_1", "krb5-server": "0:1.19.1-24.el9_1"}, rocky, published="2022-11-28T00:00:00Z"),
+              *rlsa("RLSA-2024:1", "CVE-2024-1", {"krb5-server": "0:1.19.1-30.el9"}, rocky)):
+        s.add(Advisory(id=r["id"], ecosystem=rocky, package=r["affected"][0]["package"]["name"], modified=r["modified"], record=r))
+    s.commit()
+    c = user(env)
+    libs, h = _rpm_host(c, "libs", KRB[0], eco=rocky)
+    server, _ = _rpm_host(c, "server", KRB[0], pkg("krb5-server", "0:1.19.1-15.el9_0", "krb5"), eco=rocky)
+    from nimstead.scan import rescan
+    cache = {}
+    for aid in (libs, server, libs):
+        rescan(s, s.get(Asset, aid), inventory_received=False, cache=cache)
+
+    def found(aid, status="open"):
+        s.expire_all()
+        return {f.vuln_id: (f.package, f.fixed_version, f.advisory_ids, str(f.released), f.vendor_severity)
+                for f in s.scalars(select(Finding).where(Finding.asset_id == aid, Finding.status == status))}
+    krb = ("krb5", "0:1.19.1-24.el9_1", ["RLSA-2022:8637"], "2022-11-28", "important")
+    assert found(libs) == {"CVE-2022-42898": krb}
+    assert found(server) == {"CVE-2022-42898": krb, "CVE-2024-1": ("krb5", "0:1.19.1-30.el9", ["RLSA-2024:1"], "None", "important")}
+    job = remediate.plan(s, s.get(Asset, server), rocky, "krb5", "a@example.com")  # the whole source, as before
+    assert {p["name"] for p in job.packages} == {"krb5-libs", "krb5-server"} and job.summary.startswith("Upgrade krb5 to 0:1.19.1-30.el9 ")
+    assert remediate._needed(s, job, remediate.comparator_for(rocky)) == ("0:1.19.1-30.el9", {"krb5-libs", "krb5-server"})  # what a canary must reach
+    s.rollback()
+    _post(c, h, ldoc(dict(KRB[0], version="0:1.19.1-24.el9_1"), eco=rocky) | {"hostname": "libs"})
+    assert found(libs) == {} and set(found(libs, "resolved")) == {"CVE-2022-42898"}
+
+
 # ---- phase 4 of tasks/plan-engine-findings.md: a finding closes only on evidence
 
 def _post(c, aid_h, inv):
@@ -473,6 +576,128 @@ def test_a_partial_read_closes_nothing_and_says_why_then_a_full_read_closes(env)
     assert "CVE-2018-18074" not in _open(s, aid)
 
 
+def _notices(env, eco, *recs, **more):
+    s = make_sessionmaker(env)()
+    for r in recs:
+        s.add(Advisory(id=r["id"], ecosystem=eco, package=r["affected"][0]["package"]["name"], modified=r["modified"], record=r, **more))
+    s.commit()
+    return s
+
+
+NODE = ("nodejs", "1:24.18.0-6.module+el9.8.0+40281+14cc6568"), ("npm", "1:11.16.0-1.24.18.0.6.module+el9.8.0+40281+14cc6568")
+NODE_FIXED = ("nodejs", "1:24.22.1-3.module+el9.8.0+40401+e24b8c95"), ("npm", "1:11.19.1-1.24.22.1.3.module+el9.8.0+40401+e24b8c95")
+
+
+def test_a_module_binary_the_notice_never_names_doesnt_hold_a_fixed_finding_open(env):
+    """RLSA-2026:92378 names nodejs and not npm, which nodejs builds as 11.x: npm can't be compared with a fix for 24.x, and
+    says nothing against nodejs being fixed. Held open, the job ended not_fixed and stopped that fix everywhere."""
+    rocky = "Rocky Linux:9"
+    s = _notices(env, rocky, *rlsa("RLSA-2026:92378", "CVE-2026-101911", {"nodejs": NODE_FIXED[0][1]}, rocky))
+    c = user(env)
+    aid, h = _rpm_host(c, "node", *(pkg(n, v, "nodejs") for n, v in NODE), eco=rocky)
+    f = _open(s, aid)["CVE-2026-101911"]
+    assert (f.installed_version, f.fixed_version) == (NODE[0][1], NODE_FIXED[0][1])
+    job = remediate.plan(s, s.get(Asset, aid), rocky, "nodejs", "a@example.com")
+    job.status = "verifying"
+    s.commit()
+    _post(c, h, ldoc(*(pkg(n, v, "nodejs") for n, v in NODE_FIXED), eco=rocky) | {"hostname": "node"})
+    s.expire_all()
+    assert _open(s, aid) == {} and job.status == "succeeded"
+
+
+def test_the_row_and_the_plan_show_the_source_packages_own_version(env):
+    """One source, binaries numbered apart: the finding, the plan and what a canary must reach name nodejs 24, not npm's 11, and
+    perl as most of its binaries have it, not perl-Errno's 1.30."""
+    s = _notices(env, ALMA, *rlsa("ALSA-2026:92378", "CVE-2026-101911", dict(NODE_FIXED)), *rlsa("ALSA-P", "CVE-2026-2", {
+        "perl-Errno": "1.30-481.1.el9_6", "perl-libs": "4:5.32.1-481.1.el9_6", "perl-interpreter": "4:5.32.1-481.1.el9_6"}))
+    aid, _ = _rpm_host(user(env), "node", *(pkg(n, v, "nodejs") for n, v in NODE), pkg("perl-Errno", "0:1.30-480.el9", "perl"),
+                       pkg("perl-libs", "4:5.32.1-480.el9", "perl"), pkg("perl-interpreter", "4:5.32.1-480.el9", "perl"))
+    rows = {f.package: (f.installed_version, f.fixed_version) for f in _open(s, aid).values()}
+    assert rows == {"nodejs": (NODE[0][1], NODE_FIXED[0][1]), "perl": ("4:5.32.1-480.el9", "4:5.32.1-481.1.el9_6")}
+    assert remediate.plan(s, s.get(Asset, aid), ALMA, "perl", "a@example.com").summary.startswith("Upgrade perl to 4:5.32.1-481.1.el9_6 ")
+
+
+def test_a_corrected_notice_that_no_longer_names_the_installed_binary_closes_its_finding(env):
+    s = _notices(env, ALMA, *rlsa("ALSA-1", "CVE-2026-1", {"krb5-libs": "1.19.1-24.el9", "krb5-server": "1.19.1-24.el9"}))
+    aid, _ = _rpm_host(user(env), "libs", KRB[0])
+    assert set(_open(s, aid)) == {"CVE-2026-1"}
+    row = s.get(Advisory, ("ALSA-1", ALMA, "krb5-libs"))
+    row.record = {**row.record, "withdrawn": "2026-12-01T00:00:00Z"}  # as feeds.sync_osv marks it
+    s.commit()
+    from nimstead.scan import rescan
+    rescan(s, s.get(Asset, aid), inventory_received=False)
+    s.expire_all()
+    assert _open(s, aid) == {}
+
+
+def test_the_day_this_server_first_held_a_fix_is_read_for_a_notice_that_names_a_binary(env):
+    from datetime import timedelta
+
+    from nimstead.db import now
+    held = now() - timedelta(days=30)
+    s = _notices(env, ALMA, *rlsa("ALSA-1", "CVE-2026-1", {"krb5-libs": "1.19.1-24.el9"}), fix_seen=held)
+    aid, _ = _rpm_host(user(env), "libs", KRB[0])
+    assert _open(s, aid)["CVE-2026-1"].fix_seen == held  # Cyber Essentials counts from it (DECISIONS 202)
+    # two binaries of one notice: the later day, whichever comes first, as the fix shown can be the later one's
+    later = held + timedelta(days=20)
+    for cve, days in (("CVE-2026-2", (held, later)), ("CVE-2026-3", (later, held))):
+        for r, at in zip(rlsa(f"ALSA-{cve}", cve, {"krb5-libs": "1.19.1-24.el9", "krb5-workstation": "1.19.1-25.el9"}), days, strict=True):
+            s.add(Advisory(id=r["id"], ecosystem=ALMA, package=r["affected"][0]["package"]["name"], modified=r["modified"], record=r, fix_seen=at))
+    s.commit()
+    both, _ = _rpm_host(user(env, "b@example.com"), "both", *KRB)
+    assert {v: f.fix_seen for v, f in _open(s, both).items() if v != "CVE-2026-1"} == {"CVE-2026-2": later, "CVE-2026-3": later}
+
+
+def test_a_binary_named_notices_vector_reaches_the_attack_paths():
+    c = lcontent(*rlsa("ALSA-1", "CVE-2026-1", {"krb5-libs": "1"}, severity=[{"type": "CVSS_V3", "score": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"}]), eco=ALMA)
+    c.names[ALMA, "krb5", "0"] = ("krb5-libs",)
+    assert _vectors(c, {(ALMA, "krb5")})[ALMA, "krb5", "CVE-2026-1"]["AV"] == "L"
+
+
+def test_one_fixed_copy_closes_nothing_while_another_copy_isnt_judged(env):
+    """requests 2.19.1 in one environment and 2.32.3 in another: the fixed one says nothing of the one the scan didn't reach or can't read."""
+    from test_engine_apps import APPS, REQUESTS, SCANNED, app_doc, pypi
+    s = seed(env)
+    s.merge(Advisory(id=REQUESTS["id"], ecosystem="PyPI", package="requests", modified=REQUESTS["modified"], record=REQUESTS))
+    s.commit()
+    c = user(env)
+    old, new = APPS
+    aid, h = _deb_host(c, app_doc(old, new))
+
+    def held():
+        f = _open(s, aid).get("CVE-2018-18074")
+        return f and [r for r in f.reasons if r.startswith("Still open: ")]
+    assert held() == []
+    partial = {**SCANNED, "python_packages": {"state": "partial", "count": 1, "error": "stopped after 120 s (budget)"}}
+    _post(c, h, app_doc(new, lines=partial))
+    assert held() == ["Still open: the list these checks depend on was only partly read, so another install could be missing from it"]
+    _post(c, h, app_doc(pypi("requests", "unknown", source=old["source"]), new))
+    assert held() == ["Still open: the installed version and the fix can't be compared"]
+    _post(c, h, app_doc(dict(old, version="2.32.3"), new))  # both fixed, both read
+    assert held() is None
+    _post(c, h, app_doc(old, new))
+    assert held() == []
+    _post(c, h, app_doc(new, lines={**SCANNED, "python_packages": {"state": "ok", "count": 1}}))  # the old copy removed, the scan complete
+    assert held() is None
+
+
+def test_an_install_whose_version_cant_be_read_holds_its_products_findings():
+    from nimstead.engine.model import Verdict
+    from nimstead.scan import _closing_index, _held_open
+    key, asset = ("Microsoft", "SQL Server 2022", "CVE-2026-1"), Asset(kind="host", collection={"v": 1})
+    good = Verdict("CVE-2026-1/SQL Server 2022", "microsoft", *key[:2], Outcome.NOT_VULNERABLE, vuln_id=key[2], instance="A")
+    unread = Verdict("product:SQL Server 2022", "microsoft", *key[:2], Outcome.UNDETERMINED, instance="B", reason="unreadable-version")
+    other = Verdict("product:SQL Server 2019", "microsoft", key[0], "SQL Server 2019", Outcome.UNDETERMINED, instance="C", reason="unreadable-version")
+    old = Verdict("CVE-2026-1/SQL Server 2022", "microsoft", *key[:2], Outcome.UNDETERMINED, vuln_id=key[2], instance="D", reason="end-of-life")
+    withdrawn = Verdict("CVE-2026-1/SQL Server 2022", "microsoft", *key[:2], Outcome.NOT_APPLICABLE, vuln_id=key[2], reason="withdrawn")
+
+    def why(*verdicts):
+        return _held_open(key, _closing_index(list(verdicts)), asset)
+    assert why(good, unread) == "this product was recognised, but its version isn't one we can compare"
+    assert why(good) is why(good, other) is why(good, old) is why(old) is None  # another product's reading, or a release past its end, holds nothing
+    assert why(withdrawn, unread) is None  # nobody claims the flaw any more: no copy has it, whatever its version
+
+
 def test_a_distro_release_upgrade_closes_the_old_releases_findings(env):
     s = seed(env)
     old = deb("CVE-2026-11", "openssl", "3.0.17-1~deb12u2", eco="Debian:12")
@@ -504,3 +729,143 @@ def test_a_linux_list_read_short_keeps_the_old_app_rows_so_no_app_finding_is_rem
     short["collection"]["sources"]["python_packages"] = {"state": "ok", "count": 0}
     v = one(run(short, lcontent(), [("PyPI", "requests", "CVE-2018-18074")]), vuln_id="CVE-2018-18074")
     assert v.reason == "not-reassessed"  # the server kept the last list, app rows included (DECISIONS 83): absence here proves nothing
+
+
+# ---- one report can't make the server hold unbounded memory (DECISIONS 209)
+
+def _kernels_doc(n, eco=DEB, bins=lambda v: ()):
+    """A machine that says it has n versions of one kernel, the newest (n) running; bins: a version's further binaries."""
+    if eco == DEB:
+        return ldoc(*(pkg(f"linux-image-6.12.{v}-amd64", f"6.12.{v}-1", "linux") for v in range(1, n + 1)), facts={"kernel_release": f"6.12.{n}-amd64"})
+    return ldoc(*(pkg(b, f"5.14.0-{v}.el9", "kernel") for v in range(1, n + 1) for b in ("kernel-core", *bins(v))), eco=eco,
+                facts={"kernel_release": f"5.14.0-{n}.el9.x86_64"})
+
+
+def _held(c):
+    """Verdicts the feed pass's cache keeps alive."""
+    return sum(len(v) for k, v in c.memo.items() if k[:2] == ("engine", "judge"))
+
+
+def _vulns(verdicts):
+    return {(v.ecosystem, v.product, v.vuln_id) for v in verdicts if v.vuln_id and v.outcome == Outcome.VULNERABLE}
+
+
+def test_many_versions_of_one_package_hold_bounded_verdicts_and_lose_no_finding(monkeypatch):
+    recs = [deb(f"CVE-2026-{i:03d}", "linux", f"6.12.{i}-1") for i in range(1, 51)]
+    # only 6.12.9, listed after every other copy, is in this flaw's range
+    late = deb("CVE-2026-900", "linux")
+    late["affected"][0]["ranges"][0]["events"] = [{"introduced": "6.12.9-1"}, {"fixed": "6.12.10-1"}]
+    doc = _kernels_doc(100)
+    everything = run(doc, lcontent(*recs, late))
+    assert len(everything) > 5000
+    monkeypatch.setattr("nimstead.engine.model.MAX_VERDICTS", 1000)
+    c = lcontent(*recs, late)
+    vs = run(doc, c)
+    assert len(vs) < 1300 and _held(c) < 1100
+    assert _vulns(vs) == _vulns(everything) and ("Debian:13", "linux", "CVE-2026-900") in _vulns(vs)
+    assert sum(v.kernel == "running" for v in vs) == 51  # the running kernel is judged first, so never cut short
+    said = one(vs, reason="too-many-copies")
+    assert said.vuln_id is None and said.product != "linux" and said.outcome == Outcome.UNDETERMINED  # said out loud, and holds no kernel finding open
+    r = report.build(Inventory.from_doc(doc), c, vs)
+    assert any(u["reason"] == "too-many-copies" and "copies" in u["examples"][0] for u in r["undetermined"])
+
+
+def test_a_normal_report_says_nothing_of_copies():
+    assert not [v for v in run(_kernels_doc(12), lcontent(deb("CVE-2026-1", "linux", "6.12.5-1"))) if v.reason in ("too-many-copies", "too-much-software")]
+
+
+def test_an_uncomparable_copy_past_the_bound_still_counts_as_doubt(monkeypatch):
+    """A finding closes only when every copy was checked: a copy judged past the bound that can't be compared must still say so."""
+    monkeypatch.setattr("nimstead.engine.model.MAX_VERDICTS", 100)
+    doc = _kernels_doc(100)
+    doc["packages"].append({"ecosystem": DEB, "name": "linux-image-zz", "version": "zz-not-a-version", "source": "linux"})
+    doc["collection"]["sources"]["package_db"]["count"] += 1
+    vs = run(doc, lcontent(*(deb(f"CVE-2026-{i}", "linux", "6.12.0-1") for i in range(20))))
+    assert {v.vuln_id for v in vs if v.reason == "incomparable"} == {f"CVE-2026-{i}" for i in range(20)} and len(vs) < 200
+
+
+def test_each_binary_sets_records_are_shared_not_copied():
+    """AlmaLinux and Rocky are matched by binary name: every version with its own set of binaries got its own copy of the records."""
+    names = [f"kernel-m{b}" for b in range(7)]
+    recs = [r for i in range(100) for r in rlsa(f"ALSA-2026:{i}", f"CVE-2026-{i}", dict.fromkeys(names, f"5.14.0-{i}.el9"))]
+
+    def peak(n):
+        inv = Inventory.from_doc(_kernels_doc(n, ALMA, lambda v: [b for j, b in enumerate(names) if v >> j & 1]))
+        c = lcontent(*recs, eco=ALMA)
+        c.names.update({(i.ecosystem, i.keys[0], i.version): i.names for i in installs(inv)})
+        tracemalloc.start()
+        try:
+            for i in installs(inv):
+                c.of(i.ecosystem, i.keys[0], i.names)
+            _vectors(c, {(ALMA, "kernel")})
+            return tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+    assert peak(240) < 1.5 * peak(120)  # both have every binary: only the number of versions differs
+
+
+def test_software_that_shares_one_binary_under_many_sources_is_bounded_and_unjudged_is_never_clean(monkeypatch):
+    """A binary name counts for every source that claims it (DECISIONS 204), so invented sources each had every notice of it."""
+    monkeypatch.setattr("nimstead.engine.model.MAX_VERDICTS", 100)
+    recs = [r for i in range(20) for r in rlsa(f"ALSA-2026:{i}", f"CVE-2026-{i}", {"kernel-core": "5.14.0-9.el9"})]
+    doc = ldoc(*(pkg("kernel-core", "5.14.0-1.el9", f"src{v:03d}") for v in range(100)), eco=ALMA)
+    vs = run(doc, lcontent(*recs, eco=ALMA), prior=[(ALMA, "src099", "CVE-2026-1")])
+    judged = {v.product for v in vs if v.outcome == Outcome.VULNERABLE}
+    unjudged = {v.product for v in vs if v.reason == "too-much-software"}
+    assert 5 <= len(judged) <= 11 and judged | unjudged >= {f"src{v:03d}" for v in range(100)} and not judged & unjudged
+    assert one(vs, vuln_id="CVE-2026-1", product="src099").reason == "not-reassessed"  # its open finding stays open
+
+
+def test_other_software_is_bounded_the_same_way(monkeypatch):
+    """Jars on a Linux host, an SBOM, Windows and Mac apps: every list of installs goes through the same bound."""
+    monkeypatch.setattr("nimstead.engine.model.MAX_VERDICTS", 200)
+
+    def recs(eco, key, fix="{}.0"):
+        return {(eco, key): [{"id": f"CVE-2026-{i}", "modified": "2026-10-20", "affected": [
+            {"package": {"ecosystem": eco, "name": key}, "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": fix.format(i)}]}]}]} for i in range(20)]}
+
+    def rows(eco, name, source=None):
+        return [{"ecosystem": eco, "name": name, "version": f"{v}.0", "source": source and f"{source}/{v}"} for v in range(1, 101)]
+    ok = {"state": "ok", "count": 100}
+    jars = ldoc(pkg("bash", "5.2-1"))
+    jars["packages"] += rows("Maven", "org.x:lib", "/opt")
+    jars["collection"]["sources"]["java_archives"] = ok
+    win = {"ecosystem": "Windows", "facts": {}, "packages": rows("Microsoft", "Defender platform"),
+           "collection": {"v": 1, "sources": {n: ok for n in ("windows_build", "uninstall", "user_hives", "microsoft_products", "host_facts")}}}
+    mac = {"ecosystem": "macOS", "facts": {"os_id": "macos"}, "packages": [{"ecosystem": "Apple", "name": "Safari", "version": f"26.{v}"} for v in range(100)],
+           "collection": {"v": 1, "sources": {n: ok for n in ("sw_vers", "safari", "mac_apps")}}}
+    for doc, content in ((jars, recs("Maven", "org.x:lib")), (win, recs("Microsoft", "Defender platform")), (mac, recs("Apple", "Safari 26", "26.{}"))):
+        eco = next(iter(content))[0]
+        vs = run(doc, Content.make(content, feeds={eco, DEB}))
+        assert sum(v.vuln_id is not None for v in vs) < 260 and [v for v in vs if v.reason == "too-many-copies"], (eco, len(vs))
+        assert len(_vulns(vs)) >= 18, eco
+
+
+def test_a_machine_with_too_many_copies_gets_every_finding_and_they_still_close(env, monkeypatch, caplog):
+    monkeypatch.setattr("nimstead.engine.model.MAX_VERDICTS", 60)
+    s = _notices(env, DEB, *(deb(f"CVE-2026-{i}", "linux", f"6.12.{i}-1") for i in range(1, 21)))
+    c = user(env)
+    aid, h = _deb_host(c, _kernels_doc(40))
+    assert set(_open(s, aid)) >= {f"CVE-2026-{i}" for i in range(2, 21)}
+    assert "deb-1 reports far more software than a real machine has (too-many-copies)" in caplog.text
+    fixed = _kernels_doc(60)
+    fixed["packages"] = fixed["packages"][20:]  # every copy left is past every fix, and there are still too many
+    fixed["collection"]["sources"]["package_db"]["count"] = 40
+    _post(c, h, fixed)
+    assert not _open(s, aid)
+
+
+def test_results_of_new_images_waiting_to_be_stored_are_bounded(env, monkeypatch):
+    monkeypatch.setattr("nimstead.engine.model.MAX_VERDICTS", 40)
+    s = _notices(env, DEB, *(deb(f"CVE-2026-{i}", "linux", "6.12.99-1") for i in range(15)))
+    c = user(env)
+    _, h = _deb_host(c, ldoc(pkg("bash", "5.2-1")))
+    waiting, real = [], engine.asset_report
+    monkeypatch.setattr(engine, "asset_report", lambda s, a, scanned=None: waiting.append(len(scanned[2]) if scanned else None) or real(s, a, scanned))
+    image = {k: v for k, v in _kernels_doc(1).items() if k in ("os_name", "ecosystem", "facts", "collection")}
+    r = c.post("/api/agent/containers", headers=h, json={"v": 1, "complete": True, "runtimes": {}, "images": [
+        {**image, "image_id": f"sha256:{i:064x}", "ref": f"app{i}:1", "containers": [{"id": f"{i:064x}", "name": f"c{i}", "runtime": "docker"}],
+         "packages": [{"name": "linux-image-x", "version": "6.12.1-1", "source": "linux"}]} for i in range(6)]})
+    assert r.status_code == 200 and len(waiting) == 6
+    assert sum(n or 0 for n in waiting) <= 40 and None in waiting  # the rest are judged again, one at a time
+    assert len(s.scalars(select(ScanRecord).join(Asset).where(Asset.kind == "image")).all()) == 6  # every image's report is stored

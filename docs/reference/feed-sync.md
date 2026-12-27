@@ -52,7 +52,9 @@ HTTP, decompression, ZIP, JSON, field and database errors propagate unless a hel
 
 ### OSV
 
-Rows use `(id, normalized ecosystem, package)` identity. Each stored record retains selected metadata, its grouped affected entries, and at most 500 details characters. Equal `modified` text skips content updates. Rows absent from a new ZIP remain stored.
+Rows use `(id, normalized ecosystem, package)` identity. Each stored record retains selected metadata, its grouped affected entries, and at most 500 details characters. Equal `modified` text skips content updates. A record absent from a new ZIP keeps its rows.
+
+When a newer copy of a record no longer names a package, that package's row is marked withdrawn (counted under `updated`) and the finding it caused closes at the next reassessment. Only rows of the ecosystems this run keeps are judged. If one ZIP would withdraw more than 50 rows of one ecosystem (one release of a distribution) and more than a quarter of those stored for it, none of them is withdrawn and an error is logged: that is a change of naming upstream, not corrections. Any other withdrawal is logged as a warning with its count.
 
 Without `only`, a ZIP contributes only its top-level ecosystem. With `only`, it can contribute any exact selected ecosystem present in that ZIP. An empty set retains no rows. `batch` is a flush threshold, not a validated positive limit. One record can exceed it.
 
@@ -72,7 +74,7 @@ NVD input removes existing NVD WinApp rows for every supplied CVE. Rejected or u
 
 CVE List input skips a CVE when any NVD WinApp row exists. Otherwise it replaces the CVE's fallback rows, including with an empty result. These rules operate per CVE, not per product. See [Windows application mapping](windows-apps.md).
 
-The delta reader inspects one GitHub releases page with ten entries. First use processes only the newest matching filename. Later uses process available newer names in order. It does not retrieve missing history through pagination.
+The delta reader inspects one GitHub releases page with 100 entries, about four days. It reads the hourly files and each day's `end_of_day` file, and leaves out the `0000Z` file, which is always empty. First use processes only the newest matching filename. Later uses process available newer names in order. It does not retrieve missing history through pagination.
 
 Archive URLs must start with the configured CVEProject release prefix. The compressed limit is 200 MiB. Uncompressed ZIP content has no aggregate size limit. Records commit before the progress marker, so a later failure can cause repeat processing.
 

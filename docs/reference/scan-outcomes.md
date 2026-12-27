@@ -30,6 +30,8 @@ A grade can be absent. SBOM-derived component verdicts have an unverified ceilin
 | `precondition-unknown` | Correct the source that the check requires |
 | `access-denied` | Correct collection permissions |
 | `source-partial` | Correct the incomplete source and repeat the scan |
+| `too-many-copies` | Check what the machine reports: it lists far more copies of its software than a real one has. Every copy was judged and no finding is missing, but the report shows only what the further copies add |
+| `too-much-software` | Check what the machine reports: its list matches more advisories than the server judges for one machine. The named software wasn't judged, and its open findings stay open |
 | `empty-list` | Inspect agent collection output for a failed or implausibly empty source |
 | `pending-reboot` | Complete the approved restart and report again |
 | `release-line` | Check the vendor advisory for this Windows release line |

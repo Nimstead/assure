@@ -8,7 +8,7 @@ from nimstead import mfa
 
 def signup(c, body):
     """POST /api/auth/signup with body, then sign in with a code. Returns the sign-up response; c holds the session."""
-    r = c.post("/api/auth/signup", json=body)
+    r = c.post("/api/auth/signup", json=body, headers={"Host": "localhost"})  # TestClient's "testserver" isn't an address a new server accepts
     creds = {"email": body["email"], "password": body["password"]}
     d = c.post("/api/auth/login", json=creds).json()
     if d.get("mfa") == "setup":

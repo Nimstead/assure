@@ -7,7 +7,6 @@ and GitLab (API v4) share one small client interface over netguard's guarded cli
 to the checked address, no redirects, replies capped. Links are built from the site URL, never taken from a reply.
 """
 
-import functools
 import hashlib
 import json
 import logging
@@ -25,7 +24,7 @@ from sqlalchemy.orm import Session
 from nimstead import evidence, sso
 from nimstead.db import Asset, Container, Finding, InstalledPackage, Ticket, TicketSettings, now
 from nimstead.netguard import guarded_client, read_capped
-from nimstead.versions import comparator_for
+from nimstead.versions import highest
 
 log = logging.getLogger(__name__)
 
@@ -107,9 +106,9 @@ def desired(s: Session, org_id: str, cfg: TicketSettings) -> tuple[dict, Counter
         g["score"] = max(g["score"], r.score or 0)
         due = r.first_seen + timedelta(days=sla_at(r.first_seen).get(r.priority, 180))
         g["due"] = min(g["due"], due) if g["due"] else due
-    for g in groups.values():  # the highest fixed version clears them all, as on Home, by each package's own ecosystem's order
-        cmps = {p: comparator_for(e) for p, e in g.pop("eco_of", {}).items()}
-        g["fixes"] = {p: max(v, key=functools.cmp_to_key(cmps[p])) if cmps[p] else sorted(v)[-1] for p, v in g["fixes"].items()}
+    for g in groups.values():
+        eco_of = g.pop("eco_of")
+        g["fixes"] = {p: highest(eco_of[p], v) for p, v in g["fixes"].items()}
         if g["image"]:
             g["hosts"] = sorted(set(s.scalars(select(Asset.hostname).join(Container, Container.asset_id == Asset.id)
                                               .where(Container.image_asset_id == g["action"]["asset_id"]))))

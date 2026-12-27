@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from nimstead.app import create_app
@@ -288,6 +289,84 @@ def test_ipv6_clients_are_throttled_by_their_64():
     assert key("2001:db8:1:3::1") != key("2001:db8:1:2::1") and key("203.0.113.7") == "203.0.113.7"
 
 
+@pytest.mark.parametrize("public, accepted, refused", [
+    ("https://assure.example.com", "https://assure.example.com", "https://evil.example"),
+    ("https://Assure.Example.com:443/", "https://assure.example.com", "https://assure.example.com:8443"),  # as browsers write it
+    ("https://assure.example.com:8443", "https://assure.example.com:8443", "https://assure.example.com"),
+    ("https://assure.example.com/nimstead", "https://assure.example.com", "https://sub.assure.example.com"),
+    ("https://assure.example.com", None, "http://assure.example.com"),
+    ("http://localhost:8000", None, "http://localhost:8000"),  # Compose's default opens nothing
+    ("http://assure.example.com", None, "http://assure.example.com"),
+    ("http://assure.example.com", None, "https://assure.example.com"),
+    ("https://assure.example.com@evil.example", None, "https://evil.example"),
+    ("https://evil.example\\@assure.example.com", None, "https://evil.example"),
+    (" https://evil.example", None, "https://evil.example"),
+    ("https://\u212aelvin.example", None, "https://kelvin.example"),  # KELVIN SIGN lower-cases to k
+    ("https://*", None, "https://evil.example"),
+    ("https://", None, "https://"),
+    ("", None, "null"),
+])
+def test_writes_are_accepted_from_the_public_https_address_and_no_other(env, monkeypatch, public, accepted, refused):
+    """Behind an HTTPS proxy uvicorn doesn't trust, the server sees http and the proxy's origin never equals its own: every
+    browser write was refused. NIMSTEAD_PUBLIC_URL names that origin; only an https one counts."""
+    monkeypatch.setenv("NIMSTEAD_PUBLIC_URL", public)
+    c = TestClient(create_app(env), base_url="http://app.internal")
+    write = lambda origin: c.post("/api/auth/logout", headers={"Origin": origin}).status_code  # noqa: E731
+    assert write(refused) == 403 and write("https://evil.example") == 403 and write("null") == 403
+    assert write("http://app.internal") == 204  # its own, as before
+    if accepted:
+        assert write(accepted) == 204
+
+
+def test_the_http_twin_of_the_public_https_address_is_another_site(env, monkeypatch, caplog):
+    """A proxy that keeps Host and isn't trusted makes http://<the public host> look like the server's own origin: anyone on
+    the visitor's network can serve a page there."""
+    monkeypatch.setenv("NIMSTEAD_PUBLIC_URL", "https://assure.example.com")
+    c = TestClient(create_app(env), base_url="http://assure.example.com")
+    write = lambda origin: c.post("/api/auth/logout", headers={"Origin": origin}).status_code  # noqa: E731
+    assert write("http://assure.example.com") == 403 and write("https://assure.example.com") == 204
+    assert "NIMSTEAD_PUBLIC_URL" not in caplog.text
+    monkeypatch.setenv("NIMSTEAD_PUBLIC_URL", "https://my_host.lan")  # not a form this reads: said once, at the start
+    create_app(env)
+    assert "NIMSTEAD_PUBLIC_URL" in caplog.text
+
+
+FIRST = {"email": "owner@example.com", "password": "correct horse battery", "org_name": "Acme"}
+
+
+@pytest.mark.parametrize("public", ["http://localhost:8000", "https://assure.example.com", "https://[", None])
+def test_a_rebound_name_cannot_create_the_first_account(env, monkeypatch, public):
+    """DNS rebinding: evil.example turns into the server's address, so the owner's browser sends that page's sign-up here with
+    a Host and an Origin that agree with each other. The owner's own sign-up, from the same address, still works after."""
+    monkeypatch.delenv("NIMSTEAD_OPEN_SIGNUP")
+    monkeypatch.setenv("NIMSTEAD_PUBLIC_URL", public) if public else monkeypatch.delenv("NIMSTEAD_PUBLIC_URL", raising=False)
+    app = create_app(env)
+    for host in ("evil.example:8000", "localhost.evil.example", "assure.example.com.evil.example", "127.0.0.1.evil.example"):
+        evil = TestClient(app, base_url=f"http://{host}", headers={"Origin": f"http://{host}"})
+        for _ in range(3):  # 12 in all: past the hourly limit, which the owner's address shares
+            r = evil.post("/api/auth/signup", json=FIRST)
+            assert r.status_code == 403 and "NIMSTEAD_PUBLIC_URL" in r.json()["detail"], (host, r.text)
+    assert TestClient(app, base_url="http://localhost:8000").post("/api/auth/signup", json=FIRST).status_code == 201
+
+
+@pytest.mark.parametrize(("public", "base", "origin"), [
+    ("http://localhost:8000", "http://localhost:8000", "http://localhost:8000"),  # Compose as it comes, or through an SSH tunnel
+    (None, "http://127.0.0.1:8000", "http://127.0.0.1:8000"),  # without Docker, by address: a name is what rebinding needs
+    (None, "http://192.168.1.5:8000", "http://192.168.1.5:8000"),
+    (None, "http://[::1]:8000", "http://[::1]:8000"),
+    ("https://Assure.example.com/", "http://assure.example.com", "https://assure.example.com"),  # a proxy that keeps Host (Caddy)
+    ("https://assure.example.com", "http://app:8000", "https://assure.example.com"),  # one that doesn't (nginx's default)
+    ("http://assure.lan:8000", "http://assure.lan:8000", "http://assure.lan:8000"),
+    ("http://assure.lan:8000", "http://assure.lan:8000", None),  # a script, not a browser
+])
+def test_the_first_account_is_created_from_the_servers_own_address(env, monkeypatch, public, base, origin):
+    monkeypatch.delenv("NIMSTEAD_OPEN_SIGNUP")
+    monkeypatch.setenv("NIMSTEAD_PUBLIC_URL", public) if public else monkeypatch.delenv("NIMSTEAD_PUBLIC_URL", raising=False)
+    c = TestClient(create_app(env), base_url=base)
+    r = c.post("/api/auth/signup", json=FIRST, headers={"Origin": origin} if origin else {})
+    assert r.status_code == 201 and r.json()["next"] == "signin", r.text
+
+
 def test_account_links_never_come_from_the_host_header(env, monkeypatch):
     """Anyone sets Host: a reset link built from it would carry the victim's token to evil.example."""
     from test_notify import FakeSMTP
@@ -299,7 +378,7 @@ def test_account_links_never_come_from_the_host_header(env, monkeypatch):
     monkeypatch.setenv("NIMSTEAD_SMTP_FROM", "nimstead@example.com")
     monkeypatch.setattr(notify.smtplib, "SMTP", FakeSMTP)
     FakeSMTP.sent, FakeSMTP.fail, FakeSMTP.tls = [], False, True
-    c = TestClient(create_app(env))
+    c = TestClient(create_app(env), base_url="http://localhost")
     c.post("/api/auth/signup", json={"email": "victim@example.com", "password": "correct horse battery", "org_name": "Acme"})
     attacker = TestClient(c.app, base_url="http://evil.example")
     assert attacker.post("/api/auth/password/reset", json={"email": "victim@example.com"}).status_code == 403  # no public URL: no links
@@ -317,7 +396,7 @@ def test_signup_never_says_whether_an_email_has_an_account(env, monkeypatch):
 
     from nimstead import notify
     monkeypatch.delenv("NIMSTEAD_OPEN_SIGNUP")
-    c = TestClient(create_app(env))
+    c = TestClient(create_app(env), base_url="http://localhost")
     body = lambda e: {"email": e, "password": "correct horse battery", "org_name": "Acme"}  # noqa: E731
     assert c.post("/api/auth/signup", json=body("first@example.com")).status_code == 201  # empty server: instant
     c.post("/api/auth/logout")

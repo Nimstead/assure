@@ -309,41 +309,53 @@ def _engine_eol(key: tuple) -> bool:
     return key[0] == lifecycle.ECOSYSTEM and key[2].startswith(tuple(f"EOL:{p}-" for p in (*lifecycle.DISTRO_EOL.values(), lifecycle.MACOS_EOL)))
 
 
-def _closing_index(verdicts: list | None) -> tuple[dict, set] | None:
-    """The engine's answers by finding key, and the products it found not applicable, built once per rescan for _held_open."""
+def _closing_index(verdicts: list | None) -> tuple[dict, dict] | None:
+    """The engine's answers for _held_open, built once per rescan: by finding key, and what each says of a product as a whole
+    (None for every product of an ecosystem whose list was cut short)."""
     if verdicts is None:
         return None
-    from nimstead.engine.model import Outcome
+    from nimstead.engine.collection import AGENT_APPS
+    lists = {f"product:{src}" for src, *_ in AGENT_APPS}
     by_key: dict[tuple, list] = defaultdict(list)
+    products: dict[tuple, list] = defaultdict(list)
     for v in verdicts:
         if v.vuln_id:
             by_key[v.ecosystem, v.product, v.vuln_id].append(v)
-    return by_key, {(v.ecosystem, v.product) for v in verdicts if not v.vuln_id and v.outcome == Outcome.NOT_APPLICABLE}
+        else:
+            products[v.ecosystem, None if v.check in lists else v.product].append(v)
+    return by_key, products
 
 
-def _held_open(key: tuple, index: tuple[dict, set] | None, asset: Asset) -> str | None:
+def _held_open(key: tuple, index: tuple[dict, dict] | None, asset: Asset) -> str | None:
     """Phase 4 of tasks/plan-engine-findings.md: why an in-slice finding rescan no longer matches stays open, or None to close it.
-    Closes on a verdict that proves it absent (not vulnerable, or not applicable: removed, or the product not installed); anything
-    else is no evidence of a fix. An agent without a collection document can't say what it read, so nothing of it closes."""
+    Closes when it doesn't apply (removed, withdrawn, or the product not installed), or when a copy is judged not vulnerable and
+    no other copy is in doubt: one fixed copy says nothing of another whose version can't be compared, or that a scan cut short
+    didn't reach. Anything else is no evidence of a fix. An agent without a collection document can't say what it read, so
+    nothing of it closes."""
     from nimstead.engine import parity
-    from nimstead.engine.model import REASONS
+    from nimstead.engine.model import REASONS, Outcome
     if index is None or not (parity.in_slice(key[0]) or _engine_eol(key)):
         return None
     if not asset.collection and asset.kind == "host":  # an SBOM application asset has no agent, so no document
         return REASONS["no-collection-document"][0]
-    answer = index[0].get(key, [])
-    # "end-of-life": a fixed version judged not vulnerable, held back from the report only because the release gets no more advisories
-    if any(v.proves_absent or v.reason == "end-of-life" for v in answer) or key[:2] in index[1]:
+    answer, product = index[0].get(key, []), index[1].get(key[:2], [])
+    if any(v.outcome == Outcome.NOT_APPLICABLE for v in (*answer, *product)):
         return None
-    reason = next((v.reason for v in answer if v.reason in REASONS), "not-reassessed")
-    return REASONS[reason][0]
+    # "end-of-life": a fixed version judged not vulnerable, held back from the report only because the release gets no more advisories
+    fixed = [v for v in answer if v.proves_absent or v.reason == "end-of-life"]
+    # "other-stream" beside a fixed copy: a binary its source numbers apart (nodejs 24 builds npm 11), which no scan can ever compare
+    doubt = [v for v in (*answer, *product, *index[1].get((key[0], None), [])) if v not in fixed and not (fixed and v.reason == "other-stream")]
+    if fixed and not doubt:
+        return None
+    return REASONS[next((v.reason for v in doubt if v.reason in REASONS), "not-reassessed")][0]
 
 
-def _live_by_id(c, product: tuple) -> dict:
-    """A product's live advisory records by canonical id, built once per feed pass (`c.memo`), not once per finding per host."""
-    if (out := c.memo.get(("scan", "by_id", *product))) is None:
-        out = c.memo["scan", "by_id", *product] = defaultdict(list)
-        for r in c.records.get(product, []):
+def _live_by_id(c, product: tuple, names: tuple = ()) -> dict:
+    """A product's live advisory records by canonical id, built once per feed pass (`c.memo`), not once per finding per host.
+    `names`: the installed binaries its notices may name (Content.of)."""
+    if (out := c.memo.get(("scan", "by_id", *product, names))) is None:
+        out = c.memo["scan", "by_id", *product, names] = defaultdict(list)
+        for r in c.of(*product, names):
             if not r.get("withdrawn"):
                 out[canonical_id(r)].append(r)
     return out
@@ -364,6 +376,8 @@ def _engine(s: Session, asset: Asset, pkgs: list, matches: list, seen: set, prio
         log.exception("engine failed on %s; no findings opened or closed", asset.hostname)
         seen.update(prior)
         return matches, {}, None
+    if cut := {v.reason for v in verdicts if v.reason in ("too-many-copies", "too-much-software")}:  # the scan report has the details
+        log.warning("%s reports far more software than a real machine has (%s): check it", asset.hostname, ", ".join(sorted(cut)))
     vulnerable: dict[tuple, list] = defaultdict(list)
     for v in verdicts:
         if v.vuln_id and v.outcome == Outcome.VULNERABLE:
@@ -382,13 +396,17 @@ def _engine(s: Session, asset: Asset, pkgs: list, matches: list, seen: set, prio
         if key[0] in (winapps.ECOSYSTEM, msproducts.ECOSYSTEM, macapps.ECOSYSTEM):  # the oldest affected install is the finding's row, later ones named in its summary (DECISIONS 73)
             vs = sorted(vs, key=lambda v: winapps.appver_parts(v.version))
             also[key] = {o.version: o.fixed for o in vs[1:]}
-        v = vs[0]
-        recs = _live_by_id(c, key[:2]).get(key[2]) or []
-        if (facts := c.memo.get(("scan", "facts", key, v.version))) is None:  # hosts on one version share the answer: read once per pass
-            if (dated := c.memo.get(("scan", "notices", *key[:2]))) is None:
-                dated = c.memo["scan", "notices", *key[:2]] = notices(c.records.get(key[:2], []))
-            facts = c.memo["scan", "facts", key, v.version] = (*vendor_facts(key[0], recs, dated.get(key[2], ()), v.version),
-                                                               fix_held(recs, c.memo.get(("engine", "held", *key[:2]), {})))
+        # one source, binaries numbered apart: the row shows the package itself, or the version most of its binaries have
+        held_as = {x.version: c.names.get((*key[:2], x.version), ()) for x in vs}
+        v = max(vs, key=lambda x: (key[1] in held_as[x.version], len(held_as[x.version])))
+        names = held_as[v.version]
+        recs = _live_by_id(c, key[:2], names).get(key[2]) or []
+        if (facts := c.memo.get(("scan", "facts", key, v.version, names))) is None:  # hosts on one version share the answer: read once per pass
+            if (dated := c.memo.get(("scan", "notices", *key[:2], names))) is None:
+                dated = c.memo["scan", "notices", *key[:2], names] = notices(c.of(*key[:2], names))
+            stamps = [c.memo.get(("engine", "held", key[0], n), {}) for n in (key[1], *names)]  # the latest of a notice's entries: the fix shown can be any of theirs
+            held = {i: max(at for m in stamps if (at := m.get(i))) for i in {r["id"] for r in recs} if any(m.get(i) for m in stamps)}
+            facts = c.memo["scan", "facts", key, v.version, names] = (*vendor_facts(key[0], recs, dated.get(key[2], ()), v.version), fix_held(recs, held))
         matches.append((key, key[0], key[1], v.version, Match(key[2], sorted(r["id"] for r in recs) or [key[2]], v.fixed, v.summary or "",
                                                              recs[0] if recs else {}, *facts)))
     return matches, also, verdicts

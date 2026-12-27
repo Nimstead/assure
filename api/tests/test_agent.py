@@ -1,6 +1,8 @@
 import importlib.util
 import json
 import os
+import socket
+import threading
 from pathlib import Path
 
 import pytest
@@ -384,3 +386,24 @@ def test_scanners_open_only_plain_files(tmp_path):
 def test_powershell_output_keeps_non_ascii_names():
     rc, out = agent.ps(agent.sh, "Write-Output ([string][char]0x00AE + [char]0x00FC + [char]0x2013)")
     assert rc == 0 and out.strip() == "®ü–"
+
+
+@pytest.mark.parametrize("reply", [
+    b"this is not HTTP\r\n\r\n",
+    b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n",
+    b"HTTP/1.1 502 Bad Gateway\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n",
+    b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" + b"[" * 200_000,
+])
+def test_a_garbled_reply_is_an_error_not_a_traceback(reply):
+    """Audit: http.client's own errors are neither OSError nor ValueError, so a broken proxy crashed the run."""
+    with socket.create_server(("127.0.0.1", 0)) as srv:
+        def answer():
+            c, _ = srv.accept()
+            with c:
+                c.recv(65536)
+                c.sendall(reply)
+        t = threading.Thread(target=answer, daemon=True)
+        t.start()
+        with pytest.raises(agent.AgentError, match="request to http://127.0.0.1"):
+            agent.post(f"http://127.0.0.1:{srv.getsockname()[1]}", "/api/health", None, insecure_http=True)
+        t.join(5)

@@ -41,18 +41,19 @@ export function Onboarding() {
   const [kind, setKind] = useState<Kind | null>(null);
   const [owner, setOwner] = useState("");
   const token = useMutation({ mutationFn: () => api<{ token: string }>("/api/enroll-tokens", { method: "POST", body: { sandbox: kind === "test", owner: owner.trim() || undefined } }) });
-  const [connected, setConnected] = useState(false);
+  const [connected, setConnected] = useState("");  // the new machine's name
   const [slow, setSlow] = useState(false);
-  const baseline = useRef<number | null>(null);
+  const baseline = useRef<Set<string> | null>(null);  // the machines already here
 
   // Poll for the first report only once there's a command to run, and not from a hidden tab.
   const assets = useQuery({ ...assetsQ, refetchInterval: token.data && !connected ? 3000 : false, refetchIntervalInBackground: false });
-  const count = assets.data?.length;
   useEffect(() => {
-    if (count === undefined) return;
-    baseline.current ??= count;
-    if (count > baseline.current) setConnected(true);
-  }, [count]);
+    if (!assets.data) return;
+    const hosts = assets.data.filter((a) => a.kind === "host");  // a device or image found meanwhile isn't the machine being added
+    baseline.current ??= new Set(hosts.map((a) => a.id));
+    const added = hosts.find((a) => !baseline.current!.has(a.id));
+    if (added) setConnected((c) => c || added.hostname);
+  }, [assets.data]);
   useEffect(() => {
     if (!token.data || connected) return;
     const t = setTimeout(() => setSlow(true), TROUBLESHOOT_AFTER_MS);
@@ -66,14 +67,14 @@ export function Onboarding() {
           <circle cx="12" cy="12" r="10" strokeOpacity=".25" />
           <path className="draw" d="M7.5 12.5l3 3 6-6.5" />
         </svg>
-        <h1 className="text-2xl font-semibold">{assets.data?.at(-1)?.hostname ?? "Your machine"} is connected</h1>
+        <h1 className="text-2xl font-semibold">{connected} is connected</h1>
         <p className="text-muted">Its software is being checked now.</p>
         <Link to="/" onClick={() => void qc.invalidateQueries()} className={clsx(btnPrimary, "no-underline")}>Go to Fix first <ArrowRight className="size-4" aria-hidden /></Link>
       </div>
     );
   }
 
-  const first = baseline.current === 0;
+  const first = baseline.current?.size === 0;
   return (
     <div className="mx-auto max-w-2xl py-6 md:py-12">
       <h1 className="text-3xl font-semibold">{first ? "Add your first machine" : "Add a machine"}</h1>

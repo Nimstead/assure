@@ -21,7 +21,7 @@ Edit `.env` before the first start:
 docker compose up -d
 ```
 
-Open http://localhost:8000 on the same machine and create an account. The first account in an organisation is its admin.
+Open http://localhost:8000 on the same machine and create an account. The first account in an organisation is its admin. A new server takes its first account only at `localhost`, its IP address or `NIMSTEAD_PUBLIC_URL`: any other name pointing at it could be another site's.
 
 > [!IMPORTANT]
 > Sign-in cookies only travel over HTTPS, or plain HTTP to `localhost`. From another computer, `http://<server-ip>:8000` will show the sign-in page but never sign you in. [Configure HTTPS](configure-https.md) first, or for a quick look tunnel the port: `ssh -L 8000:localhost:8000 <server>`, then open http://localhost:8000.

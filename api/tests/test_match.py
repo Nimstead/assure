@@ -94,6 +94,9 @@ def test_advisory_text_is_cut_at_a_word_with_an_ellipsis():
     assert len(out) <= 201 and out.endswith("word…") and "  " not in out
 
 
+SOURCE = {"krb5-libs": "krb5", "python3": "python3.9"}  # AlmaLinux names the binary, a host reports its source too (DECISIONS 204)
+
+
 @pytest.mark.parametrize("d,version,want", list(_cases()))
 def test_the_engine_agrees_with_osv_oracle(d, version, want):
     """The same outside answer, through the engine's own path (installs, product keys, grouping by CVE), not only match_package.
@@ -104,7 +107,7 @@ def test_the_engine_agrees_with_osv_oracle(d, version, want):
     from nimstead.engine.model import Outcome
     from nimstead.match import normalize_ecosystem
     eco, name = d["ecosystem"], d["name"]
-    pkg = {"ecosystem": eco, "name": name, "version": version, "source": name if linux(eco) else None}
+    pkg = {"ecosystem": eco, "name": name, "version": version, "source": SOURCE.get(name, name) if linux(eco) else None}
     if linux(eco):
         inv = Inventory.from_doc({"hostname": "oracle", "ecosystem": eco, "agent_version": "0.6.7", "collected_at": "2026-11-09T00:00:00Z", "packages": [pkg],
                                   "collection": {"v": 1, "sources": {"os_release": {"state": "ok", "count": 1}, "package_db": {"state": "ok", "count": 1, "exit": 0}}}})
@@ -121,3 +124,25 @@ def test_clip_budget_excludes_the_appended_ellipsis():
     from nimstead.match import clip
     assert clip("abcdefgh", 5) == "abcde…"
     assert len(clip("abcdefgh", 5)) == 6
+
+
+SLES157, SLES160 = "SUSE:Linux Enterprise Server 15 SP7", "SUSE:Linux Enterprise Server 16 SP0"  # what a host reports
+
+
+@pytest.mark.parametrize("osv,want", [
+    ("SUSE:Linux Enterprise Module for Basesystem 15 SP7", SLES157), ("SUSE:Linux Enterprise Live Patching 15 SP7", SLES157),
+    ("SUSE:Linux Enterprise Server for SAP Applications 15 SP7", SLES157), ("SUSE:Package Hub 15 SP7", SLES157), ("SUSE:Real Time Module 15 SP7", SLES157),
+    ("SUSE:Linux Enterprise Server 15 SP6-LTSS", "SUSE:Linux Enterprise Server 15 SP6"),
+    ("SUSE:Linux Enterprise High Performance Computing 15 SP5-ESPOS", "SUSE:Linux Enterprise Server 15 SP5"),
+    ("SUSE:Linux Enterprise Server 16.0", SLES160), ("SUSE:Linux Enterprise Server for SAP applications 16.0", SLES160),
+    ("SUSE:Linux Enterprise High Availability Extension 16.0", SLES160), ("SUSE:Linux Enterprise Server 16.1", "SUSE:Linux Enterprise Server 16 SP1"),
+    (SLES157, SLES157), (SLES160, SLES160),  # what a host reports is already the key
+    # one vendor's own build, another product or another release: not this host's
+    *[(e, e) for e in ("SUSE:Linux Enterprise Server 15 SP4-TERADATA", "SUSE:Linux Enterprise Server for NVIDIA 16.1", "SUSE:Linux Enterprise Module for Basesystem 15",
+                       "SUSE:Linux Enterprise Server 12 SP5-LTSS", "SUSE:Linux Enterprise Micro 5.5", "SUSE:Manager Client Tools 15", "openSUSE:Leap 15.6", "Debian:12", "PyPI")],
+    ("Ubuntu:22.04:LTS", "Ubuntu:22.04")])
+def test_every_name_suse_gives_one_release_is_the_name_its_hosts_report(osv, want):
+    """SUSE files a notice under each module or extension that ships the package, never under the plain server name (0 of its notices name
+    "Server 15 SP7"), so a SUSE Enterprise host had no findings at all."""
+    from nimstead.match import normalize_ecosystem
+    assert normalize_ecosystem(osv) == want

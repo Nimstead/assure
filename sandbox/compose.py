@@ -1,5 +1,7 @@
 """Docker Compose proof in a disposable WSL Debian distro: build the image from this working tree, `docker-compose up`,
-sign up, enrol a real agent, pull a real feed, restart, and check everything survived. The distro is destroyed after.
+sign up, enrol a real agent, pull a real feed, restart, and check everything survived. Then docs/how-to/configure-https.md with
+a real Caddy in front: sign in with only NIMSTEAD_PUBLIC_URL set, then with the proxy's address too, then a new
+server's first account through it, which a rebound name can't create. The distro is destroyed after.
 
     cd api && uv run python ../sandbox/compose.py
 """
@@ -135,6 +137,48 @@ def main() -> int:
         chain = api("GET", "/api/evidence/ledger?limit=1", jar="/root/jar3")["problems"]
         assert restored == before and fp3 == fp and chain == [], (before, restored, fp3, chain)
         step("backup and restore onto fresh volumes, as documented", assets=len(restored), fingerprint_unchanged=True, chain_problems=chain)
+
+        # docs/how-to/configure-https.md: Caddy on the host, first with the public address alone
+        site = "https://assure.example.com"
+        ip = wsl("hostname -I").split()[0]  # a visitor's address that isn't the proxy's own
+        wsl("DEBIAN_FRONTEND=noninteractive apt-get install -y -qq caddy >/dev/null; "
+            f"printf 'assure.example.com {{\n\ttls internal\n\treverse_proxy localhost:8000\n}}\n' > /etc/caddy/Caddyfile; echo '{ip} assure.example.com' >> /etc/hosts; "
+            "systemctl restart caddy && sleep 3")
+        up = f"docker-compose up -d >/dev/null 2>&1 && for i in $(seq 60); do curl -skf -o /dev/null {site}/api/health && exit 0; sleep 2; done; journalctl -u caddy | tail; exit 1"
+
+        def try_sign_in(origin):
+            """A wrong password's status, through the proxy as a browser on origin sends it, and the address the app logged for it."""
+            code = wsl(f"curl -sk -o /dev/null -w '%{{http_code}}' -H 'Origin: {origin}' -H 'content-type: application/json' "
+                       f"""-d '{{"email":"nobody@example.com","password":"wrong"}}' {site}/api/auth/login""").strip()
+            log = wsl("sleep 1; cd /src && docker-compose logs --no-log-prefix app | grep auth/login | tail -n1").split()
+            return code, log[1].rsplit(":", 1)[0]
+        refused, _ = try_sign_in(site)
+        assert refused == "403", refused  # NIMSTEAD_PUBLIC_URL is still http://localhost:8000
+        wsl(f"cd /src && sed -i 's#^NIMSTEAD_PUBLIC_URL=.*#NIMSTEAD_PUBLIC_URL={site}#' .env && {up}")
+        code, proxy = try_sign_in(site)
+        other, _ = try_sign_in("https://evil.example")
+        assert (code, other) == ("401", "403") and proxy != ip, (code, other, proxy)  # 401: past the origin check, wrong password
+        login = json.dumps({"email": email, "password": password, "code": fresh_code(email)})
+        me = json.loads(wsl(f"curl -skf -o /dev/null -c /root/jar4 -H 'Origin: {site}' -H 'content-type: application/json' -d '{login}' {site}/api/auth/login "
+                            f"&& curl -skf -b /root/jar4 {site}/api/me"))
+        assert me["email"] == email, me
+        step("HTTPS proxy, NIMSTEAD_PUBLIC_URL alone: signed in, another site's request refused", signed_in=me["email"], wrong_password=code,
+             other_origin=other, app_sees=proxy)
+        wsl(f"cd /src && sed -i 's#^FORWARDED_ALLOW_IPS=.*#FORWARDED_ALLOW_IPS={proxy}#' .env && {up}")
+        code, client = try_sign_in(site)
+        assert code == "401" and client == ip, (code, client, ip)
+        step("and FORWARDED_ALLOW_IPS set to the address the log showed: the app sees the visitor's own", app_sees=client)
+
+        # a new server behind the same proxy: a page whose name was rebound to it can't create the first account, its owner can
+        wsl(f"cd /src && docker-compose down -v >/dev/null 2>&1 && {up}")
+
+        def first_account(base, resolve=""):
+            return wsl(f"curl -sk {resolve} -o /dev/null -w '%{{http_code}}' -H 'Origin: {base}' -H 'content-type: application/json' "
+                       f"-d '{json.dumps({'email': email, 'password': password, 'org_name': 'Compose proof'})}' {base}/api/auth/signup").strip()
+        rebound = first_account("http://evil.example:8000", "--resolve evil.example:8000:127.0.0.1")
+        owner = first_account(site)
+        assert (rebound, owner) == ("403", "201"), (rebound, owner)
+        step("new server behind the proxy: first account refused to a rebound name, created at NIMSTEAD_PUBLIC_URL", rebound=rebound, owner=owner)
         result = {"result": "PASS", "steps": steps}
         rc = 0
     except Exception as e:

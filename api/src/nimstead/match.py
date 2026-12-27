@@ -11,6 +11,7 @@ Low-noise rules:
 
 import functools
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
@@ -64,16 +65,27 @@ class Match:
     fix_held: datetime | None = None  # when this server had first held every fix its records name (scan.fix_held)
 
 
-def normalize_ecosystem(eco: str) -> str:
-    """Return eco with a trailing Ubuntu LTS component removed.
+# OSV files a SUSE notice under each module, extension or support level that ships the package, never under the server name alone.
+# They patch one system: in the data of 2026-12-22 no notice gave a package different fixes under two of them.
+_SUSE15 = re.compile(r"SUSE:(?:Linux Enterprise .+|Package Hub|Real Time Module) 15 SP(\d+)(?:-LTSS|-ESPOS)?")
+_SUSE16 = re.compile(r"SUSE:Linux Enterprise (?:Server(?: for SAP applications)?|High Availability Extension) 16\.(\d+)")
 
-    eco is an ecosystem string. Only an initial Ubuntu component and final LTS component
-    trigger normalization; other strings are returned unchanged.
+
+@functools.lru_cache(maxsize=4096)
+def normalize_ecosystem(eco: str) -> str:
+    """Return the one name that a release's hosts and all its advisories share.
+
+    A trailing Ubuntu LTS component is removed. SUSE Linux Enterprise 15 and 16 product names become
+    the server name an agent reports. Other strings are returned unchanged.
     """
     parts = eco.split(":")
     if parts[0] == "Ubuntu" and parts[-1] == "LTS":
-        parts = parts[:-1]
-    return ":".join(parts)
+        return ":".join(parts[:-1])
+    if m := _SUSE15.fullmatch(eco):
+        return f"SUSE:Linux Enterprise Server 15 SP{m[1]}"
+    if m := _SUSE16.fullmatch(eco):
+        return f"SUSE:Linux Enterprise Server 16 SP{m[1]}"
+    return eco
 
 
 def canonical_id(record: dict) -> str:

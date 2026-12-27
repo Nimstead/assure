@@ -411,6 +411,20 @@ def test_v5_refuses_what_it_cant_state_exactly(edit, want):
     assert winapps.advisories_v5(r) == want
 
 
+@pytest.mark.parametrize("cve, fixed", [
+    ("CVE-2024-6232", ["3.8.20", "3.9.20", "3.10.15", "3.11.10", "3.12.6"]),
+    ("CVE-2025-0938", ["3.9.22", "3.10.17", "3.11.12", "3.12.9", "3.13.2"]),
+    ("CVE-2025-4517", ["3.9.23", "3.10.18", "3.11.13", "3.12.11", "3.13.4"]),
+])
+def test_v5_cpython_records_use_their_own_version_type(cve, fixed):
+    """Real records: versionType "python". Their last range starts and ends in pre-releases (3.14.0a1), which stays refused."""
+    r = json.loads((Path(__file__).parent / "fixtures" / "cvelist" / f"{cve}.json").read_text())
+    r["containers"]["adp"] = []  # CISA repeats some of them as "custom"
+    [(key, rec)] = winapps.advisories_v5(r)
+    assert key == "python:python"
+    assert [e["fixed"] for x in rec["affected"][0]["ranges"] for e in x["events"] if "fixed" in e] == fixed
+
+
 def test_v5_cpes_from_cisa_adp_map_through_the_curated_cpes():
     r = copy.deepcopy(V5)
     r["containers"]["cna"]["affected"] = []

@@ -143,7 +143,7 @@ A selected proxy must match the helper's HTTP/HTTPS proxy pattern. This is not a
 
 `post()` requires an HTTPS prefix, except explicit insecure HTTP. A selected process proxy still refuses HTTP. The helper concatenates path after removing trailing server slashes. A truthy key adds Bearer authorization. It passes timeout 60 to the opener, refuses default redirects, and reads one byte beyond the response cap.
 
-An empty nonraw response becomes an empty dictionary. Other JSON values are accepted without schema validation. Request preparation and serialization happen outside error normalization. HTTP, URL, OSError and response-value failures become AgentError. There is no retry or request-body limit. Callers must supply a nonnegative integer response limit.
+An empty nonraw response becomes an empty dictionary. Other JSON values are accepted without schema validation. Request preparation and serialization happen outside error normalization. HTTP, URL, OSError, garbled replies and response-value failures become AgentError. There is no retry or request-body limit. Callers must supply a nonnegative integer response limit.
 
 ## Diagnostics
 

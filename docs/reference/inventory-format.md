@@ -73,7 +73,7 @@ For the uninstall consistency check, the declared total includes the `user_hives
 
 `installs()` maps curated Windows products or distribution packages. Language packages and SBOM components use `app_installs()` separately. Both helpers map observations without verifying collection success.
 
-Linux rows group by source package and source version. Missing source values fall back to binary name and version. Distinct versions remain distinct installs. Kernel labels distinguish running, not-running, and unknown running state.
+Linux rows group by source package and source version. On AlmaLinux and Rocky Linux each row also carries its installed binary names, because their notices may name those instead. Missing source values fall back to binary name and version. Distinct versions remain distinct installs. Kernel labels distinguish running, not-running, and unknown running state.
 
 Application rows deduplicate by ecosystem, instance, and collection source. Agent locations distinguish separate installations. SBOM rows use their component name and version without a runtime-location claim.
 

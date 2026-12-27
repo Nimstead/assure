@@ -279,7 +279,7 @@ function MaintenanceSection({ s, admin, pending, onSave, saved, error }: { s: Se
     <section aria-labelledby="window" className="flex flex-col items-start gap-3">
       <h3 id="window" className="text-lg font-semibold">Maintenance window</h3>
       <HowJudged label="More about this" lead="Approved fixes start, and servers restart, only inside this window.">
-        <p>A machine's own window on the Assets page overrides it. Someone signed in to a workstation is told and can put the restart off for up to the deadline below.</p>
+        <p>A machine can have its own window, which overrides this one. It is set through the API: no page here changes it. Someone signed in to a workstation is told and can put the restart off for up to the deadline below.</p>
         <p>Nodes of one failover cluster, and one domain's controllers, are always fixed one at a time.</p>
       </HowJudged>
       {!admin ? <p className="text-sm">Fixes run <strong className="font-semibold">{describe(w)}</strong>; restarts can be put off for {s.reboot_deadline_hours} hours. <span className="text-muted">Only organisation admins can change this.</span></p> : (

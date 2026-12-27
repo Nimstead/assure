@@ -86,11 +86,12 @@ from nimstead.db import (
     now,
 )
 from nimstead.engine import fleet as engine_fleet
+from nimstead.engine import model as engine_model
 from nimstead.engine.collection import valid_document
 from nimstead.netguard import check_public_url
 from nimstead.scan import app_coverage, rescan
 from nimstead.slhdsa import slh_verify
-from nimstead.versions import comparator_for
+from nimstead.versions import highest
 from nimstead.winapps_evidence import EVIDENCE as WINAPP_EVIDENCE
 
 
@@ -361,6 +362,12 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
     docs = os.environ.get("NIMSTEAD_API_DOCS") == "1"
     app = FastAPI(title="Nimstead", docs_url="/api/docs" if docs else None, redoc_url=None, openapi_url="/api/openapi.json", max_body_size=MAX_BODY)
     allowed_origins = {o for o in os.environ.get("NIMSTEAD_ALLOWED_ORIGINS", "").split(",") if o}
+    # The public https address, as a browser writes an origin: behind a proxy uvicorn doesn't trust, the request itself says http
+    public = os.environ.get("NIMSTEAD_PUBLIC_URL", "")
+    if m := re.fullmatch(r"(?ai)https://([a-z0-9.\-]+)(?::(\d{1,5}))?(?:/.*)?", public):
+        allowed_origins.add(f"https://{m[1].lower()}" + (f":{int(m[2])}" if m[2] and int(m[2]) != 443 else ""))
+    elif public and not public.startswith("http://"):
+        log.warning("NIMSTEAD_PUBLIC_URL isn't a plain https://host[:port] address: behind a proxy, changes made from it may be refused")
     policy = csp(WEB_DIST / "index.html")
     # findings lists and the JS bundle shrink 5-10x; event streams are skipped by Starlette. BREACH needs a private value
     # reflected next to attacker-chosen text in one response, which these JSON bodies don't carry (no CSRF tokens in bodies)
@@ -371,19 +378,23 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         """Apply optional write-Origin checks, then add response security headers.
 
         request/call_next are the middleware inputs. An Origin-bearing unsafe method
-        needs an exact request-origin or configured allowlist match. Refusal returns
+        needs an exact match with the request origin, the https NIMSTEAD_PUBLIC_URL's
+        origin or the configured allowlist; the http twin of an allowed https
+        origin never matches. Refusal returns
         JSON 403 before downstream/header decoration. Otherwise use setdefault for
         headers, with CSP omitted on opted-in docs paths. Handler errors propagate.
         This is not authentication or independent proxy-origin verification."""
         origin = request.headers.get("origin")
         if request.method not in ("GET", "HEAD", "OPTIONS") and origin:
-            same = origin == f"{request.url.scheme}://{request.headers.get('host', '')}"
+            # behind a proxy the request says http, so the http twin of an https address looks like its own: it's another site
+            twin = origin.startswith("http://") and f"https://{origin[7:]}" in allowed_origins
+            same = origin == f"{request.url.scheme}://{request.headers.get('host', '')}" and not twin
             if not same and origin not in allowed_origins:  # CSRF defence beyond SameSite (e.g. sibling subdomains)
                 return JSONResponse({"detail": "Cross-origin request refused"}, status_code=403)
         resp = await call_next(request)
         h = resp.headers
         h.setdefault("X-Content-Type-Options", "nosniff")
-        h.setdefault("Referrer-Policy", "no-referrer")
+        h.setdefault("Referrer-Policy", "same-origin")  # not no-referrer: a plain form (SSO, invitations) would send Origin: null, refused above
         h.setdefault("X-Frame-Options", "DENY")
         if not (docs and request.url.path.startswith("/api/docs")):  # opted-in Swagger UI loads from a CDN
             h.setdefault("Content-Security-Policy", policy)
@@ -578,6 +589,20 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         from it would carry its token to their site. The value is not URL-validated here."""
         return (os.environ.get("NIMSTEAD_PUBLIC_URL") or "").rstrip("/") or None
 
+    def own_address(request: Request) -> bool:
+        """Return whether the browser reached this server by an address no other site can hold.
+
+        That is an allowed Origin (the https NIMSTEAD_PUBLIC_URL, NIMSTEAD_ALLOWED_ORIGINS), or a Host that is
+        NIMSTEAD_PUBLIC_URL's, localhost or an IP address. Any other name may be an attacker's, pointed here by
+        DNS rebinding: its Origin and Host then agree, so the guard's comparison lets it through. Unreadable is False."""
+        if request.headers.get("origin") in allowed_origins:  # a proxy may send its own name for the server as Host
+            return True
+        try:
+            host = request.url.hostname or ""
+            return host == "localhost" or host == urlsplit(public_base() or "").hostname or bool(ipaddress.ip_address(host))
+        except ValueError:
+            return False
+
     def links_by_mail() -> bool:
         """Return whether account and confirmation links can be emailed: SMTP and NIMSTEAD_PUBLIC_URL are both set."""
         return notify.smtp_configured() and public_base() is not None
@@ -607,7 +632,8 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
 
         body supplies email, organisation name and optional password. Enforce the
         client signup quota before branch selection. First-user bootstrap requires
-        a password and returns email/org/next=signin with 201, without a session.
+        one of the server's own addresses (own_address, else 403 without using the
+        quota) and a password, and returns email/org/next=signin with 201, without a session.
         Open-signup mode returns email/org with 201 and a new session.
 
         Later production signup requires SMTP configuration. Return 202 with
@@ -615,10 +641,14 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         suppress mail. New pending links replace earlier matching links. Quota and
         link writes commit before delivery. HTTP 403/409/422/429 refusals and storage,
         hashing or evidence failures can occur. Acknowledgement is not delivery."""
+        first = not s.scalar(select(func.count()).select_from(User))
+        if first and not open_signup() and not own_address(request):  # before the quota: the page in the owner's browser shares it
+            raise HTTPException(403, "This server has no account yet, and doesn't know the address in your browser. Set NIMSTEAD_PUBLIC_URL "
+                                     "to that address and restart the server, or open it as localhost on the machine it runs on.")
         if over_limit(s, "signup:" + client_key(request), SIGNUP_MAX_PER_HOUR):
             raise HTTPException(429, "Too many sign-ups from this address; try again in an hour")
         email = body.email.lower()
-        if open_signup() or not s.scalar(select(func.count()).select_from(User)):  # the first account sets the server up
+        if open_signup() or first:  # the first account sets the server up
             if not body.password:
                 raise HTTPException(422, "Choose a password of at least 12 characters")
             if s.scalar(select(User).where(User.email == email)):
@@ -1421,9 +1451,13 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             raise HTTPException(429, "This organisation is sending too many container reports; try again later")
         out, created, others = containers.store(s, asset, body.model_dump())
         s.commit()
+        waiting = 0
         for image in created:  # its contents go on the record once, as an inventory's do
             rescan(s, image)
-            tasks.add_task(store_scan_report, image.id, s.info.pop(("engine_scan", image.id), None))
+            scanned = s.info.pop(("engine_scan", image.id), None)
+            waiting += len(scanned[2]) if scanned else 0
+            # all of them wait for the response: past one host's worth, the rest are judged again, one at a time (DECISIONS 209)
+            tasks.add_task(store_scan_report, image.id, scanned if waiting <= engine_model.MAX_VERDICTS else None)
         for image in others:
             rescan(s, image, inventory_received=False)
         return out
@@ -2093,7 +2127,9 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         status: Literal["open", "resolved", "accepted"] = "open"
         priority: str | None = None
         asset_id: str | None = None
-        q: str | None = Field(None, max_length=200)
+        q: str | None = Field(None, max_length=200)  # part of a package, vulnerability id or host name
+        package: str | None = Field(None, max_length=255)  # one package, or one vulnerability, by its whole name
+        vuln_id: str | None = Field(None, max_length=100)
         fixable: bool | None = None
         kev: bool | None = None
         overdue: bool | None = None  # open and past its deadline
@@ -2103,21 +2139,6 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         owner: str | None = Field(None, max_length=100)  # the asset's owner; "" = assets with no owner (DECISIONS 145)
         # what runs (DECISIONS 161): one or more of listening, loaded, not_loaded, restart
         runtime: str | None = Field(None, max_length=60, pattern=r"^(listening|loaded|not_loaded|restart)(,(listening|loaded|not_loaded|restart))*$")
-
-    def with_due(s: Session, org_id: str, f: FindingFilter, limit: int | None = None, sort: str = "score", offset: int = 0):
-        """find() plus each finding's deadline; the overdue filter needs the SLA history, so it's applied here."""
-        sla_at, t, n, skip = evidence.sla_history(s, org_id), now(), 0, offset if f.overdue else 0
-        for x, h, kind in find(s, org_id, f, None if f.overdue else limit, sort, 0 if f.overdue else offset):
-            due = due_of(x, sla_at)
-            if f.overdue and not (due and due < t):
-                continue
-            if skip:
-                skip -= 1
-                continue
-            yield x, h, due, kind
-            n += 1
-            if limit and n >= limit:
-                return
 
     @app.get("/api/findings")
     def list_findings(user: CurrentUser, s: DB, f: Annotated[FindingFilter, Query()], limit: int = Query(500, ge=1, le=5000),
@@ -2136,14 +2157,14 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         test); the last two are null out of scope, with no fix known, or when not open.
 
         Requires a user session or a read-only organisation API token. API tokens cannot use write methods."""
-        rows = with_due(s, user.org_id, f, limit, sort, offset)
+        rows = find(s, user.org_id, f, limit, sort, offset)
         if view == "list":  # what the table shows (one reason); the drawer fetches the rest by id
             return [{"id": x.id, "asset_id": x.asset_id, "hostname": h, "asset_kind": kind, "ecosystem": x.ecosystem, "package": x.package,
                      "installed_version": x.installed_version, "fixed_version": x.fixed_version, "vuln_id": x.vuln_id, "kev": x.kev, "score": x.score,
-                     "priority": x.priority, "reasons": x.reasons[:1], "runtime": x.runtime} for x, h, _, kind in rows]
-        rows = list(rows)
+                     "priority": x.priority, "reasons": x.reasons[:1], "runtime": x.runtime} for x, h, kind in rows]
+        rows, sla_at = list(rows), evidence.sla_history(s, user.org_id)
         back = evidence.came_back(s, user.org_id, [x.id for x, *_ in rows])
-        return [finding_json(x, h, due, kind, x.id in back) for x, h, due, kind in rows]
+        return [finding_json(x, h, due_of(x, sla_at), kind, x.id in back) for x, h, kind in rows]
 
     @app.get("/api/findings/count")
     def count_findings(user: CurrentUser, s: DB, f: Annotated[FindingFilter, Query()]):
@@ -2151,9 +2172,7 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
 
         Includes the overdue=true and ce_late=true predicates without list pagination. Requires a user
         session or eligible read-only API token. Does not expire accepted findings."""
-        if f.overdue:  # the deadline is worked out per finding
-            return {"total": sum(1 for _ in with_due(s, user.org_id, f))}
-        return {"total": s.scalar(select(func.count()).select_from(find_stmt(user.org_id, f).subquery()))}
+        return {"total": s.scalar(select(func.count()).select_from(find_stmt(s, user.org_id, f).subquery()))}
 
     PRIORITY_RANK = {"fix-now": 0, "next": 1, "planned": 2, "low": 3}
 
@@ -2161,12 +2180,12 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
     def group_findings(user: CurrentUser, s: DB, f: Annotated[FindingFilter, Query()], by: Literal["vuln", "package"] = "vuln"):
         """Return up to 500 grouped finding rows for the caller's organisation.
 
-        f supplies filters, but overdue is ignored. by defaults to vuln; package
+        f supplies filters, as for the list. by defaults to vuln; package
         groups also separate ecosystems. Sort worst priority, score, then count.
         fixed_version is the highest known fix only for a single ecosystem. It
         does not prove every grouped issue has a fix. Version comparison errors can
         propagate. Requires a session or eligible read-only API token."""
-        sub = find_stmt(user.org_id, f).subquery()
+        sub = find_stmt(s, user.org_id, f).subquery()
         k = sub.c.vuln_id if by == "vuln" else sub.c.package
         rank = func.min(case(*((sub.c.priority == p, n) for p, n in PRIORITY_RANK.items()), else_=9))
         rows = s.execute(
@@ -2176,13 +2195,11 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             .group_by(k, *([] if by == "vuln" else [sub.c.ecosystem]))
             .order_by(rank, func.max(sub.c.score).desc(), func.count().desc()).limit(500)).all()
         names = {n: p for p, n in PRIORITY_RANK.items()}
-        highest: dict = {}  # (key, ecosystem) -> the fix that clears every finding in it, as Home picks
+        fixes: dict = defaultdict(set)  # (key, ecosystem) -> the fixes of the findings in it
         for key, eco, v in s.execute(select(k, sub.c.ecosystem, sub.c.fixed_version).where(sub.c.fixed_version.is_not(None)).distinct()):
-            cmp = comparator_for(eco)
-            cur = highest.get((key, eco))
-            highest[(key, eco)] = v if cur is None or (cmp(v, cur) > 0 if cmp else v > cur) else cur
+            fixes[key, eco].add(v)
         return [{"key": r[0], "findings": r[1], "hosts": r[2], "score": r[3], "kev": bool(r[4]), "priority": names.get(r[5], "low"),
-                 "fixed_version": highest.get((r[0], r[10])) if r[11] == 1 else None, "packages": r[6], "package": r[7], "vuln_id": r[8], "vulns": r[9],
+                 "fixed_version": highest(r[10], fixes[r[0], r[10]]) if r[11] == 1 and (r[0], r[10]) in fixes else None, "packages": r[6], "package": r[7], "vuln_id": r[8], "vulns": r[9],
                  "ecosystem": r[10] if r[11] == 1 else None} for r in rows]  # one distro's rows, or (by vulnerability) several
 
     CSV_COLUMNS = ["hostname", "package", "installed_version", "fixed_version", "vuln_id", "priority", "score", "cvss", "epss",
@@ -2222,8 +2239,8 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             with Sessions() as s2:
                 owners = dict(s2.execute(select(Asset.id, Asset.owner).where(Asset.org_id == org_id)).all())
                 back = evidence.came_back(s2, org_id)
-                for x, h, due, kind in with_due(s2, org_id, f):
-                    d = {**finding_json(x, h, due, kind, x.id in back), "owner": owners.get(x.asset_id)}
+                for x, h, kind in find(s2, org_id, f):
+                    d = {**finding_json(x, h, kind=kind, back=x.id in back), "owner": owners.get(x.asset_id)}
                     # cells a spreadsheet would run as a formula (package names and summaries come from hosts and advisories)
                     yield line([csv_safe(v) if isinstance(v, str) else v for v in (d[c] for c in CSV_COLUMNS)])
         return StreamingResponse(rows(), media_type="text/csv",
@@ -2233,10 +2250,10 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
              "vuln": (Finding.vuln_id, Finding.score.desc()), "newest": (Finding.first_seen.desc(), Finding.score.desc())}
 
     def find(s: Session, org_id: str, f: FindingFilter, limit: int | None = None, sort: str = "score", offset: int = 0):
-        stmt = find_stmt(org_id, f).order_by(*SORTS[sort], Asset.hostname, Finding.id).offset(offset)  # ties read by host, then stay put
+        stmt = find_stmt(s, org_id, f).order_by(*SORTS[sort], Asset.hostname, Finding.id).offset(offset)  # ties read by host, then stay put
         return s.execute(stmt.limit(limit) if limit else stmt, execution_options={"yield_per": 1000})
 
-    def find_stmt(org_id: str, f: FindingFilter):
+    def find_stmt(s: Session, org_id: str, f: FindingFilter):
         """The filtered findings with their asset's name and kind, unordered."""
         status, priority, asset_id, q, fixable, kev = f.status, f.priority, f.asset_id, f.q, f.fixable, f.kev
         stmt = (
@@ -2249,10 +2266,16 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             stmt = stmt.where(Finding.asset_id == asset_id)
         if f.ecosystem:
             stmt = stmt.where(Finding.ecosystem == f.ecosystem)
+        if f.package:
+            stmt = stmt.where(Finding.package == f.package)
+        if f.vuln_id:
+            stmt = stmt.where(Finding.vuln_id == f.vuln_id)
         if f.owner is not None:
             stmt = stmt.where(Asset.owner == f.owner if f.owner else Asset.owner.is_(None))
         if kev is not None:
             stmt = stmt.where(Finding.kev == kev)
+        if f.overdue:
+            stmt = stmt.where(evidence.overdue_sql(s, org_id, now()))
         if f.ce_late:
             stmt = stmt.where(evidence.ce_late_sql(now()))
         if f.ce_soon:
@@ -2295,10 +2318,8 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
                                               .where(Container.image_asset_id == a.id)))) if image else None
         fixes = s.scalars(select(Finding.fixed_version).where(Finding.asset_id == f.asset_id, Finding.ecosystem == f.ecosystem,
                                                               Finding.package == f.package, Finding.status == "open")).all()
-        cmp = comparator_for(f.ecosystem)
         known = [v for v in fixes if v]
-        # the highest fix clears them all, as on Home
-        out["package_fix"] = {"version": max(known, key=functools.cmp_to_key(cmp)) if cmp else sorted(known)[-1], "open": len(fixes)} if known else None
+        out["package_fix"] = {"version": highest(f.ecosystem, known), "open": len(fixes)} if known else None
         # where an application package sits (its own metadata's location: a jar inside a jar, a venv, a binary), from the
         # asset's package rows; an image's are what its rebuild must change (DECISIONS 155)
         out["running"] = finding_runtime(s, a, f)
@@ -2452,9 +2473,20 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
         from each host's latest read (DECISIONS 163): what the approval names."""
         todo = [j for j in jobs if j.status in ("planned", "approved") and j.manager in remediate.LINUX_MANAGERS]
         # the latest programs only, once per host (security audit: the memory columns can be large)
-        programs = dict(s.execute(select(AssetRuntime.asset_id, AssetRuntime.programs).where(
-            AssetRuntime.asset_id.in_({j.asset_id for j in todo}))).all()) if todo else {}
-        return {j.id: runtime.restarts(programs.get(j.asset_id), [str(p.get("name", "")) for p in j.packages or []]) for j in todo}
+        by_host = defaultdict(list)
+        for j in todo:
+            by_host[j.asset_id].append(j)
+        ids, out = list(by_host), {}
+
+        def add(h, programs):
+            out.update({j.id: runtime.restarts(programs, [str(p.get("name", "")) for p in j.packages or []]) for j in by_host.pop(h)})
+        for i in range(0, len(ids), 500):  # in chunks: a database allows only so many bound values
+            for h, programs in s.execute(select(AssetRuntime.asset_id, AssetRuntime.programs).where(AssetRuntime.asset_id.in_(ids[i:i + 500]))
+                                         .execution_options(yield_per=20)):  # a few hosts' programs in memory at a time, never an organisation's
+                add(h, programs)
+        for h in list(by_host):  # no read from it yet
+            add(h, None)
+        return out
 
     class PlanReq(BaseModel):
         asset_id: str
@@ -2507,25 +2539,36 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
 
     @app.get("/api/remediation/jobs")
     def list_jobs(user: CurrentUser, s: DB, status: str | None = None):
-        """Return up to 500 recent jobs, optionally filtered by comma-separated status names.
+        """Return every active job, each machine's newest job for those fixes, and the 500 newest others.
 
-        Sweep and commit stale jobs first. status text is split on commas without
+        Active is planned, approved, dispatched or verifying. A cancelled job doesn't count as a
+        machine's newest. With status, return only the 500 most recent jobs in those states, given
+        as comma-separated names. Sweep and commit stale jobs first. status text is split on commas without
         trimming or enum validation. Sort by updated descending. Approved rows add
         waits_for_window as a UTC timestamp or null. Other rows omit that field.
 
         Requires a user session or a read-only organisation API token. API tokens cannot use write methods."""
         remediate.sweep(s, user.org_id)
-        stmt = (select(RemediationJob, Asset.hostname).join(Asset, Asset.id == RemediationJob.asset_id)
-                .where(RemediationJob.org_id == user.org_id))
+        mine, latest = RemediationJob.org_id == user.org_id, RemediationJob.updated.desc()
+        stmt = (select(RemediationJob, Asset.hostname, Asset.maintenance_window).join(Asset, Asset.id == RemediationJob.asset_id)
+                .where(mine).order_by(latest))
         if status:
-            stmt = stmt.where(RemediationJob.status.in_(status.split(",")))
+            stmt = stmt.where(RemediationJob.status.in_(status.split(","))).limit(500)
+        else:  # an older failure of a fix still waiting elsewhere must be here: approving it warns from this list
+            active = RemediationJob.status.in_(remediate.ACTIVE)
+            waiting = select(RemediationJob.action_key).where(mine, active).correlate(None)
+            ranked = select(RemediationJob.id, func.row_number().over(partition_by=(RemediationJob.action_key, RemediationJob.asset_id), order_by=latest).label("n")).where(
+                mine, RemediationJob.status != "cancelled", RemediationJob.action_key.in_(waiting)).subquery()
+            keep = or_(active, RemediationJob.id.in_(select(ranked.c.id).where(ranked.c.n == 1)))
+            others = select(RemediationJob.id).where(mine, ~keep).order_by(latest).limit(500).correlate(None)
+            stmt = stmt.where(or_(keep, RemediationJob.id.in_(others)))
         org_window = s.get(Org, user.org_id).maintenance_window
-        out, rows = [], s.execute(stmt.order_by(RemediationJob.updated.desc()).limit(500)).all()
-        restarts = job_restarts(s, [j for j, _ in rows])
-        for j, h in rows:
+        out, rows = [], s.execute(stmt).all()
+        restarts = job_restarts(s, [j for j, *_ in rows])
+        for j, h, window in rows:
             d = job_json(j, h, restarts.get(j.id))
             if j.status == "approved":  # approved but outside its window: say when it can start (plan T40)
-                inside, nxt = remediate.window_state(s.get(Asset, j.asset_id).maintenance_window or org_window)
+                inside, nxt = remediate.window_state(window or org_window)
                 d["waits_for_window"] = None if inside or nxt is None else nxt.strftime("%Y-%m-%dT%H:%M:%SZ")
             out.append(d)
         return out
@@ -3522,10 +3565,6 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
                 if fixed:
                     fixes[eco, pkg].add(fixed)
                 prio = min(prio, p, key=lambda x: PRIORITY_RANK.get(x, 9))
-
-            def highest(eco: str, versions: set) -> str:  # the highest fix clears them all, as on Home, by that ecosystem's own order
-                cmp = comparator_for(eco)
-                return max(versions, key=functools.cmp_to_key(cmp)) if cmp else sorted(versions)[-1]
             hosts = sorted(set(s.scalars(select(Asset.hostname).join(Container, Container.asset_id == Asset.id).where(Container.image_asset_id == aid))))
             out.append({"asset_id": aid, "name": a.hostname, "os_name": a.os_name, "ecosystem": a.ecosystem, "kev": bool(kev), "max_score": max_score,
                         "findings": n, "priority": prio, "hosts": hosts, "ticket": tickets.ticket_for(idx, a.owner, tickets.action_of("image", aid, "", "")),
@@ -3570,9 +3609,8 @@ def create_app(db_url: str | None = None, oidc_http: httpx.Client | None = None,
             rows = s.execute(select(Finding.fixed_version, Finding.vuln_id, Asset.hostname, Asset.id, Finding.summary, Finding.runtime).join(Asset, Asset.id == Finding.asset_id)
                              .where(*is_open, Finding.ecosystem == eco, Finding.package == pkg, fixable, not_image)).all()
             rows = [r for r in rows if r[5] != "restart"]
-            cmp = comparator_for(eco)
             fixes = {r[0] for r in rows if r[0]}
-            fixed = None if not fixes else max(fixes, key=functools.cmp_to_key(cmp)) if cmp else sorted(fixes)[-1]  # highest fix clears them all
+            fixed = highest(eco, fixes) if fixes else None
             asset_ids = sorted({r[3] for r in rows})
             # A fix already in flight for this package: Home links to it instead of offering "Plan fix", which the API refuses
             # while one is active. Failed ones are listed under "needs a look" and can be planned again.

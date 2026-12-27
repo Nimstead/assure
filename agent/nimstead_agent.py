@@ -14,6 +14,7 @@ import binascii
 import calendar
 import collections
 import configparser
+import contextlib
 import email.utils
 import errno
 import glob
@@ -47,7 +48,7 @@ import urllib.request
 import warnings
 import zipfile
 
-AGENT_VERSION = "0.16.0"  # the server reads this line to flag outdated agents; bump on every agent change
+AGENT_VERSION = "0.17.0"  # the server reads this line to flag outdated agents; bump on every agent change
 # Ed25519 public keys (hex) allowed to sign releases (DECISIONS 31): primary (GitHub Actions) and offline backup.
 # The server only relays signed releases, so it can withhold an update but never forge one. Empty = never self-update.
 RELEASE_KEYS = ["a91fa6539c6c2593009fc71b1c1fba341b5685ba7bc97c127c068b1d732b21d2", "2438f2ccebab5bf26edf9e21a8aa8f09abd1861f52fbe0d6641b28b90f8b0e5a"]  # noqa: E501
@@ -1321,6 +1322,15 @@ def _zip_too_big(f, size):
     return bool(rec) and rec[zipfile._ECD_SIZE] > ZIP_MAX_DIRECTORY
 
 
+def _zip_read(z, info, cap):
+    """An entry's bytes; None past cap or compressed with anything but deflate, which zipfile doesn't bound before Python 3.15.
+    The read asks for a number: without one, zipfile expands the whole entry and only then cuts it to its declared size."""
+    if info.file_size > cap or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+        return None
+    with z.open(info) as f:
+        return f.read(info.file_size + 1)  # one more than declared, so the end is reached and the checksum compared
+
+
 def container_owned(root, budget=None):
     """(owned(path), problem or None): whether a path in the image was installed by its own package manager, which its
     OS package list already judges (DECISIONS 156). apk's F:/R: lines, else dpkg's info/*.list files, else for rpm (whose
@@ -1388,16 +1398,18 @@ JAR_NESTING = 2  # archives inside an archive: a war's jars, and a war's Jenkins
 def _jar_tree(z, where, out, budget, depth=0):
     """pom.properties in an open archive and in the archives nested in it, JAR_NESTING levels deep, each nested one at most
     MAX_NESTED bytes and its central directory checked first; one nested archive that can't be read is skipped."""
-    _poms(z, where, out, budget.late)
+    _poms(z, where, out, budget)
     if depth >= JAR_NESTING:
         return
     for inner in z.infolist():
-        if inner.filename.lower().endswith(JAVA_ARCHIVES) and inner.file_size <= MAX_NESTED and not budget.spent():
+        if inner.filename.lower().endswith(JAVA_ARCHIVES) and not budget.spent():
             try:
-                data = io.BytesIO(z.read(inner))
-                if not _zip_too_big(data, len(data.getbuffer())):
+                if (got := _zip_read(z, inner, MAX_NESTED)) is None:
+                    continue
+                data = io.BytesIO(got)
+                if not _zip_too_big(data, len(got)):  # not getbuffer(), which copies all of it
                     with zipfile.ZipFile(data) as zz:
-                        _jar_tree(zz, f"{where}!/{inner.filename}", out, budget, depth + 1)
+                        _jar_tree(zz, f"{where}!/{inner.filename}"[-1000:], out, budget, depth + 1)  # a name can be 64 KB, and is kept per package
             except Exception:  # noqa: BLE001, S112 — a crafted nested archive is that archive unread, not its parent
                 continue
 
@@ -5679,11 +5691,12 @@ def run_jobs(server, key, insecure_http, run=sh, outcome_dir=None, win_state=Non
             log_event(f"pending Windows job not resumed: {e}")
             problems += 1
         else:
-            rc, pending = ps(run, PS_REBOOT_PENDING)
-            if w.s["phase"] in ("verify", "rolled_back_pending") and rc == 0 and pending.strip().lower() == "true":
-                return problems, True  # its restart hasn't happened yet (a user put it off): judge nothing until it has
+            # whether its restart happened is read from the boot, not Windows' restart flag, which something else can keep set
+            if w.not_yet():
+                w.pending()
+                return problems, True
             res = w.advance()
-            if res["outcome"] == "pending_reboot":  # still "start": servicing was busy, look again next poll without a restart
+            if res["outcome"] == "pending_reboot":  # put off, or still "start": servicing was busy, look again next poll without a restart
                 return problems, w.s["phase"] != "start"
             record(w.s["job"]["id"], res)
     jobs = post(server, "/api/agent/jobs", None, insecure_http, key)
@@ -6049,6 +6062,7 @@ class WinJob:
                 and (s.get("alt") is None or (isinstance(s["alt"], dict) and SAFE_KB.match(str(s["alt"].get("kb", "")))
                                               and SAFE_BUILD.match(str(s["alt"].get("to") or ""))))
                 and (s.get("reboot_by") is None or re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", str(s["reboot_by"])))
+                and s.get("asked_again") in (None, "verify", "rolled_back_pending")
                 and (s.get("changed_at") is None or (isinstance(s["changed_at"], int) and not isinstance(s["changed_at"], bool)))
                 and isinstance(s.get("cluster", False), bool) and isinstance(s.get("notified_at", 0), (int, float))
                 and isinstance(s.get("late_removal", False), bool) and isinstance(s.get("installing", False), bool)
@@ -6092,15 +6106,15 @@ class WinJob:
             self.s["resumed"] = rc == 0
             self.s["steps"].append({"step": "cluster node resumed", "ok": rc == 0, "output": str(out)[-1500:]})
 
-    def result(self, outcome, error=None):
+    def result(self, outcome, error=None, build=None):
         """Resume any paused cluster node, clear job state, and return a terminal result dictionary.
 
-        outcome is the terminal status; error is optional text. Applied results include the observed
-        product build. Recovery, state I/O, and build-reading errors can propagate."""
+        outcome is the terminal status; error is optional text. build is the product build an applied
+        result was verified at. Recovery and state I/O errors can propagate."""
         self._resume_cluster()
         self.clear()
         return {"outcome": outcome, "steps": self.s["steps"], "error": error,
-                "versions": {self.s["product"]: self.build()} if outcome == "applied" else None,
+                "versions": {self.s["product"]: build} if build else None,
                 **({"offered": self.offered} if self.offered and outcome == "aborted" else {})}
 
     def pending(self):
@@ -6115,6 +6129,21 @@ class WinJob:
         Absent saved boot also returns True. booted supplies an epoch estimate.
         This heuristic can miss smaller differences or accept clock changes."""
         return self.s.get("boot") is None or abs(self.booted() - self.s["boot"]) > 120
+
+    def not_yet(self):
+        """True, once for each phase, when the boot time says the restart happened but Windows' flag is still set and the build
+        hasn't moved: a clock step reads like a restart (a time sync, a resumed VM), and judging then would undo a good update."""
+        phase = self.s["phase"]
+        if phase == "start" or self.s.get("asked_again") == phase or not self.restarted():
+            return False
+        rc, flag = ps(self.run, PS_REBOOT_PENDING)
+        try:
+            if rc != 0 or flag.strip().lower() != "true" or (self.build() == self.s["from"]) != (phase == "verify"):
+                return False
+        except Exception:  # noqa: BLE001 — a build that can't be read: advance() reads it again and handles the failure
+            return False
+        self.s["asked_again"] = phase
+        return True
 
     def rollups(self):
         """Return relevant Windows or .NET rollup package names mapped to DISM states.
@@ -6166,6 +6195,8 @@ class WinJob:
             raise StepFailed(f"unknown phase {phase}")
         except Exception as e:
             now = self.s["phase"]  # where we were when it failed decides what is safe
+            if now == "verified":  # only reporting it failed: the saved state is still there, so the next run checks it again
+                raise
             if now == "start":
                 return self.result("aborted", f"No changes made: {e}")
             if now == "verify" and self.ssu():  # nothing to roll back to: it stays installed, and the report says so
@@ -6269,10 +6300,13 @@ class WinJob:
         s["changed_at"] = int(time.time())  # health checks look for crashes after this
         s["installing"] = True
         self.save()  # a power cut from here on must leave something to resume from
+        s["phase"], s["installing"] = "verify", False  # from here on, failures roll back
         # seen for real (Windows 11, user signed in): a reinstall of the cumulative update ran past 30 minutes
         rc, out = ps(self.run, wu(PS_INSTALL).replace("%KB%", s["kb"]), timeout=INSTALL_TIMEOUT)
-        res = json.loads(out) if rc == 0 and out.strip().startswith("{") else {}
-        s["phase"], s["installing"] = "verify", False  # from here on, failures roll back
+        try:
+            res = last_json(out) if rc == 0 else {}  # an error line can follow it
+        except ValueError:
+            res = {}
         self.step(f"KB{s['kb']} downloaded and installed", res.get("install") in (2, 3), out)
         if not self.ssu():
             new = sorted(set(self.rollups()) - set(s["baseline"]))
@@ -6304,7 +6338,8 @@ class WinJob:
         self.health("after change")
         if s.get("inject"):
             self.step("injected failure (sandbox test)", False, "--fail-after-apply")
-        return self.result("applied")
+        s["phase"] = "verified"
+        return self.result("applied", build=cur)
 
     def _rollback(self, err):
         s = self.s
@@ -6648,7 +6683,7 @@ def post(server, path, body, insecure_http, key=None, raw=False, limit=MAX_AGENT
     raw returns bytes. limit defaults to 5MiB and should be a nonnegative integer. Read one
     extra byte to detect excess. Arguments and JSON responses receive no schema validation.
     Pass timeout=60 to the opener. Default redirects are disabled. Empty JSON bodies become {}.
-    HTTP/URL/OSError and response decode/value errors become AgentError. Request preparation
+    HTTP/URL/OSError, garbled replies and response decode/value errors become AgentError. Request preparation
     and serialization errors can propagate separately. No retry or request-body cap exists.
     """
     if not server.startswith("https://") and not (insecure_http and server.startswith("http://")):
@@ -6661,14 +6696,15 @@ def post(server, path, body, insecure_http, key=None, raw=False, limit=MAX_AGENT
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(server.rstrip("/") + path, data, headers, method="GET" if body is None else "POST")
     try:
-        with _opener.open(req, timeout=60) as r:
-            data = r.read(limit + 1)  # JSON too: a server can't exhaust a root process's memory
-            if len(data) > limit:
-                raise AgentError(f"response from {path} is larger than {limit} bytes")
-            return data if raw else json.loads(data or b"{}")
-    except urllib.error.HTTPError as e:
-        raise AgentError("server returned {}: {}".format(e.code, e.read(300).decode(errors="replace")))
-    except (urllib.error.URLError, OSError, ValueError) as e:
+        try:
+            with _opener.open(req, timeout=60) as r:
+                data = r.read(limit + 1)  # JSON too: a server can't exhaust a root process's memory
+                if len(data) > limit:
+                    raise AgentError(f"response from {path} is larger than {limit} bytes")
+                return data if raw else json.loads(data or b"{}")
+        except urllib.error.HTTPError as e:  # inside the other: reading its body can fail too
+            raise AgentError("server returned {}: {}".format(e.code, e.read(300).decode(errors="replace")))
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException, RecursionError) as e:  # RecursionError: JSON nested without end
         raise AgentError(f"request to {server} failed: {e}")
 
 
@@ -6919,8 +6955,7 @@ def _failed_releases(memo):
 
 def _remember_failed(memo, sha):
     try:
-        with open(memo, "w") as f:
-            json.dump({**_failed_releases(memo), sha: time.time()}, f)
+        write_json(memo, {**_failed_releases(memo), sha: time.time()})
     except OSError:
         pass
 
@@ -6956,20 +6991,22 @@ def self_update(cfg, insecure_http, path=None, keys=None, smoke=None, memo=None,
             return None, None
         rel = verify_release(str(m["release"]).encode(), m["sig"], keys, m.get("slh_sig"), slh_keys)
         # never from a release older than this agent: a replayed old manifest can't move a host to an older runtime
-        runtime_problem = (runtime_update_mac if MACOS else runtime_update)(cfg, rel, insecure_http) \
+        runtime_problem = (runtime_update_mac if MACOS else runtime_update)(cfg, rel, insecure_http, memo) \
             if channel_ok(rel, cfg) and version_tuple(rel["agent_version"]) >= version_tuple(AGENT_VERSION) else None
         if version_tuple(rel["agent_version"]) <= version_tuple(AGENT_VERSION):  # anti-rollback: only strictly newer
             return None, runtime_problem
         if not channel_ok(rel, cfg):  # the channel is signed: a server can't hand a stable host a preview build
             return None, f"skipping agent {rel['agent_version']}: signed for {release_channel(rel)}, this host takes {cfg.get('channel', 'preview')}"
         failed = _failed_releases(memo)
-        if time.time() - failed.get(rel["agent_sha256"], 0) < FAILED_RETRY_SECONDS:  # don't redo a failing self-test every poll
+        if 0 <= time.time() - failed.get(rel["agent_sha256"], 0) < FAILED_RETRY_SECONDS:  # don't redo a failing self-test every poll
             return None, f"skipping agent {rel['agent_version']}: it failed its self-test on this host in the last 24 hours"
         body = post(cfg["server"], "/agent/nimstead_agent.py", None, insecure_http, raw=True)
         if hashlib.sha256(body).hexdigest() != rel["agent_sha256"]:
             raise AgentError("downloaded agent doesn't match the signed release")
         with open(tmp, "wb") as f:
             f.write(body)
+            f.flush()
+            os.fsync(f.fileno())  # as write_json: a power cut never leaves an empty agent
         os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode))  # same mode as the agent it replaces
         smoke = smoke or _smoke_test
         problem = smoke(tmp)
@@ -7004,11 +7041,12 @@ def _runtime_dirs(root):
         return []
 
 
-def runtime_update(cfg, rel, insecure_http, run=None, root=None, executable=None, smoke=None, machine=None):
+def runtime_update(cfg, rel, insecure_http, memo, run=None, root=None, executable=None, smoke=None, machine=None):
     """Select/install a Windows runtime from previously verified manifest dictionary rel.
 
     cfg supplies server and scheduling choices. insecure_http controls development
-    transport. Optional run executes shell commands, root names runtime storage,
+    transport. memo names the failed-hash cache file: a bundle that failed its self-test waits 24 hours.
+    Optional run executes shell commands, root names runtime storage,
     executable identifies current Python, smoke(agent_path, python_path) tests it,
     and machine overrides the architecture string (also permits non-Windows tests).
     Defaults use sh, RUNTIME_ROOT, sys.executable, collect, and platform.machine().
@@ -7035,6 +7073,8 @@ def runtime_update(cfg, rel, insecure_http, run=None, root=None, executable=None
     bundled = os.path.normcase(os.path.dirname(os.path.dirname(exe))) == os.path.normcase(root)
     if bundled and version_tuple(want["version"]) < version_tuple(platform.python_version()):
         return f"skipping runtime {want['version']}: older than the Python {platform.python_version()} this agent runs on"
+    if 0 <= time.time() - _failed_releases(memo).get(want["sha256"], 0) < FAILED_RETRY_SECONDS:  # don't download it again every poll
+        return f"skipping runtime {want['version']}: it failed its self-test on this host in the last 24 hours"
     tmp = target + ".new"
     try:
         body = post(cfg["server"], f"/agent/runtime/{arch}.zip", None, insecure_http, raw=True, limit=MAX_RUNTIME_BYTES)
@@ -7053,6 +7093,7 @@ def runtime_update(cfg, rel, insecure_http, run=None, root=None, executable=None
         new_exe = os.path.join(target, "python.exe")
         problem = (smoke or _smoke_test)(os.path.abspath(__file__), new_exe)
         if problem:
+            _remember_failed(memo, want["sha256"])
             raise AgentError(f"agent failed on runtime {want['version']}: {problem}")
         cfg.update(python=new_exe)  # first: a schedule() that fails after moving the tasks must not have this folder deleted
         schedule(cfg, run=run)  # the tasks now start the new runtime; the old folder goes on the next run
@@ -7107,7 +7148,7 @@ def _unsafe_tar(t):
     return None
 
 
-def runtime_update_mac(cfg, rel, insecure_http, run=None, root=None, executable=None, smoke=None, machine=None):
+def runtime_update_mac(cfg, rel, insecure_http, memo, run=None, root=None, executable=None, smoke=None, machine=None):
     """The Mac agent's bundled Python, as runtime_update does it on Windows: the signed mac_runtimes entry for this Mac's
     architecture, downloaded from the server, its SHA-256 checked against the signed release, every archive member checked
     (_unsafe_tar), extracted root-owned and not writable by others, self-tested, then the LaunchDaemon re-pointed. There is
@@ -7128,6 +7169,8 @@ def runtime_update_mac(cfg, rel, insecure_http, run=None, root=None, executable=
         return None
     if running and version_tuple(want["version"]) < version_tuple(platform.python_version()):
         return f"skipping runtime {want['version']}: older than the Python {platform.python_version()} this agent runs on"
+    if 0 <= time.time() - _failed_releases(memo).get(want["sha256"], 0) < FAILED_RETRY_SECONDS:  # don't download it again every poll
+        return f"skipping runtime {want['version']}: it failed its self-test on this host in the last 24 hours"
     tmp = target + ".new"
     new_exe = os.path.join(target, "python", "bin", "python3")
     try:
@@ -7152,6 +7195,7 @@ def runtime_update_mac(cfg, rel, insecure_http, run=None, root=None, executable=
         os.replace(tmp, target)
         problem = (smoke or _smoke_test)(os.path.abspath(__file__), new_exe)
         if problem:
+            _remember_failed(memo, want["sha256"])
             raise AgentError(f"agent failed on runtime {want['version']}: {problem}")
         cfg.update(python=new_exe)  # first: a schedule() that fails after re-pointing the daemon must not have this folder deleted
         schedule(cfg, run=run or sh)
@@ -7745,7 +7789,7 @@ def net_mounts():
         return []
 
 
-# ---- Java libraries on disk (plan T35): jar/war/ear files and one level of nested jars -> Maven packages ----------
+# ---- Java libraries on disk (plan T35): jar/war/ear files and the archives nested in them -> Maven packages -------
 JAR_SKIP = re.compile(r"(?i)^(?:[a-z]:\\(?:windows|\$recycle\.bin|system volume information)|/(?:proc|sys|dev|run|snap))(?:[\\/]|$)")
 NET_FS = {"nfs", "nfs4", "cifs", "smb3", "smbfs", "fuse.sshfs", "9p", "afs"}
 POM = re.compile(r"(?:^|/)META-INF/maven/([^/]+)/([^/]+)/pom\.properties$")
@@ -7764,21 +7808,25 @@ def local_roots():
     return [f"{d}:\\" for d in "CDEFGHIJKLMNOPQRSTUVWXYZ" if ctypes.windll.kernel32.GetDriveTypeW(f"{d}:\\") == 3]  # DRIVE_FIXED
 
 
-def _poms(z, where, out, late=None):
+def _poms(z, where, out, budget):
     """Add validated Maven coordinate/version/location tuples from ZipFile z to out.
 
     where is the location label. Read matching pom.properties entries with declared size at
-    most 64KiB. Later duplicate properties win. Skip listed read/ZIP/key errors. Other failures
-    can propagate. No extraction or package execution occurs. late(), when given, is asked before
-    each entry is read and stops the reading when true (a container walk's budget).
+    most 64KiB. Later duplicate properties win. An entry that can't be read is skipped alone.
+    No extraction or package execution occurs. budget, the walk's, is asked before each entry
+    is read, and stopped once out holds more than APP_MAX_PACKAGES.
     """
     for n in z.namelist():
-        if late is not None and POM.search(n) and late():
-            return
-        if (m := POM.search(n)) and z.getinfo(n).file_size <= 64 * 1024:  # no zip bomb in a properties file
+        if m := POM.search(n):
+            if len(out) > APP_MAX_PACKAGES:  # here, not per file: one small jar of jars can name millions
+                budget.stopped = budget.stopped or f"stopped at {APP_MAX_PACKAGES} jar packages (budget)"
+            if budget.late():
+                return
             try:
-                props = dict(ln.split("=", 1) for ln in z.read(n).decode("utf-8", "replace").splitlines() if "=" in ln and not ln.startswith("#"))
-            except (OSError, zipfile.BadZipFile, KeyError):
+                if (data := _zip_read(z, z.getinfo(n), 64 * 1024)) is None:
+                    continue
+                props = dict(ln.split("=", 1) for ln in data.decode("utf-8", "replace").splitlines() if "=" in ln and not ln.startswith("#"))
+            except Exception:  # noqa: BLE001, S112 — a corrupt or encrypted entry (zlib.error, RuntimeError) is that entry unread, not its jar
                 continue
             g, a, v = props.get("groupId", m[1]).strip(), props.get("artifactId", m[2]).strip(), props.get("version", "").strip()
             # bounded so one planted jar can't make the server refuse the whole inventory (names <= 255)
@@ -7805,12 +7853,12 @@ def scan_jars(roots, max_seconds=300, max_files=500_000, mounts=None, owned=lamb
     """Return (Maven package dictionaries, scan summary) from root path strings.
 
     max_seconds defaults to 300 and max_files to 500000. max_packages (20000, as scan_apps) caps
-    the rows so a big build server's inventory stays under the server's body limit. Budgets are checked between file
-    entries, not during traversal, ZIP I/O or nested parsing. mounts=None reads net_mounts.
+    the rows so a big build server's inventory stays under the server's body limit. Budgets are checked between files,
+    nested archives (each counts as an entry) and pom.properties entries, not during one read. mounts=None reads net_mounts.
     owned(path) excludes known OS-owned archives. Keep locations in source, truncated to 255
     characters. Deduplicate by full coordinate/version/location before output truncation.
-    Read jar/war/ear metadata and one nested jar level. Declared nested size is limited to
-    50MiB and pom.properties size to 64KiB. Prune observed child links and selected path/mount
+    Read jar/war/ear files as a container's are (_jar_tree): JAR_NESTING levels, a nested archive up to
+    50MiB and pom.properties up to 64KiB. Prune observed child links and selected path/mount
     patterns, without guaranteeing isolation for caller roots or changing filesystem paths.
     Summary complete means no budget stop. Unreadable/corrupt archives and walk failures can
     be skipped without making it false. Unexpected callback/ZIP/type errors can propagate.
@@ -7818,7 +7866,7 @@ def scan_jars(roots, max_seconds=300, max_files=500_000, mounts=None, owned=lamb
     """
     if mounts is None:
         mounts = net_mounts()
-    start, files, found, partial, skipped, devs = time.time(), 0, {}, None, 0, set()
+    b, files, found, skipped, devs = _Budget(max_seconds, max_files), 0, {}, 0, set()
     for root in roots:
         for d, dirs, names in os.walk(root, followlinks=False):
             if JAR_SKIP.match(d) or d in mounts or _seen_filesystem(d, devs, d == root):
@@ -7826,10 +7874,9 @@ def scan_jars(roots, max_seconds=300, max_files=500_000, mounts=None, owned=lamb
                 continue
             dirs[:] = [x for x in dirs if not is_link(os.path.join(d, x))]
             for n in names:
-                files += 1
-                if files > max_files or time.time() - start > max_seconds:
-                    partial = f"stopped after {files - 1} files / {int(time.time() - start)} s (budget)"
+                if b.spent():
                     break
+                files += 1
                 if not n.lower().endswith((".jar", ".war", ".ear")):
                     continue
                 p = os.path.join(d, n)
@@ -7843,23 +7890,18 @@ def scan_jars(roots, max_seconds=300, max_files=500_000, mounts=None, owned=lamb
                         if _zip_too_big(f, os.fstat(f.fileno()).st_size):  # zipfile reads the central directory whole
                             continue
                         with zipfile.ZipFile(f) as z:
-                            _poms(z, p, found)
-                            for inner in z.infolist():
-                                if inner.filename.lower().endswith(".jar") and inner.file_size <= MAX_NESTED:
-                                    nested = io.BytesIO(z.read(inner))
-                                    if not _zip_too_big(nested, len(nested.getbuffer())):
-                                        with zipfile.ZipFile(nested) as zz:
-                                            _poms(zz, f"{p}!/{inner.filename}", found)
+                            _jar_tree(z, p, found, b)
                 except Exception:  # noqa: BLE001, S112 — a corrupt or crafted archive can raise anything from zipfile or zlib; it's one file unread
                     continue
-            if partial:
+            if b.stopped:
                 break
-        if partial:
+        if b.stopped:
             break
+    partial = b.stopped
     if len(found) > max_packages:
         partial = partial or f"stopped at {max_packages} jar packages (budget)"
     pkgs = [{"ecosystem": "Maven", "name": k[0], "version": k[1], "source": _where(k[2])} for k in sorted(found)[:max_packages]]
-    return pkgs, {"files": min(files, max_files), "complete": partial is None, **({"partial": partial} if partial else {}), "owned": skipped,
+    return pkgs, {"files": files, "complete": partial is None, **({"partial": partial} if partial else {}), "owned": skipped,
                   "locations": [[k[0], k[1], k[2][-300:]] for k in sorted(found)[:100]]}
 
 
@@ -8253,7 +8295,7 @@ def doctor(insecure_http=False, run=sh, read=_read_config, fetch=_server_reply, 
             raise _DoctorFail("a plain-http server is refused through a proxy", "Put the server behind HTTPS (docs/install.md).")
         try:
             status, date = fetch(s.rstrip("/") + "/api/health")
-        except (urllib.error.URLError, OSError, ValueError) as e:
+        except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
             raise _DoctorFail(f"cannot reach {s}: {e}", "Check DNS, the firewall, the proxy and the server's certificate from this machine.") from None
         if status != 200:
             raise _DoctorFail(f"{s} answered HTTP {status}", "Check the server address and that the server is healthy; agents don't follow redirects.")
@@ -8419,6 +8461,52 @@ def app_roots(a):
     return [os.path.abspath(r) for r in a.app_root[:20]]
 
 
+def _report(cfg, insecure_http, lock):
+    """Send what this host reports every 6 hours: its inventory, containers, network checks and the domain's computers.
+    lock is held from collecting the inventory until it is sent: a fix finishing in between would be judged by the packages
+    from before it. The containers, up to CONTAINER_SECONDS of reading, are read without it."""
+    ctr, line = None, {"state": "off", "count": 0, **({"error": "not read on macOS"} if MACOS else {})}  # Linux only (V1)
+    if os.name != "nt" and not MACOS and cfg.get("containers", True):  # before the inventory, whose collection document says how far it got
+        ctr = safe_containers(apps=cfg.get("container_apps", True))
+        line = ctr.pop("line")
+    with lock:
+        inv = inventory(cfg)
+        if (MACOS or os.name != "nt") and isinstance((inv.get("collection") or {}).get("sources"), dict):
+            inv["collection"]["sources"]["containers"] = line
+        post(cfg["server"], "/api/agent/inventory", with_link(inv, cfg["server"], insecure_http), insecure_http, cfg["agent_key"])
+    print(f"reported {len(inv['packages'])} packages")
+    log_event(f"reported {len(inv['packages'])} packages")
+    # after the inventory: a refusal here never costs the host's own report. Nothing read, nothing listed (not root, every
+    # runtime failing) would change nothing on the server; the inventory's collection line already says why
+    if ctr is not None and (ctr["images"] or ctr["complete"] or ctr["listed"]):
+        n = sum(len(i["containers"]) for i in ctr["images"])
+        try:
+            post(cfg["server"], "/api/agent/containers", ctr, insecure_http, cfg["agent_key"])
+            print(f"reported {n} containers in {len(ctr['images'])} images")
+            log_event(f"reported {n} containers in {len(ctr['images'])} images" + (f" ({ctr['error']})" if ctr["error"] else ""))
+        except AgentError as e:
+            if not str(e).startswith("server returned 404"):  # a server older than 0.10.0 doesn't take them: nothing to say
+                print(f"nimstead-agent: containers not sent: {e}", file=sys.stderr)
+                log_event(f"containers not sent: {e}")
+    if cfg.get("network_checks") and inv.get("neighbours"):  # local opt-in only (DECISIONS 129): the agent picks every target
+        checked = network_checks(inv["neighbours"]["seen"])
+        try:
+            post(cfg["server"], "/api/agent/network-checks", checked, insecure_http, cfg["agent_key"])
+            print(f"checked {len(checked['devices'])} devices on this machine's networks")
+            log_event(f"checked {len(checked['devices'])} devices: {', '.join(d['ip'] for d in checked['devices'])}")
+        except AgentError as e:  # the inventory went through: say why the checks didn't
+            print(f"nimstead-agent: network checks not sent: {e}", file=sys.stderr)
+            log_event(f"network checks not sent: {e}")
+    if cfg.get("ad_discovery") and os.name == "nt":  # local opt-in only: which domain computers have no agent
+        d = ad_computers()
+        try:
+            post(cfg["server"], "/api/agent/directory", d, insecure_http, cfg["agent_key"])
+            print(f"reported {len(d['computers'])} computers from {d['domain']}")
+        except AgentError as e:  # the inventory went through: say why the list didn't (an admin chooses the source, DECISIONS 102)
+            print(f"nimstead-agent: directory not sent: {e}", file=sys.stderr)
+            log_event(f"directory not sent: {e}")
+
+
 def _main(argv):
     global _log_on
     if MACOS:  # sudo on a Mac keeps the caller's PATH (/usr/local/bin first, a Homebrew user's): only the system's tools as root
@@ -8486,6 +8574,7 @@ def _main(argv):
     vr.add_argument("--slh-sig", help="the release.json.slh-dsa.sig file: required once this agent pins an SLH-DSA key")
     rj.add_argument("--fail-after-apply", action="store_true", help="sandbox testing: force a failure after the change to exercise rollback")
     a = ap.parse_args(argv)
+    failed = 1
     try:
         if os.name == "nt" and a.cmd in ("report", "remediate", "resume-job", "schedule", "uninstall"):  # before reading anything from the folder
             secure_windows_dir()
@@ -8573,57 +8662,21 @@ def _main(argv):
                     print(msg)
                     log_event(msg)
                     return 0
-                if ran or not a.if_jobs:  # server verifies the fix
+                if ran:  # server verifies the fix; at once, because the full report below can meet a poll holding the lock
                     post(cfg["server"], "/api/agent/inventory", with_link(inventory(cfg), cfg["server"], a.insecure_http), a.insecure_http,
                          cfg["agent_key"])
             if problems:
-                return 2
+                failed = 2
+            if not a.if_jobs:
+                _report(cfg, a.insecure_http, run_lock())
+            if problems:
+                return failed
         else:
-            cfg = load_config()
-            inv = inventory(cfg)
-            ctr = None
-            if MACOS and isinstance((inv.get("collection") or {}).get("sources"), dict):  # Linux only (V1)
-                inv["collection"]["sources"]["containers"] = {"state": "off", "count": 0, "error": "not read on macOS"}
-            elif os.name != "nt":  # read before the inventory goes, so its collection document can say how far the read got
-                ctr = safe_containers(apps=cfg.get("container_apps", True)) if cfg.get("containers", True) else None
-                if isinstance((inv.get("collection") or {}).get("sources"), dict):
-                    inv["collection"]["sources"]["containers"] = ctr.pop("line") if ctr else {"state": "off", "count": 0}
-            post(cfg["server"], "/api/agent/inventory", with_link(inv, cfg["server"], a.insecure_http), a.insecure_http, cfg["agent_key"])
-            print(f"reported {len(inv['packages'])} packages")
-            log_event(f"reported {len(inv['packages'])} packages")
-            # after the inventory: a refusal here never costs the host's own report. Nothing read, nothing listed (not root, every
-            # runtime failing) would change nothing on the server; the inventory's collection line already says why
-            if ctr is not None and (ctr["images"] or ctr["complete"] or ctr["listed"]):
-                n = sum(len(i["containers"]) for i in ctr["images"])
-                try:
-                    post(cfg["server"], "/api/agent/containers", ctr, a.insecure_http, cfg["agent_key"])
-                    print(f"reported {n} containers in {len(ctr['images'])} images")
-                    log_event(f"reported {n} containers in {len(ctr['images'])} images" + (f" ({ctr['error']})" if ctr["error"] else ""))
-                except AgentError as e:
-                    if not str(e).startswith("server returned 404"):  # a server older than 0.10.0 doesn't take them: nothing to say
-                        print(f"nimstead-agent: containers not sent: {e}", file=sys.stderr)
-                        log_event(f"containers not sent: {e}")
-            if cfg.get("network_checks") and inv.get("neighbours"):  # local opt-in only (DECISIONS 129): the agent picks every target
-                checked = network_checks(inv["neighbours"]["seen"])
-                try:
-                    post(cfg["server"], "/api/agent/network-checks", checked, a.insecure_http, cfg["agent_key"])
-                    print(f"checked {len(checked['devices'])} devices on this machine's networks")
-                    log_event(f"checked {len(checked['devices'])} devices: {', '.join(d['ip'] for d in checked['devices'])}")
-                except AgentError as e:  # the inventory went through: say why the checks didn't
-                    print(f"nimstead-agent: network checks not sent: {e}", file=sys.stderr)
-                    log_event(f"network checks not sent: {e}")
-            if cfg.get("ad_discovery") and os.name == "nt":  # local opt-in only: which domain computers have no agent
-                d = ad_computers()
-                try:
-                    post(cfg["server"], "/api/agent/directory", d, a.insecure_http, cfg["agent_key"])
-                    print(f"reported {len(d['computers'])} computers from {d['domain']}")
-                except AgentError as e:  # the inventory went through: say why the list didn't (an admin chooses the source, DECISIONS 102)
-                    print(f"nimstead-agent: directory not sent: {e}", file=sys.stderr)
-                    log_event(f"directory not sent: {e}")
+            _report(load_config(), a.insecure_http, contextlib.nullcontext())
     except AgentError as e:
         print(f"nimstead-agent: error: {e}", file=sys.stderr)
         log_event(f"error: {e}")
-        return 1
+        return failed
     return 0
 
 

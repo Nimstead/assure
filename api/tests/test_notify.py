@@ -460,6 +460,33 @@ def test_retry_window_applies_to_the_failed_attempt_not_original_event(env, sent
     assert len(sent) == 1
 
 
+def test_one_unreadable_webhook_doesnt_repeat_or_stop_other_orgs_retries(env, sent, monkeypatch, caplog):
+    """An organisation whose webhook can't be decrypted (a lost key) is skipped and logged; the others' alerts are each sent
+    once, and are committed as retried before anything is sent, so a crash can't send them again every hour."""
+    Sessions = sessionmaker(make_engine(env))
+    TestClient(create_app(env))  # the tables
+    with Sessions() as s:
+        good, broken, last = (Org(name=n, notify_webhook_url=u) for n, u in (("a", HOOK), ("b", "fernet:c2VjcmV0"), ("c", HOOK)))
+        s.add_all([good, broken, last])
+        s.flush()
+        s.add_all(Notification(org_id=o.id, kind="test", channel="webhook", ok=False, text=o.name) for o in (good, broken, last))
+        s.commit()
+        broken_id, submit, committed = broken.id, notify._submit, []
+
+        def submitted(*args):
+            with Sessions() as other:
+                committed.append(len(other.scalars(select(Notification).where(Notification.retried.is_(True))).all()))
+            submit(*args)
+        monkeypatch.setattr(notify, "_submit", submitted)
+        assert notify.retry_failed(s) == 2
+        notify.flush()
+        assert sorted(p["text"] for _, p in sent) == ["a", "c"] and committed == [2, 2]
+        assert notify.retry_failed(s) == 0  # nothing again an hour later
+        notify.flush()
+        assert len(sent) == 2
+    assert broken_id in caplog.text and "c2VjcmV0" not in caplog.text and "hooks.slack.com" not in caplog.text
+
+
 def test_notification_reference_and_schema_cover_recent_sample(env, sent):
     c = configured(env)
     with sessionmaker(make_engine(env))() as s:

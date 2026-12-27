@@ -14,12 +14,43 @@ Then set in `.env`:
 
 ```
 NIMSTEAD_PUBLIC_URL=https://assure.example.com
-FORWARDED_ALLOW_IPS=<your proxy's address as the app container sees it>
 ```
 
-and run `docker compose up -d` again.
+and run `docker compose up -d` again. You can now sign in at that address. A page on any other address can't make changes.
 
-The first account you create sets the server up and is its admin. Later sign-ups create another organisation through an emailed link. Configure [SMTP](../configuration.md#alerts) if you need these sign-ups. Colleagues in your organisation join through single sign-on.
+Before other people use the server, also do [the next section](#tell-assure-the-proxys-address): until then, anyone's wrong passwords can block everyone's sign-in.
+
+The first account you create sets the server up and is its admin. Create it at `NIMSTEAD_PUBLIC_URL` or, on the server itself, at http://localhost:8000: a new server refuses it at any other name. Later sign-ups create another organisation through an emailed link. Configure [SMTP](../configuration.md#alerts) if you need these sign-ups. Colleagues in your organisation join through single sign-on.
+
+## Tell Assure the proxy's address
+
+Until you do this, every visitor seems to come from the proxy. They share one limit, so ten wrong passwords from anyone
+stop everyone's sign-in for 15 minutes, and ten sign-ups or password resets use up the hour's. With it, each visitor's own
+address counts.
+
+1. Sign in through the proxy, then see where the app container saw that request come from:
+
+   ```bash
+   docker compose logs app | grep auth/login
+   ```
+
+   The address before the port is the proxy's, `172.18.0.1` here. For a proxy on the Docker host it is the gateway of
+   Compose's network, not `127.0.0.1`:
+
+   ```
+   app-1  | INFO:     172.18.0.1:51522 - "POST /api/auth/login HTTP/1.1" 200 OK
+   ```
+
+2. Set it in `.env` and run `docker compose up -d`:
+
+   ```
+   FORWARDED_ALLOW_IPS=172.18.0.1
+   ```
+
+3. Sign in again. The log now shows your own address. If it doesn't, the proxy isn't sending `X-Forwarded-For`: Caddy does
+   by default, nginx needs `proxy_set_header X-Forwarded-For $remote_addr;`.
+
+The gateway address can change if you remove Compose's network (`docker compose down`), so check it again after that.
 
 ## Quantum-safe key exchange
 
@@ -56,4 +87,8 @@ Each machine's page in Assure says what its agent's link negotiated:
 
 Open the configured HTTPS URL and sign in. Confirm that your browser trusts the certificate. Check that the enrolment command in Assure uses the same HTTPS origin.
 
-If sign-in returns to the login screen, check the cookie's secure connection and the proxy's forwarded headers. Do not disable secure cookies for a production deployment.
+If sign-in returns to the login screen, check that the browser's address starts with `https://`: the session cookie only travels over HTTPS. Do not disable secure cookies for a production deployment.
+
+If creating the first account fails with "doesn't know the address in your browser", set `NIMSTEAD_PUBLIC_URL` to that address in the same way.
+
+If signing in or saving fails with "Cross-origin request refused", `NIMSTEAD_PUBLIC_URL` isn't exactly the address in the browser: check the host name, the port and that it starts with `https://`, then run `docker compose up -d`. Write an international name in its `xn--` form. An IPv6 address, or a host name with an underscore, only works once Assure [trusts the proxy](#tell-assure-the-proxys-address) and it sends `X-Forwarded-Proto`; the app's log says so when it starts.

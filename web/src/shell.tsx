@@ -5,7 +5,7 @@ import { Dialog, DropdownMenu } from "radix-ui";
 import { ChartLine, CircleHelp, FileCheck2, ListChecks, LogOut, Monitor, MoreHorizontal, Moon, Plus, Route, Search, Server, Settings, ShieldAlert, Sun, Wrench, type LucideIcon } from "lucide-react";
 import clsx from "clsx";
 import { savedViews, ADMIN_ONLY_ID, announce, api, ApiError, assetsQ, filtersToSearch, meQ, NEXT_THEME, parseFilters, setTheme, THEME_LABEL, themeChoice, type FindingGroupRow, type ThemeChoice, plural } from "./lib";
-import { ErrorState, LiveRegions, Loading, useReturnFocus } from "./ui";
+import { Alert, ErrorState, LiveRegions, Loading, useReturnFocus } from "./ui";
 
 /** Render the Assure wordmark. */
 export const Logo = () => (
@@ -39,7 +39,7 @@ function useSignOut() {
   const navigate = useNavigate();
   return useMutation({
     mutationFn: () => api("/api/auth/logout", { method: "POST" }),
-    onSettled: async () => { qc.clear(); await navigate({ to: "/signin" }); },
+    onSuccess: async () => { qc.clear(); await navigate({ to: "/signin" }); },
   });
 }
 
@@ -169,6 +169,12 @@ export function Shell() {
       </header>
 
       <main id="main" className="mx-auto w-full min-w-0 max-w-6xl px-4 pb-28 pt-6 md:px-8 md:pb-12 md:pt-8">
+        {signOut.error && (
+          <div className="sticky top-[calc(var(--header-h,53px)+0.5rem)] z-10 mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 border border-now-fg bg-now-bg pr-3 text-sm md:top-2">
+            <Alert error={signOut.error} prefix="Couldn't sign you out, so you may still be signed in. " />
+            <button className="tap ml-auto cursor-pointer text-now-fg underline" onClick={() => signOut.reset()}>Dismiss</button>
+          </div>
+        )}
         {!me.data.admin && (
           <p id={ADMIN_ONLY_ID} className="mb-6 border border-line-strong bg-surface px-3 py-2 text-sm text-muted">
             <strong className="font-semibold text-ink">Read-only.</strong> You can see everything here; ask an organisation admin to change anything.
@@ -300,13 +306,13 @@ export function Palette({ open, onOpenChange, signOut, nextTheme }: { open: bool
     }
     const packages: Cmd[] = [...byName].slice(0, 3).map(([name, e]) => ({
       id: `pkg-${name}`, label: `Package: ${name}`, hint: `${e.dists > 1 ? `${e.dists} distributions · ` : ""}${plural(e.hosts, "asset")}`,
-      run: done(() => navigate({ to: "/findings", search: filtersToSearch({ ...parseFilters({}), fixable: false, q: name, group: "package" }) })),
+      run: done(() => navigate({ to: "/findings", search: filtersToSearch({ ...parseFilters({}), fixable: false, pkg: name, group: "package" }) })),
     }));
     const hits: Cmd[] = (query === term ? found.data ?? [] : []).slice(0, 8).map((g) => ({
       // a search can match on host names too: then the count is on those hosts only, and says so
       id: `vuln-${g.key}`, code: g.key, label: g.packages > 1 ? `${g.packages} packages` : g.package,
       hint: `${g.hosts.toLocaleString("en")} ${g.hosts === 1 ? "asset" : "assets"}${`${g.key} ${g.package}`.toLowerCase().includes(term.toLowerCase()) ? "" : ` matching “${term}”`}`,
-      run: done(() => navigate({ to: "/findings", search: filtersToSearch({ ...parseFilters({}), fixable: false, q: g.key }) })),
+      run: done(() => navigate({ to: "/findings", search: filtersToSearch({ ...parseFilters({}), fixable: false, vuln: g.key }) })),
     }));
     // Hosts come from the already-cached asset list: no extra request, and a host is one jump from its findings.
     const hosts: Cmd[] = term.length > 1 ? (assets.data ?? []).filter((a) => a.kind !== "external" && a.kind !== "device" && a.kind !== "image" && a.hostname.toLowerCase().includes(term.toLowerCase())).slice(0, 5)

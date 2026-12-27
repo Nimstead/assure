@@ -10,6 +10,7 @@ A path is as sure as its weakest step, and the report names the stage with the f
 """
 
 import re
+from collections import defaultdict
 
 from nimstead import winconfig
 from nimstead.engine.collection import Inventory
@@ -39,8 +40,14 @@ def _vector(rec: dict) -> dict[str, str]:
     return {}
 
 
-def _vectors(content: Content) -> dict[tuple[str, str, str], dict]:
-    return {(e, k, canonical_id(r)): _vector(r) for (e, k), recs in content.records.items() for r in recs}
+def _vectors(content: Content, products=()) -> dict[tuple[str, str, str], dict]:
+    """CVSS vectors by (ecosystem, product, id); of `products`, also those the notices for their installed binaries carry."""
+    out = {(e, k, canonical_id(r)): _vector(r) for (e, k), recs in content.records.items() for r in recs}
+    names = defaultdict(set)  # of every version together: one notice's vector is the same for each of its binaries
+    for (e, k, _), n in content.names.items():
+        if (e, k) in products:
+            names[e, k].update(n)
+    return out | {(e, k, canonical_id(r)): _vector(r) for (e, k), n in names.items() for r in content.of(e, k, tuple(sorted(n)))}
 
 
 def _stage(v: Verdict, vec: dict) -> tuple[str, str] | None:
@@ -164,7 +171,7 @@ def build_linux(inv: Inventory, content: Content, verdicts: list[Verdict]) -> li
                           {a["name"] for a in acc.get("accounts", []) if a.get("password") == "empty" and a.get("login")}})
         elif stage == "escalate":
             escalate.append(way)
-    vec = _vectors(content)
+    vec = _vectors(content, {(v.ecosystem, v.product) for v in verdicts if v.outcome == Outcome.VULNERABLE})
     found: dict[tuple, list] = {}
     for v in verdicts:
         if v.outcome != Outcome.VULNERABLE or not v.vuln_id or v.vendor_status == "no-fix-planned":

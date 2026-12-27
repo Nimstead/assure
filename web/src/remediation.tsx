@@ -3,7 +3,7 @@ import clsx from "clsx";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, TriangleAlert, Wrench, X } from "lucide-react";
-import { adminGate, api, APPROVE_COPY, dependenciesNeeded, filtersToSearch, groupJobs, isActiveJob, jobAnchor, jobsQ, kbFleetQ, kbHostsQ, parseFilters, parseUtc, plural, refresh, relativeTime, useHashScroll, useIsAdmin, useTitle, meQ, assetsQ, settingsQ, type Asset, type Job, type KbRow } from "./lib";
+import { ACTIVE_JOB_STATUSES, adminGate, api, APPROVE_COPY, dependenciesNeeded, filtersToSearch, groupJobs, isActiveJob, jobAnchor, jobsQ, kbFleetQ, kbHostsQ, parseFilters, parseUtc, plural, refresh, relativeTime, useHashScroll, useIsAdmin, useTitle, meQ, assetsQ, settingsQ, type Asset, type Job, type KbRow } from "./lib";
 import { Alert, btnQuiet, ConfirmDialog, EmptyState, ErrorState, Loading, StatusPill } from "./ui";
 
 const CANCELLABLE: Job["status"][] = ["planned", "approved"];
@@ -57,12 +57,15 @@ export function PackageList({ job, jobs }: { job: { packages?: unknown; summary?
   );
 }
 
+/** How often the list is read again: 3 s while a fix is under way, a minute once it is long (20,000 waiting are 15 MB each time). */
+export const jobsEvery = (jobs: Job[] | undefined) => (jobs?.some(isActiveJob) ? (jobs.length > 1000 ? 60_000 : 3000) : false);
+
 /** Render grouped remediation jobs and poll while execution or verification remains active. */
 export function RemediationPage() {
   useTitle("Remediation");
   const qc = useQueryClient();
   // Poll while anything is approved/dispatched/verifying.
-  const q = useQuery({ ...jobsQ, refetchInterval: (query) => (query.state.data?.some(isActiveJob) ? 3000 : false) });
+  const q = useQuery({ ...jobsQ, refetchInterval: (query) => jobsEvery(query.state.data) });
   const [target, setTarget] = useState<Job | null>(null);
   const me = useQuery(meQ).data?.email;
   const assets = useQuery(assetsQ);
@@ -129,6 +132,8 @@ export function RemediationPage() {
             </ul>
           </section>
         ))}
+      {/* GET /api/remediation/jobs stops at its 500 newest finished jobs */}
+      {(q.data?.filter((j) => !ACTIVE_JOB_STATUSES.includes(j.status)).length ?? 0) >= 500 && <p className="max-w-prose text-sm text-muted">Older finished fixes aren't shown: this page lists the 500 newest, and each machine's latest for a fix still in progress. The <Link to="/evidence" className="text-ink underline">evidence ledger</Link> records every fix.</p>}
       <KbFleet />
       <ApproveDialog job={target} context={machineContext(targetAsset)} unchecked={targetAsset?.kind === "host" && !targetAsset.health_units.length ? { assetId: targetAsset.id } : undefined}
         production={settings.data?.production_remediation_allowed === false && targetAsset?.sandbox === false}
@@ -245,7 +250,7 @@ export function JobCard({ job: j, onApprove, onCancel, blocked, inRollout }: { j
           <p className="font-medium">
             {/* inside a rollout the card above says the fix: each machine's card is titled by its machine */}
             {inRollout ? <Link to="/assets" search={{ machine: j.asset_id }} className="inline-flex tap items-center text-ink underline decoration-line-strong hover:decoration-ink">{j.hostname}</Link>
-              : <Link to="/findings" search={filtersToSearch({ ...parseFilters({}), asset: j.asset_id, q: pkg ?? "", fixable: false })} className="text-ink underline decoration-line-strong hover:decoration-ink">{j.summary}</Link>}
+              : <Link to="/findings" search={filtersToSearch({ ...parseFilters({}), asset: j.asset_id, pkg: pkg ?? "", fixable: false })} className="text-ink underline decoration-line-strong hover:decoration-ink">{j.summary}</Link>}
           </p>
           {/* no dot separators: on a phone they'd start wrapped lines; spacing alone separates the facts */}
           <ul className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-muted">

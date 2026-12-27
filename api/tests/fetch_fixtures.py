@@ -22,6 +22,9 @@ CASES = [
     ("Ubuntu:22.04:LTS", "curl", ["7.81.0-1ubuntu1.13", "7.81.0-1ubuntu1.20"]),
     ("Alpine:v3.18", "openssl", ["3.1.4-r0", "3.1.7-r1"]),
     ("Rocky Linux:9", "openssl", ["1:3.0.7-24.el9", "1:3.2.2-6.el9_5"]),
+    ("AlmaLinux:9", "krb5-libs", ["0:1.19.1-15.el9_0", "0:1.21.1-6.el9"]),  # named by binary: its source is krb5 (test_match.SOURCE)
+    ("AlmaLinux:9", "python3", ["0:3.9.10-2.el9", "0:3.9.21-2.el9"]),
+    ("SUSE:Linux Enterprise Module for Basesystem 15 SP7", "glibc", ["0:2.38-150600.14.8.2", "0:2.38-150600.14.32.1"]),
     ("PyPI", "requests", ["2.19.0", "2.31.0", "2.32.4"]),
     ("npm", "lodash", ["4.17.15", "4.17.21"]),
     ("Maven", "org.apache.logging.log4j:log4j-core", ["2.14.1", "2.17.0", "2.17.1", "2.3.2"]),

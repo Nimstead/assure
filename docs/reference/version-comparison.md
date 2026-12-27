@@ -38,7 +38,9 @@ An unknown ecosystem prefix returns `None`. It is not equivalent to a comparison
 
 `match_package(pkg, ecosystem, records)` accepts a `Package` and OSV-shaped advisory dictionaries. `Package.source`, when present, selects the distribution source-package identity. Otherwise the matcher uses `Package.name`.
 
-The matcher requires the same package name and normalized ecosystem. `normalize_ecosystem` removes a final `LTS` component only for Ubuntu. Withdrawn records are skipped.
+The matcher requires the same package name and normalized ecosystem. `normalize_ecosystem` removes a final `LTS` component only for Ubuntu, and gives a SUSE module, LTSS or ESPOS ecosystem of 15 SPn, or a product of 16.n, the name of the host it is installed on: SUSE files most fixes under those. Withdrawn records are skipped.
+
+On AlmaLinux and Rocky Linux the engine also looks advisories up by the names of the installed binary packages (DECISIONS 204), since their notices may name those rather than the source package. A notice found both ways counts once.
 
 Supported range types are `ECOSYSTEM` and `SEMVER`. The matcher processes `introduced`, `fixed`, and `last_affected` events; it ignores `limit` events. `GIT` ranges are not evaluated. Explicit affected-version lists can also produce matches.
 

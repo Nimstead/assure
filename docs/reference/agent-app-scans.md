@@ -17,11 +17,11 @@ Package records contain ecosystem, name, version and source. Deduplication uses 
 
 ## Java discovery
 
-Java scans supplied roots for jar/war/ear names. Normal opt-in uses local_roots(), not app_roots. It reads matching META-INF/maven group/artifact pom.properties and one nested jar level.
+Java scans supplied roots for jar/war/ear names. Normal opt-in uses local_roots(), not app_roots. It reads matching META-INF/maven group/artifact pom.properties, there and in the jar, war, ear, hpi and jpi archives nested up to two levels deep, as a container's are read.
 
-Properties entries must declare at most 64KiB uncompressed size. Nested jars must declare at most 50MiB. Coordinate/version shapes and lengths are checked. Filename coordinates supply missing property names. Later duplicate properties replace earlier values.
+Properties entries hold at most 64KiB uncompressed and nested archives at most 50MiB. An entry that declares more, or is compressed with anything but deflate, isn't read, and a read stops at the declared size, so a header that lies costs no memory. Coordinate/version shapes and lengths are checked. Filename coordinates supply missing property names. Later duplicate properties replace earlier values.
 
-Corrupt/unreadable archives and several ZIP/runtime errors are skipped without an unread counter. A bad nested jar can stop the remaining entries of that archive. Earlier discoveries remain. Unexpected ZIP, callback and type errors can propagate.
+Corrupt/unreadable archives and several ZIP/runtime errors are skipped without an unread counter. A bad nested archive doesn't stop the entries after it. The time and count limits also hold inside one archive, where each nested archive counts as an entry. Unexpected ZIP, callback and type errors can propagate.
 
 | Java summary field | Meaning |
 | --- | --- |
@@ -31,7 +31,7 @@ Corrupt/unreadable archives and several ZIP/runtime errors are skipped without a
 | `owned` | Candidate archives excluded by ownership predicate |
 | `locations` | First 100 sorted coordinate/version/location triples. Location suffixes have at most 300 characters |
 
-Missing roots and traversal failures can produce complete=true with no packages. Bad archives can leave it true too. scan_jars() has no separate package-count cap.
+Missing roots and traversal failures can produce complete=true with no packages. Bad archives can leave it true too. scan_jars() returns at most 20,000 packages and reports partial coverage past that.
 
 ## Python and npm discovery
 

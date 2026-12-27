@@ -121,9 +121,9 @@ Windows Update must offer exactly one selected KB. Alternatives can replace the 
 
 Manifest inspection can expand CAB files or mount a WIM read-only in a temporary directory. Cleanup is attempted. This preparation has filesystem effects before package installation. Companion servicing/WinRE components can remain after cumulative removal.
 
-The install state is saved before WUA execution. Recognized install result codes are 2 and 3. Some invalid install output can raise while the in-memory phase is still start. An aborted result can therefore follow an install attempt. Its wording is not proof that no changes occurred.
+The install state is saved before WUA execution. Recognized install result codes are 2 and 3. The phase becomes verify just before the installer runs, so any failure from then on is handled as one after a change: the update is rolled back or checked, never reported as "No changes made".
 
-pending records the estimated boot epoch and writes state. restarted accepts an absent boot value or a difference over 120 seconds. It is a heuristic. Clock effects can alter it. The execution loop also checks two reboot registry flags before some resumes.
+pending records the estimated boot epoch and writes state. restarted accepts an absent boot value or a difference over 120 seconds. It is a heuristic. A clock change of over two minutes can alter it. So when Windows' restart-needed flag is still set and the build hasn't moved, the job waits for one more restart, once in each phase. Beyond that the flags aren't used: other software can keep them set.
 
 ### Health and rollback
 
@@ -141,7 +141,7 @@ save creates a parent directory and truncates/writes JSON. It inherits existing 
 
 Cluster drain/resume uses fixed commands when detection succeeds. Resume records command status, without requiring final Up output. Runner errors can propagate. A recorded failed resume does not independently convert an otherwise applied result to failure.
 
-result attempts cluster resume, clears saved state, then reads the applied product version. A later build-read failure can occur after state removal. run_jobs writes the terminal outcome only after advance returns. An intervening failure can therefore leave no saved terminal report.
+result attempts cluster resume, clears saved state, then returns the product build the update was verified at. If either step fails after the update was verified, nothing is rolled back: the state stays and the next run checks again. run_jobs writes the terminal outcome only after advance returns. An intervening failure can therefore leave no saved terminal report.
 
 ### Resume while servicing is busy
 

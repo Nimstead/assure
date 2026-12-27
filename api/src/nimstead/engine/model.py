@@ -4,6 +4,10 @@ import functools
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 
+# Verdicts one host's evaluation lists copy by copy: four times the most a real machine gave (25,479, sandbox/last_run_appengine.json).
+# Past it a further copy adds only what no copy before it said; past twice it, software isn't judged at all, and says so (DECISIONS 209)
+MAX_VERDICTS = 100_000
+
 
 class Outcome(StrEnum):
     """Closed set of check conclusions; absence of evidence is undetermined or not-run, not a negative result."""
@@ -31,6 +35,10 @@ REASONS = {
     "precondition-unknown": ("what these checks depend on couldn't be read", "Fix that source on the host, then scan again"),
     "access-denied": ("the agent was refused access to what these checks depend on", "Run the agent as SYSTEM or an elevated administrator, then scan again"),
     "source-partial": ("the list these checks depend on was only partly read, so another install could be missing from it", "Fix that source on the host, then scan again"),
+    "too-many-copies": ("this list holds far more copies of its software than a real machine has, so the rest were judged but only what they add is shown",
+                        "Check what this machine reports: no finding is missing, but not every copy is listed"),
+    "too-much-software": ("this list matches more advisories than the server judges for one machine, so this software wasn't judged",
+                          "Check what this machine reports: a real one stays far below this"),
     "empty-list": ("the list of what's installed came back empty, which isn't plausible on a working system", "Treat it as a failed read: run the agent's `collect` on the host and look at it"),
     "pending-reboot": ("the host is waiting for a restart, so what's on disk may not be what's running", "Restart it, then scan again"),
     "release-line": ("the fix is stated for another release line, so comparing the numbers means nothing", "Check MSRC for this release by hand; this is a data problem, not your host's"),

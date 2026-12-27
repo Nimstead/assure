@@ -22,7 +22,7 @@ For response branches, account recovery and token/SSO effects, see [authenticati
 | `Bearer nma_…` | Agent routes; its own asset's SBOM upload | Bound to one asset |
 | `Bearer nmu_…` | Its own asset's SBOM upload | Does not authorise inventory reports, job polling, or general API reads |
 
-Sessions expire after 14 days or 12 hours of inactivity. Activity timestamps update at bounded intervals. Cross-origin writes are refused unless their origin matches the request host or `NIMSTEAD_ALLOWED_ORIGINS`.
+Sessions expire after 14 days or 12 hours of inactivity. Activity timestamps update at bounded intervals. Cross-origin writes are refused unless their origin matches the request host, an `https` `NIMSTEAD_PUBLIC_URL` or `NIMSTEAD_ALLOWED_ORIGINS`. The `http` form of an accepted `https` origin is always refused.
 
 ## Main resources
 
@@ -56,7 +56,7 @@ The [finding reference](findings.md) defines every row/group field, filters, CSV
 
 `sort` accepts `score`, `package`, `host`, `vuln`, or `newest`. `view=full` is the default; `view=list` returns fewer fields and one reason per finding. Changes to findings between requests can change pagination results.
 
-The grouped endpoint does not apply the `overdue` filter. Do not use its results as an overdue count. It does apply `ce_late`.
+The grouped endpoint applies every filter the list does, including `overdue` and `ce_late`.
 
 ## Errors and limits
 

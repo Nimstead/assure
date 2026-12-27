@@ -36,7 +36,7 @@ The ring controls policy rollout eligibility. Human approval can proceed separat
 
 Select all includes matching rows beyond those currently displayed. Selection can also retain rows hidden by later filters. Clear the selection before a different batch if those rows must be excluded.
 
-Ring changes apply only to host assets. Application assets can share criticality and exposure edits. The batch submits separate requests. Some can fail while others succeed. **Prepared** feedback describes the staged change. It does not confirm a successful save.
+Ring changes apply only to host assets. Application assets can share criticality and exposure edits. The batch submits separate requests. Some can fail while others succeed. When every answer is in, the page says how many machines changed and names the ones that didn't, with the reason. When some failed, the chosen values stay in the bar and only the machines that failed stay selected, so applying again sends only those.
 
 The drawer can show the most recent failed asset's error. That message is not a complete batch report. Verify every intended change after reload.
 
@@ -46,7 +46,7 @@ The drawer can show the most recent failed asset's error. That message is not a 
 2. Reload Assets and confirm the restored values.
 3. Correct any remaining values explicitly in the drawer.
 
-Undo submits new requests and can fail. The single-change Undo restores owner, criticality, exposure, ring, and health units. It does not restore the directory-source flag. Bulk Undo uses the captured prior values for staged fields. It can replace later edits to those same fields.
+Undo submits new requests and can fail. The single-change Undo restores owner, criticality, exposure, ring, and health units. It does not restore the directory-source flag. Bulk Undo covers only the machines that changed, a second try after a failure included, and uses the captured prior values for staged fields. It can replace later edits to those same fields.
 
 ## Permit directory observations
 

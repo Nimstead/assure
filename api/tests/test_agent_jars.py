@@ -1,17 +1,19 @@
 """Opt-in Java library scan (plan T35): jar files on disk -> Maven packages for the existing OSV matcher."""
 
 import io
+import tracemalloc
 import zipfile
 
+import pytest
 from test_agent_remediate import agent
 from test_sbom import maven_env  # noqa: F401 - fixture: the real log4j-core OSV records
 
 POM = "META-INF/maven/org.apache.logging.log4j/log4j-core/pom.properties"
 
 
-def jar(entries: dict) -> bytes:
+def jar(entries: dict, method=zipfile.ZIP_STORED) -> bytes:
     b = io.BytesIO()
-    with zipfile.ZipFile(b, "w") as z:
+    with zipfile.ZipFile(b, "w", method) as z:
         for n, data in entries.items():
             z.writestr(n, data)
     return b.getvalue()
@@ -111,6 +113,72 @@ def test_a_corrupt_jar_is_skipped_not_the_whole_scan(tmp_path):
     assert [p["version"] for p in pkgs] == ["2.17.1"] and summary["complete"]
 
 
+def bomb(name: str, mb: int = 300) -> bytes:
+    """A jar with one entry of mb megabytes of zeros whose header says 10 bytes."""
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z, z.open(name, "w") as f:
+        for _ in range(mb):
+            f.write(bytes(1 << 20))
+    data = bytearray(b.getvalue())
+    size = data.rindex(b"PK\x01\x02") + 24  # the uncompressed size in its central directory record
+    data[size:size + 4] = (10).to_bytes(4, "little")
+    return bytes(data)
+
+
+@pytest.mark.parametrize("entry", [POM, "BOOT-INF/lib/inner.jar"])
+def test_a_jar_that_lies_about_its_size_costs_no_memory(tmp_path, entry):
+    """Audit: only the declared size was checked, so a tiny jar made the agent hold gigabytes."""
+    good = "groupId=org.apache.logging.log4j\nartifactId=log4j-core\nversion=2.17.1\n"
+    evil = bomb(entry)
+    (tmp_path / "a.jar").write_bytes(evil)
+    (tmp_path / "b.jar").write_bytes(jar({POM: good}))
+    out = {}
+    tracemalloc.start()
+    try:
+        pkgs, _ = agent.scan_jars([str(tmp_path)], mounts=[])
+        with zipfile.ZipFile(io.BytesIO(evil)) as z:  # as a container's jar is read
+            agent._jar_tree(z, "/a.jar", out, agent._Budget(60, 1000))
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert [p["version"] for p in pkgs] == ["2.17.1"] and out == {}
+    assert peak < 100 * 1024 * 1024
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_only_stored_and_deflated_entries_are_read(tmp_path, method):
+    """zipfile before Python 3.15 doesn't bound what bzip2 and LZMA expand to; no build tool writes a jar with them."""
+    props = "groupId=g\nartifactId=a\nversion={}\n"
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr(POM, props.format("1.0"), compress_type=method)
+        z.writestr("lib/inner.jar", jar({POM: props.format("2.0")}), compress_type=method)
+        z.writestr("lib/other.jar", jar({POM: props.format("3.0")}), compress_type=zipfile.ZIP_DEFLATED)
+    (tmp_path / "a.jar").write_bytes(b.getvalue())
+    assert [p["version"] for p in agent.scan_jars([str(tmp_path)], mounts=[])[0]] == ["3.0"]
+
+
+def test_a_broken_nested_jar_doesnt_hide_the_next_one(tmp_path):
+    good = jar({POM: "groupId=org.apache.logging.log4j\nartifactId=log4j-core\nversion=2.14.1\n"})
+    (tmp_path / "app.jar").write_bytes(jar({"lib/a.jar": b"not a zip", "lib/b.jar": good}))
+    pkgs, summary = agent.scan_jars([str(tmp_path)], mounts=[])
+    assert [p["source"].rsplit("!/", 1)[-1] for p in pkgs] == ["lib/b.jar"] and summary["complete"]
+
+
+def test_the_time_limit_stops_work_inside_one_jar_and_the_scan_says_partial(tmp_path, monkeypatch):
+    (tmp_path / "app.jar").write_bytes(jar({f"lib/{i}.jar": jar({POM: f"groupId=g\nartifactId=a\nversion={i}\n"}) for i in range(50)}))
+    clock, real = [0.0], agent._poms
+
+    def slow(*a, **k):  # each archive takes a second
+        clock[0] += 1
+        return real(*a, **k)
+    monkeypatch.setattr(agent, "_poms", slow)
+    monkeypatch.setattr(agent.time, "time", lambda: clock[0])
+    pkgs, summary = agent.scan_jars([str(tmp_path)], max_seconds=10, mounts=[])
+    assert 0 < len(pkgs) <= 10 and not summary["complete"] and "budget" in summary["partial"]
+    assert summary["files"] == 1  # what's inside a jar isn't a file on disk
+
+
 def test_a_non_utf8_name_in_the_apk_database_doesnt_stop_the_report(tmp_path):
     db = tmp_path / "installed"
     db.write_bytes(b"P:musl\nV:1.2.5-r0\nF:usr/share\nR:caf\xe9.txt\n\n")
@@ -131,3 +199,48 @@ def test_an_inventory_too_big_for_the_server_drops_application_rows_and_says_so(
     src = out["collection"]["sources"]
     assert src["java_archives"]["state"] == "partial" and "10 MB" in src["java_archives"]["error"] and src["npm_packages"]["state"] == "ok"
     assert agent.fit_inventory({"packages": [row("Maven", 1)]}, limit=100_000)["packages"]  # one that fits is untouched
+
+
+def test_one_jar_full_of_packages_stops_the_scan_at_the_package_limit(tmp_path, monkeypatch):
+    """Security review: the limit was checked after each whole file, so one small jar of jars could name millions."""
+    monkeypatch.setattr(agent, "APP_MAX_PACKAGES", 50)
+    inner = jar({f"META-INF/maven/g/a{i}/pom.properties": f"groupId=g\nartifactId=a{i}\nversion=1\n" for i in range(40)})
+    (tmp_path / "app.jar").write_bytes(jar({f"lib/{i}.jar": inner for i in range(10)}))
+    pkgs, summary = agent.scan_jars([str(tmp_path)], mounts=[])
+    assert len(pkgs) == 51 and not summary["complete"] and "stopped at 50 jar packages" in summary["partial"]
+
+
+def test_a_corrupt_or_encrypted_entry_hides_nothing_after_it(tmp_path):
+    """Security review: zlib.error and RuntimeError ended the archive's reading, and the scan still said complete."""
+    props = "groupId=g\nartifactId=a\nversion={}\n"
+    for kind in ("corrupt", "encrypted"):
+        data = bytearray(jar({POM: props.format("1") * 50, POM.replace("log4j-core", "other"): props.format("2"), "lib/b.jar": jar({POM: props.format("3")})}, zipfile.ZIP_DEFLATED))
+        if kind == "corrupt":
+            start = data.index(POM.encode()) + len(POM)
+            data[start:start + 8] = b"\xff" * 8
+        else:
+            data[6] |= 1
+            data[int.from_bytes(data[-6:-2], "little") + 8] |= 1  # the same flag in the central directory's first record
+        (tmp_path / "app.jar").write_bytes(data)
+        assert [p["version"] for p in agent.scan_jars([str(tmp_path)], mounts=[])[0]] == ["2", "3"], kind
+
+
+def test_very_long_names_inside_a_jar_are_cut_not_kept_per_package(tmp_path):
+    """Security review: a name of 65,000 characters shrinks to nothing in a zip, and was kept whole for every package under it."""
+    long, found = "n" * 60_000 + ".jar", {}
+    with zipfile.ZipFile(io.BytesIO(jar({long: jar({POM: "groupId=g\nartifactId=a\nversion=1\n"})}))) as z:
+        agent._jar_tree(z, "/opt/app.jar", found, agent._Budget(60, 100))
+    (name, _, where), = found
+    assert name == "g:a" and where.endswith("n.jar") and len(where) <= 1000
+
+
+def test_nested_archives_are_held_once(tmp_path):
+    blob = bytes(range(256)) * 4096 * 20  # 20 MB
+    (tmp_path / "app.jar").write_bytes(jar({"lib/a.jar": jar({"x.bin": blob}, zipfile.ZIP_STORED)}))
+    tracemalloc.start()
+    try:
+        agent.scan_jars([str(tmp_path)], mounts=[])
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 1.5 * len(blob)

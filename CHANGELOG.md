@@ -4,6 +4,59 @@ All notable changes to Nimstead Assure. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-27 (preview)
+
+Agent 0.17.0. No database migration.
+
+### Upgrade notes
+- **SUSE Linux Enterprise, AlmaLinux and Rocky Linux machines will gain findings at the first feed run.** They were missing them. On fresh installs of older builds: SLES 15 SP7 went from 0 findings to 115, SLES 16.0 from 0 to 81, AlmaLinux 9.2 from 147 to 194 and Rocky Linux 9.2 from 159 to 164. A server with more software gains more.
+- **Some will be late the moment they appear.** Cyber Essentials counts from the vendor's release date, or from the day this server first held the fix, so an old fix is already past its 14 days. The next evidence pack's numbers will move.
+- **If you let Nimstead fix things by itself (auto mode), it may plan and approve fixes for these** on each machine's next report. Canary rings still apply. Alerts are one message per machine, so a large fleet can get one each.
+- Machines that allow fixes report their containers again, so findings on old images may close and new ones open.
+- `deploy/update.sh` now needs `flock` and `tar` on the host, and a rollback needs disk space for a second copy of the database. The update to this release is still run by the script you have, so the protection against an interrupted update starts with the next one.
+- Machines scanned with `--scan-jars` may gain Java findings: archives are now read two levels deep, as in containers.
+
+### Highlights
+- **SUSE Linux Enterprise is now covered properly.** SUSE files most fixes under its modules, a name no machine reports, so SLES 15 SP7 and 16 machines showed no findings at all.
+- **More of AlmaLinux's and Rocky Linux's notices are matched.** Those that name only an installed package, not its source, were missed (Python, Kerberos and vim among them).
+- **A finding closes only when every installed copy was checked**, and closes when a corrected advisory no longer names the package.
+- **Machines that allow fixes report everything every 6 hours**, containers and network checks included, not only their package list.
+- **Windows fixes no longer ask for restart after restart** when other software holds Windows' restart flag, and a checked update is no longer rolled back because reporting it failed.
+- **Single sign-on, invitations and password resets work in the browser again.** Chrome was refused with "Cross-origin request refused".
+- **HTTPS behind a proxy works with one setting**, `NIMSTEAD_PUBLIC_URL`.
+- **An interrupted server update repairs itself.** After a kill, a power cut or Docker going down, the next run of `deploy/update.sh` finishes the update or puts the old version and its data back.
+- **Lists that show what they say.** Opening a package or CVE lists exactly that one, Overdue works in every view, and Remediation never hides a fix in progress.
+
+### Added
+- API filters `package` and `vuln_id` on findings: the exact name, where `q` finds part of one.
+
+### Changed
+- AlmaLinux and Rocky Linux advisories are matched by source package and by installed package name (DECISIONS 204).
+- `remediate` sends the same report as `report`, after the inventory that proves any fix it ran (DECISIONS 205).
+- Overdue is worked out in the database: counting it on 100,000 findings takes 0.04 s on PostgreSQL, where it took 1.8 s. The grouped list applies it too; before, it ignored it.
+- `GET /api/remediation/jobs` returns every active job, each machine's newest job for those fixes, and the 500 newest others. It returned the 500 newest of all.
+- Bulk edits on Assets are sent one at a time, say how many machines changed and which refused. Only the refused ones stay selected for another try, and Undo covers everything that changed.
+- Remediation asks for the job list every minute, not every 3 seconds, once it holds more than 1,000 jobs.
+- More than 1,000 findings can be accepted at once.
+- The CVE List feed reads each day's complete file and looks back about four days. It read about ten hours, so a server that was off longer missed changes. Python's own version numbers are read too.
+
+### Fixed
+- `deploy/update.sh`: an update cut short could leave the server down, or the new version running without a verdict. The next run now finishes or undoes it. A failed rollback is tried again, a new version that answers is never rolled back, and a database replaced by hand is never restored over (DECISIONS 206).
+- The sign-in page's single sign-on form, and the pages opened from invitation, sign-up, password reset and alert confirmation emails, were refused as coming from another site. A privacy header made browsers leave their address out. It is now `Referrer-Policy: same-origin`; other sites still get nothing.
+- Behind an HTTPS proxy that Assure doesn't trust, every change made in the browser was refused. The `https` address in `NIMSTEAD_PUBLIC_URL` is now accepted, and its `http` form never is. The HTTPS guide says how to find the proxy's address for `FORWARDED_ALLOW_IPS`, which sign-in limits still need.
+- One fixed copy of a package closed its finding even when another copy couldn't be read. It now stays open and says why.
+- An advisory corrected upstream kept its finding open for a package it no longer names. Its rows are now withdrawn, unless so many go at once that it must be a change of naming.
+- One organisation's unreadable webhook address made other organisations' failed alerts repeat every hour, or never be retried.
+- Windows fixes: an error line after the installer's answer no longer reads "No changes made", and a clock change while a restart is put off no longer undoes a good update.
+- A Python bundle that fails its self-test on a machine is tried again after 24 hours, not downloaded every 15 minutes.
+- One unreadable entry in a Java archive no longer hides the rest of it. A garbled server reply gives one error line, and a power cut during an agent update can't leave an empty agent file.
+- Add a machine names the machine that was added. A refused plan's error no longer follows you to the next finding. A failed sign-out says so. Settings says where a machine's own maintenance window is set.
+
+### Security
+- A crafted Java archive could make the agent, which runs as root, use gigabytes of memory. What an archive holds is now limited as it is read, not by what it claims.
+- **A new server can no longer be claimed by a web page open in your browser.** Until the first account existed, a page could point its own name at your server (DNS rebinding) and create that account before you. The first account is now taken only at `localhost`, the server's IP address or `NIMSTEAD_PUBLIC_URL`. Servers that already have an account aren't affected.
+- One machine's key could make the server use gigabytes of memory by reporting very many versions of one package. The memory is now bounded, and the scan report and the server's log say when a machine's list is that long. No finding is missed up to a second, higher limit; past it, the rest of the software reads as undetermined and its open findings stay open (DECISIONS 209).
+
 ## [0.21.0] - 2026-12-22 (preview)
 
 Agent 0.16.0. No database migration.
@@ -1118,7 +1171,8 @@ The first early-access release. Everything listed is proven by tests and, for an
 
 Licensed under FSL-1.1-ALv2: this release becomes available under Apache 2.0 on 2028-10-27.
 
-[Unreleased]: https://github.com/Nimstead/assure/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/Nimstead/assure/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/Nimstead/assure/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/Nimstead/assure/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/Nimstead/assure/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/Nimstead/assure/compare/v0.18.1...v0.19.0

@@ -10,6 +10,7 @@ from dataclasses import replace
 from operator import attrgetter
 
 from nimstead import apple, lifecycle, macapps, msproducts, risk, sbom, winapps
+from nimstead.engine import model
 from nimstead.engine.collection import (
     _APP_SOURCE,
     AGENT_APPS,
@@ -122,7 +123,7 @@ def _product_key(i: Install, c: Content) -> str:
 
 
 def _records(i: Install, key: str, c: Content) -> list[dict]:
-    recs = c.records.get((i.ecosystem, key)) or []
+    recs = c.of(i.ecosystem, key, i.names)
     if i.ecosystem == "Windows" and (hot := hotpatch_track(c.records.get((i.ecosystem, key + HOTPATCH)) or [], i.version)):
         recs = [r for r in recs if not set(r["aliases"]) & hot[0]] + hot[1]
     return [r for r in recs if not r.get("withdrawn")]
@@ -137,6 +138,35 @@ def _judge(inv: Inventory, i: Install, c: Content) -> list[Verdict]:
         # shortcut: holds every distinct install's verdicts for the whole pass, so a fleet with few shared versions costs memory, not time; bound it if a pass's RSS shows up
         out = c.memo[key] = _judge_once(inv, i, c)
     return out
+
+
+def _judge_all(inv: Inventory, found: list[Install], c: Content, out: list[Verdict], held: int = 0) -> None:
+    """Add the verdicts of every install in `found` to `out`; the host's list already has `held` others. Past MAX_VERDICTS each further install
+    is judged on its own and let go, keeping only an outcome its product doesn't have yet for that vulnerability: every finding still opens and
+    closes as it would have, on a list one machine can't grow without end."""
+    said, cut, last = None, 0, None
+    for i in found:
+        if held + len(out) < model.MAX_VERDICTS:
+            out += _judge(inv, i, c)
+            continue
+        if said is None:
+            said = {(v.ecosystem, v.product, v.vuln_id, v.outcome, v.reason) for v in out}
+        if judged := held + len(out) < 2 * model.MAX_VERDICTS:
+            vs = _judge_once(inv, i, c)  # never through c.memo, which would keep it for the whole pass
+        else:
+            key = _product_key(i, c)
+            vs = [Verdict(f"product:{key}", i.family, i.ecosystem, key, Outcome.UNDETERMINED, instance=i.instance, reason="too-much-software")]
+        new = []
+        for v in vs:
+            if (k := (v.ecosystem, v.product, v.vuln_id, v.outcome, v.reason)) not in said:
+                said.add(k)
+                new.append(v)
+        out += new
+        if judged and len(new) < len(vs):
+            cut, last = cut + 1, i
+    if last:  # a product of its own, as "running kernel" is: every copy was judged, so it holds no finding open
+        out.append(Verdict("product:repeated-copies", last.family, last.ecosystem, "repeated copies", Outcome.UNDETERMINED,
+                           instance=f"{cut:,} more copies", reason="too-many-copies"))
 
 
 def _judge_once(inv: Inventory, i: Install, c: Content) -> list[Verdict]:
@@ -262,7 +292,9 @@ def _carry_forward(verdicts: list[Verdict], prior, inv: Inventory | None = None,
     if not unanswered:
         return []
     gone = {(v.ecosystem, v.product) for v in verdicts if v.outcome == Outcome.NOT_APPLICABLE}
-    held, full = None, {}  # each built only when needed: most scans answer every finding, and an old agent's sources are never read in full
+    held: dict | None = None  # installed product -> the binaries its notices may name (Install.names)
+    read: dict[tuple, list] = {}  # a product's records, once for all its unanswered findings
+    full: dict[str, bool] = {}  # each built only when needed: most scans answer every finding, and an old agent's sources are never read in full
     out = []
     for eco, product, vuln in unanswered:
         if (eco in ("Windows", msproducts.ECOSYSTEM, winapps.ECOSYSTEM, apple.ECOSYSTEM, macapps.ECOSYSTEM, *sbom.ECOSYSTEMS) or linux(eco)) and (eco, product) not in gone:
@@ -271,9 +303,13 @@ def _carry_forward(verdicts: list[Verdict], prior, inv: Inventory | None = None,
             if inv and eco not in full:
                 full[eco] = _read_in_full(inv, eco)
             if full.get(eco) and held is None:
-                held = {(i.ecosystem, k) for i in (*installs(inv), *app_installs(inv)) for k in i.keys}
+                held = defaultdict(set)
+                for i in (*installs(inv), *app_installs(inv)):
+                    for k in i.keys:
+                        held[i.ecosystem, k].update(i.names)
             os_known = eco != "Windows" or any(e == "Windows" for e, _ in held or ())  # an OS name MSRC doesn't map isn't an upgrade
-            recs = c.records.get((eco, product), []) if c else []
+            if (recs := read.get((eco, product))) is None:
+                recs = read[eco, product] = c.of(eco, product, tuple(sorted(held.get((eco, product), ()))) if held else ()) if c else []
             if full.get(eco) and (eco, product) not in held and os_known:
                 out.append(Verdict(f"{vuln}/{product}", family, eco, product, Outcome.NOT_APPLICABLE, vuln_id=vuln, reason="removed"))
             elif full.get(eco) and recs and not any(canonical_id(r) == vuln and not r.get("withdrawn") for r in recs):
@@ -327,15 +363,15 @@ def _end_of_life(inv: Inventory, c: Content, eco: str) -> Verdict | None:
                    summary=f"{product} {release}: supported" + (f" until {end}" if isinstance(end, str) else ", no end date announced"), **base)
 
 
-def _applications(inv: Inventory, c: Content, agent_read: bool = True, blocked_by: Source | None = None) -> list[Verdict]:
+def _applications(inv: Inventory, c: Content, agent_read: bool = True, blocked_by: Source | None = None, held: int = 0) -> list[Verdict]:
     """Software outside the OS package manager: each install against its ecosystem's advisories (R7.9, T19). `agent_read` False: the
     agent's rows aren't this read's (DECISIONS 83), so only an SBOM's are judged, and each of the agent's says why it wasn't
-    (`blocked_by`, the read that failed). A scan that's off says so in coverage, not as a check."""
+    (`blocked_by`, the read that failed). `held`: verdicts the host's list already has. A scan that's off says so in coverage, not as a check."""
     out = []
-    for i in app_installs(inv):
-        if i.source == "sbom" or agent_read:
-            out += _judge(inv, i, c)
-        elif blocked_by and c.records.get((i.ecosystem, i.keys[0])):  # one an advisory names; the rest is inventory, as when judged
+    found = app_installs(inv)
+    _judge_all(inv, [i for i in found if i.source == "sbom" or agent_read], c, out, held)
+    for i in found:
+        if i.source != "sbom" and not agent_read and blocked_by and c.records.get((i.ecosystem, i.keys[0])):  # one an advisory names; the rest is inventory, as when judged
             out.append(_absent_or_blocked(i.keys[0], "application", i.ecosystem, i.keys[0], True, blocked_by))
     for src, eco, label in AGENT_APPS if agent_read else ():
         if inv.source(src).state in ("partial", "failed"):  # an install could be missing from it (R4.2)
@@ -371,19 +407,19 @@ def _evaluate_linux(inv: Inventory, c: Content, prior) -> list[Verdict]:
         out.append(Verdict(f"product:{eco}", "distro", eco, eco, Outcome.NOT_RUN, reason="feed-missing"))
     else:
         found = installs(inv) if db.state == "ok" else []
-        for i in found:
-            if c.records.get((eco, i.keys[0])):  # a package no advisory names isn't a check, just inventory
-                out += _judge(inv, i, c)
+        # a package no advisory names isn't a check, just inventory. The running kernel first: it is never one of the copies cut short
+        _judge_all(inv, sorted((i for i in found if any(c.records.get((eco, n)) for n in (i.keys[0], *i.names))),
+                               key=lambda i: i.kernel != "running"), c, out)
         if db.state == "ok":
             out = _kernels(inv, found, out, eco)
-        held = {i.keys[0] for i in found}
+        held = {n for i in found for n in (i.keys[0], *i.names)}
         out += [v for k in sorted(c.universe) if (v := _absent_or_blocked(k, "distro", eco, k, k in held, db))]
     if eol := _end_of_life(inv, c, eco):
         if eol.outcome == Outcome.VULNERABLE:
             out = [replace(v, outcome=Outcome.UNDETERMINED, reason="end-of-life", grade=None) if v.outcome == Outcome.NOT_VULNERABLE else v for v in out]
         out.append(eol)
     out += _eol_removed(inv, prior, eol and eol.vuln_id)
-    out += _applications(inv, c, db.state == "ok", db)  # after end of support: a distro's lifecycle says nothing of PyPI's advisories
+    out += _applications(inv, c, db.state == "ok", db, len(out))  # after end of support: a distro's lifecycle says nothing of PyPI's advisories
     out += _carry_forward(out, prior, inv, c)
     return _sorted(out)
 
@@ -428,8 +464,7 @@ def _evaluate_macos(inv: Inventory, c: Content, prior) -> list[Verdict]:
     for source, product in (("sw_vers", "macOS"), ("safari", "Safari")):
         if not any(i.source == source for i in found):
             out.append(_mac_unread(inv, source, product))
-    for i in found:
-        out += _judge(inv, i, c)
+    _judge_all(inv, found, c, out)
     held, apps = {i.keys[0] for i in found if i.ecosystem == macapps.ECOSYSTEM}, inv.source(MAC_APP_SOURCE)
     out += [v for key in sorted(macapps.KEYS) if (v := _absent_or_blocked(key, "app", macapps.ECOSYSTEM, key, key in held, apps))]  # R3.7
     on_os = {v.vuln_id for v in out if v.outcome == Outcome.VULNERABLE and v.product.startswith("macOS ")}
@@ -492,8 +527,7 @@ def evaluate(inv: Inventory, content: Content, prior: tuple | list = ()) -> list
     out: list[Verdict] = []
     if not any(i.family == "os" for i in found):
         out.append(_os_blocked(inv))
-    for i in found:
-        out += _judge(inv, i, content)
+    _judge_all(inv, found, content, out)
     # the whole curated list, so "not installed" and "couldn't tell" are both said out loud (R3.7)
     held = {k for i in found for k in i.keys} | {p["name"] for p in inv.packages if p.get("ecosystem") == msproducts.ECOSYSTEM}
     apps, ms = inv.worst(*APP_SOURCES), inv.worst("microsoft_products")

@@ -9,7 +9,7 @@
     },
     {
       "step": "compose up: built and serving",
-      "seconds": 86,
+      "seconds": 42,
       "ps": [
         "app running",
         "db running",
@@ -34,7 +34,7 @@
     },
     {
       "step": "real feed pulled inside the container (CISA KEV)",
-      "result": "1863"
+      "result": "1867"
     },
     {
       "step": "hourly feeds service running",
@@ -51,7 +51,7 @@
         "nimstead-signing-slh.key",
         "nimstead-signing.pem"
       ],
-      "fingerprint": "680bddaefa1778fbfcc325e66ab855dc18a6dfa76e62e7a05551f1c93410df0c"
+      "fingerprint": "9606b7efc74d4d0b5d36b7872fb131e6ebbfc81b5b15584ca57ab67a433781d7"
     },
     {
       "step": "non-root",

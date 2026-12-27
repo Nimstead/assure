@@ -68,11 +68,11 @@ All four evidence packs verified, with 6/6 controls met. On Alpine, the dry run 
   - `sandbox/sbx.py` on AlmaLinux 9 and Debian, rollback included, and the 6-hourly report from real systemd timers with fixes allowed.
   - The agent's tests on AlmaLinux 9's Python 3.9, except those that load the server's own modules.
   - `deploy/update.sh` on real Compose (`sandbox/platform_update.py`): killed during the build, after the stop, after a broken release started and in the rollback; a failed restore; the documented restore by hand; the Docker daemon down.
-  - The first account on real Compose with Caddy in front (`sandbox/compose.py`, `last_run_compose.json`): refused to a rebound name, created at `localhost` and at `NIMSTEAD_PUBLIC_URL`.
-  - Full API suite: 3,367 passed on SQLite, 3,342 on PostgreSQL 17 (before the last tests of `update.sh` were added). 168 web tests, 25 Playwright e2e.
+  - The first account on real Compose with Caddy in front (`sandbox/compose.py`, `last_run_compose.json`, rerun on the whole release): refused to a rebound name, created at `localhost` and at `NIMSTEAD_PUBLIC_URL`.
+  - Full API suite on the whole release: 3,388 passed on SQLite, 3,386 on PostgreSQL 17. 168 web tests, 25 Playwright e2e.
   - Overdue on 100,000 findings on PostgreSQL: 0.04 s. Pages in a real browser on the 44,000-finding demo at 1440 and 375, no accessibility problem.
   - Independent reviews: a code review and a security review of the whole change, each without sight of the other, and one each for the interrupted update and the proxy change. Each fault fixed has a test that failed first.
-  - One report's memory (DECISIONS 209): 400 kernel versions against 1,500 advisories take 216 MB where they took 920 (100 versions: 211), measured on the whole process through the stored report. Verdicts and reports of 400 random ordinary inventories are identical before and after. The full API suite then: 3,376 passed on SQLite, 3,374 on PostgreSQL 17. `sandbox/perf.py --assets 200` side by side with the old code: the hourly pass 13.3 s and 13.2, a report 1.33 s and 1.33.
+  - One report's memory (DECISIONS 209): 400 kernel versions against 1,500 advisories take 216 MB where they took 920 (100 versions: 211), measured on the whole process through the stored report. Verdicts and reports of 400 random ordinary inventories are identical before and after. `sandbox/perf.py --assets 200` side by side with the old code: the hourly pass 13.3 s and 13.2, a report 1.33 s and 1.33.
 - **Not proven yet:**
   - The Windows changes (restart flag, clock step, outcome text) on a real Windows machine: unit tests only, as this PC had no Windows image.
   - A complete single sign-on with a real provider in a browser since the header change, and Firefox and Safari.

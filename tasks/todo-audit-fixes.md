@@ -219,7 +219,7 @@ M three to five.
   agent, matching and API reference pages, and the public docs.
   - Verify: `python scripts/check_docs.py`, `scripts/check_pins.py`, `scripts/export_api_docs.py --check`. Depends on: T1 to T22.
 
-- [ ] **T24 Release 0.22.0, agent 0.17.0** (owner). `docs/how-to/release-assure.md`, preview channel.
+- [x] **T24 Release 0.22.0, agent 0.17.0** (owner; released 2026-12-27). `docs/how-to/release-assure.md`, preview channel.
   - Needs the owner's go-ahead for the push, the merge, the tag and the release gate.
 
 ### Checkpoint: complete
